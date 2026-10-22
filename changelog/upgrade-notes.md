@@ -6,6 +6,10 @@
 
 `layer.getFeatures(pixel)` now uses the same hit detection as `map.forEachFeatureAtPixel()` and `map.getFeaturesAtPixel()`. It still resolves with the topmost feature only, but text is now hit, and icons are hit by their visible pixels instead of their bounding box.
 
+#### New `featurehover`, `featureclick` and `featuresingleclick` layer events
+
+Layers dispatch these events with the features under the pointer, and WebGPU vector layers answer them with an on-demand GPU query that does not hit text, so use them in place of `map.forEachFeatureAtPixel()` with these layers.
+
 ### 10.11.0
 
 #### Fixed GeoJSON parsing of geometries with empty coordinate arrays
