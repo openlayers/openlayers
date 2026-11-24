@@ -1303,6 +1303,9 @@ function readsArrayData(source) {
  */
 function getImageData(layer, renderer, frameState) {
   if (!renderer) {
+    if (layer.isRendererLoading()) {
+      return null;
+    }
     throw new Error('Unsupported layer type: ' + layer);
   }
 
