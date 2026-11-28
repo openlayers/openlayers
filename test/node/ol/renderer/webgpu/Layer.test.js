@@ -56,4 +56,22 @@ describe('ol/renderer/webgpu/Layer', () => {
       3,
     );
   });
+
+  it('reports a source change without a new key as a refresh', () => {
+    const {renderer} = layerFor();
+    let key = 'a';
+    let revision = 0;
+    const source = /** @type {any} */ ({
+      getKey: () => key,
+      getRevision: () => revision,
+    });
+
+    assert.isFalse(renderer.sourceRefreshed(source));
+    assert.isFalse(renderer.sourceRefreshed(source));
+    ++revision;
+    assert.isTrue(renderer.sourceRefreshed(source));
+    key = 'b';
+    ++revision;
+    assert.isFalse(renderer.sourceRefreshed(source));
+  });
 });

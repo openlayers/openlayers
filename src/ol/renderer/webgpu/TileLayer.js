@@ -341,6 +341,14 @@ class WebGPUTileLayerRenderer extends WebGPULayerRenderer {
     this.frameSources_ = null;
 
     /**
+     * Times the source was refreshed. Part of the cache key, so tiles from
+     * before a refresh are only drawn until their replacements load.
+     * @private
+     * @type {number}
+     */
+    this.refreshCount_ = 0;
+
+    /**
      * Tiles chosen during `renderFrame`. Drawn there when nothing declutters,
      * and from `renderDeferred` otherwise. Null when this frame has nothing to paint.
      * @private
@@ -817,7 +825,11 @@ class WebGPUTileLayerRenderer extends WebGPULayerRenderer {
             continue;
           }
           const tileCoord = createTileCoord(z, x, y, this.tempTileCoord_);
-          const cacheKey = getCacheKey(tileSource, tileCoord);
+          const cacheKey = getCacheKey(
+            tileSource,
+            tileCoord,
+            this.getSourceKey_(tileSource),
+          );
           /** @type {TileTexture|undefined} */
           let tileRepresentation;
           /** @type {import("../../Tile.js").default|undefined} */
@@ -1044,6 +1056,15 @@ class WebGPUTileLayerRenderer extends WebGPULayerRenderer {
   }
 
   /**
+   * @param {import("../../source/Tile.js").default} source Source.
+   * @return {string} Source key for the tile cache.
+   * @private
+   */
+  getSourceKey_(source) {
+    return source.getKey() + '#' + this.refreshCount_;
+  }
+
+  /**
    * Choose tiles for the current render source and queue any that are missing.
    * @param {import("../../Map.js").FrameState} frameState Frame.
    * @return {PreparedTiles|null} Tiles to draw.
@@ -1062,7 +1083,10 @@ class WebGPUTileLayerRenderer extends WebGPULayerRenderer {
     }
     const {tileGrid, gutter, projection, extent, z} = query;
 
-    this.updateStaleKeys(tileSource.getKey());
+    if (this.sourceRefreshed(tileSource)) {
+      ++this.refreshCount_;
+    }
+    this.updateStaleKeys(this.getSourceKey_(tileSource));
 
     /** @type {TileLookup} */
     const lookup = {tileIds: new Set(), representationsByZ: {}};
@@ -1354,7 +1378,11 @@ class WebGPUTileLayerRenderer extends WebGPULayerRenderer {
       --z
     ) {
       const tileCoord = tileGrid.getTileCoordForCoordAndZ(sampleCoordinate, z);
-      const cacheKey = getCacheKey(tileSource, tileCoord);
+      const cacheKey = getCacheKey(
+        tileSource,
+        tileCoord,
+        this.getSourceKey_(tileSource),
+      );
       if (!tileTextureCache.containsKey(cacheKey)) {
         continue;
       }
@@ -1442,7 +1470,11 @@ class WebGPUTileLayerRenderer extends WebGPULayerRenderer {
     }
     for (let x = tileRange.minX; x <= tileRange.maxX; ++x) {
       for (let y = tileRange.minY; y <= tileRange.maxY; ++y) {
-        const cacheKey = getCacheKey(source, [altZ, x, y]);
+        const cacheKey = getCacheKey(
+          source,
+          [altZ, x, y],
+          this.getSourceKey_(source),
+        );
         let loaded = false;
         if (cache.containsKey(cacheKey)) {
           const tileRepresentation = cache.get(cacheKey);
@@ -1481,7 +1513,11 @@ class WebGPUTileLayerRenderer extends WebGPULayerRenderer {
     const cache = this.tileRepresentationCache;
     for (let x = tileRange.minX; x <= tileRange.maxX; ++x) {
       for (let y = tileRange.minY; y <= tileRange.maxY; ++y) {
-        const cacheKey = getCacheKey(source, [z, x, y]);
+        const cacheKey = getCacheKey(
+          source,
+          [z, x, y],
+          this.getSourceKey_(source),
+        );
         if (!cache.containsKey(cacheKey)) {
           continue;
         }
