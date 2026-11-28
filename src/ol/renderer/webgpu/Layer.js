@@ -5,6 +5,7 @@ import {asArray} from '../../color.js';
 import {warn} from '../../console.js';
 import RenderEvent from '../../render/Event.js';
 import RenderEventType from '../../render/EventType.js';
+import {getUid} from '../../util.js';
 import {
   addDeviceLostListener,
   getCurrentDevice,
@@ -63,6 +64,37 @@ class WebGPULayerRenderer extends LayerRenderer {
      * @type {boolean}
      */
     this.watchingDevice_ = false;
+
+    /**
+     * Source and key seen by `sourceRefreshed()`.
+     * @private
+     * @type {string|undefined}
+     */
+    this.refreshIdentity_ = undefined;
+
+    /**
+     * Source revision seen by `sourceRefreshed()`.
+     * @private
+     * @type {number}
+     */
+    this.refreshRevision_ = 0;
+  }
+
+  /**
+   * Whether the source changed since the last call without changing its key,
+   * as it does on `refresh()`.
+   * @param {import("../../source/Tile.js").default} source Source.
+   * @return {boolean} The source was refreshed.
+   * @protected
+   */
+  sourceRefreshed(source) {
+    const identity = getUid(source) + '\n' + source.getKey();
+    const revision = source.getRevision();
+    const refreshed =
+      this.refreshIdentity_ === identity && this.refreshRevision_ !== revision;
+    this.refreshIdentity_ = identity;
+    this.refreshRevision_ = revision;
+    return refreshed;
   }
 
   /**
