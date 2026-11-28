@@ -746,4 +746,33 @@ describe('ol/renderer/webgpu/VectorTileLayer', () => {
     assert.strictEqual(renderer.renderBatchesByKey_.get('b'), newer);
     assert.lengthOf(renderer.retiredBatches_, 0);
   });
+
+  it('finds features of the last rendered zoom in an extent, once per source tile', () => {
+    const inside = new Feature(new Point([-1e6, 1e6]));
+    const outside = new Feature(new Point([1e6, -1e6]));
+    const sourceTile = {
+      tileCoord: [0, 0, 0],
+      getKey: () => 'shared',
+      getFeatures: () => [inside, outside],
+    };
+    const renderTile = (z, x, y, sourceTiles) =>
+      Object.assign(loadedTile(z, x, y), {getSourceTiles: () => sourceTiles});
+    renderer.renderTiles_.set('a', renderTile(1, 0, 0, [sourceTile]));
+    renderer.renderTiles_.set('b', renderTile(1, 1, 0, [sourceTile]));
+    renderer.renderTiles_.set(
+      'c',
+      renderTile(0, 0, 0, [
+        {
+          tileCoord: [0, 0, 0],
+          getKey: () => 'other',
+          getFeatures: () => [new Feature(new Point([-1e6, 1e6]))],
+        },
+      ]),
+    );
+    renderer.restyleZ_ = 1;
+
+    const features = renderer.getFeaturesInExtent([-2e6, 0, 0, 2e6]);
+
+    assert.deepEqual(features, [inside]);
+  });
 });
