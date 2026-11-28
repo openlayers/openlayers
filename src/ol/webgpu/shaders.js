@@ -5,9 +5,21 @@
 const VECTOR_CLIP_UNIFORMS = `
   clipInfo: vec4<u32>,
   clipExtents: array<vec4<f32>, 64>,
+  layerExtentV: vec4<f32>,
+`;
+
+// Maps framebuffer pixels to the layer extent's unit square.
+const LAYER_EXTENT_FUNCTION = `
+fn insideLayerExtent(position: vec2<f32>) -> bool {
+  let p = vec3(position, 1.0);
+  let u = dot(uniforms.layerExtentU.xyz, p);
+  let v = dot(uniforms.layerExtentV.xyz, p);
+  return u >= 0.0 && u <= 1.0 && v >= 0.0 && v <= 1.0;
+}
 `;
 
 const VECTOR_CLIP_FUNCTION = `
+${LAYER_EXTENT_FUNCTION}
 fn insideRenderExtents(position: vec2<f32>) -> bool {
   for (var i = 0u; i < uniforms.clipInfo.x; i = i + 1u) {
     let extent = uniforms.clipExtents[i];
@@ -232,7 +244,7 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
 export const VECTOR_FILL_SHADER = `
 struct FrameUniforms {
   projectionMatrix: mat4x4<f32>,
-  renderExtent: vec4<f32>,
+  layerExtentU: vec4<f32>,
   viewportSizePx: vec2<f32>,
   globalAlpha: f32,
   hitDetection: f32,
@@ -323,7 +335,10 @@ fn fillVertex(
 ${HIT_OUTPUT_FUNCTION}
 @fragment
 fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
-  if (!insideRenderExtents(in.localPosition)) {
+  if (
+    !insideRenderExtents(in.localPosition) ||
+    !insideLayerExtent(in.position.xy)
+  ) {
     discard;
   }
   if (uniforms.hitDetection > 0.5) {
@@ -444,7 +459,7 @@ fn main(@builtin(global_invocation_id) id: vec3<u32>) {
 export const VECTOR_FILL_WARPED_SHADER = `
 struct FrameUniforms {
   projectionMatrix: mat4x4<f32>,
-  renderExtent: vec4<f32>,
+  layerExtentU: vec4<f32>,
   viewportSizePx: vec2<f32>,
   globalAlpha: f32,
   hitDetection: f32,
@@ -542,7 +557,10 @@ fn fillVertex(
 ${HIT_OUTPUT_FUNCTION}
 @fragment
 fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
-  if (!insideRenderExtents(in.localPosition)) {
+  if (
+    !insideRenderExtents(in.localPosition) ||
+    !insideLayerExtent(in.position.xy)
+  ) {
     discard;
   }
   if (uniforms.hitDetection > 0.5) {
@@ -569,7 +587,7 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
 export const VECTOR_STROKE_WARPED_SHADER = `
 struct FrameUniforms {
   projectionMatrix: mat4x4<f32>,
-  renderExtent: vec4<f32>,
+  layerExtentU: vec4<f32>,
   viewportSizePx: vec2<f32>,
   globalAlpha: f32,
   hitDetection: f32,
@@ -718,7 +736,10 @@ fn vs_main(
 ${HIT_OUTPUT_FUNCTION}
 @fragment
 fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
-  if (!insideRenderExtents(in.localPosition)) {
+  if (
+    !insideRenderExtents(in.localPosition) ||
+    !insideLayerExtent(in.position.xy)
+  ) {
     discard;
   }
   let dash = dashCoverage(
@@ -745,7 +766,7 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
 export const VECTOR_STROKE_SHADER = `
 struct FrameUniforms {
   projectionMatrix: mat4x4<f32>,
-  renderExtent: vec4<f32>,
+  layerExtentU: vec4<f32>,
   viewportSizePx: vec2<f32>,
   globalAlpha: f32,
   hitDetection: f32,
@@ -882,7 +903,10 @@ fn vs_main(
 ${HIT_OUTPUT_FUNCTION}
 @fragment
 fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
-  if (!insideRenderExtents(in.localPosition)) {
+  if (
+    !insideRenderExtents(in.localPosition) ||
+    !insideLayerExtent(in.position.xy)
+  ) {
     discard;
   }
   let dash = dashCoverage(
@@ -909,7 +933,7 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
 export const SYMBOL_SHADER = `
 struct FrameUniforms {
   projectionMatrix: mat4x4<f32>,
-  renderExtent: vec4<f32>,
+  layerExtentU: vec4<f32>,
   viewportSizePx: vec2<f32>,
   globalAlpha: f32,
   hitDetection: f32,
@@ -917,9 +941,11 @@ struct FrameUniforms {
   fadeDuration: f32,
   // CSS pixels per map unit, for measuring dashes along a line.
   pixelsPerUnit: f32,
+  layerExtentV: vec4<f32>,
 }
 
 @group(0) @binding(0) var<uniform> uniforms: FrameUniforms;
+${LAYER_EXTENT_FUNCTION}
 
 struct VertexOut {
   @builtin(position) position: vec4<f32>,
@@ -997,6 +1023,9 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
   if (coverage <= 0.0) {
     discard;
   }
+  if (!insideLayerExtent(in.position.xy)) {
+    discard;
+  }
   if (uniforms.hitDetection > 0.5) {
     return hitOutput(in.hitColor, uniforms.hitDetection);
   }
@@ -1019,7 +1048,7 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
 export const ICON_SHADER = `
 struct FrameUniforms {
   projectionMatrix: mat4x4<f32>,
-  renderExtent: vec4<f32>,
+  layerExtentU: vec4<f32>,
   viewportSizePx: vec2<f32>,
   globalAlpha: f32,
   hitDetection: f32,
@@ -1027,9 +1056,11 @@ struct FrameUniforms {
   fadeDuration: f32,
   pixelsPerUnit: f32,
   viewRotation: f32,
+  layerExtentV: vec4<f32>,
 }
 
 @group(0) @binding(0) var<uniform> uniforms: FrameUniforms;
+${LAYER_EXTENT_FUNCTION}
 @group(0) @binding(1) var atlasSampler: sampler;
 @group(0) @binding(2) var atlasTexture: texture_2d<f32>;
 
@@ -1098,6 +1129,9 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
   if (sample.a < 0.01) {
     discard;
   }
+  if (!insideLayerExtent(in.position.xy)) {
+    discard;
+  }
   if (uniforms.hitDetection > 0.5) {
     return hitOutput(in.hitColor, uniforms.hitDetection);
   }
@@ -1112,7 +1146,7 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
 export const GLYPH_SHADER = `
 struct FrameUniforms {
   projectionMatrix: mat4x4<f32>,
-  renderExtent: vec4<f32>,
+  layerExtentU: vec4<f32>,
   viewportSizePx: vec2<f32>,
   globalAlpha: f32,
   hitDetection: f32,
@@ -1121,9 +1155,11 @@ struct FrameUniforms {
   // CSS pixels per map unit, for measuring dashes along a line.
   pixelsPerUnit: f32,
   viewRotation: f32,
+  layerExtentV: vec4<f32>,
 }
 
 @group(0) @binding(0) var<uniform> uniforms: FrameUniforms;
+${LAYER_EXTENT_FUNCTION}
 @group(0) @binding(1) var atlasSampler: sampler;
 @group(0) @binding(2) var atlasTexture: texture_2d<f32>;
 
@@ -1205,6 +1241,9 @@ fn fs_halo(in: VertexOut) -> @location(0) vec4<f32> {
   if (max(atlas.r, atlas.g) < 0.01) {
     discard;
   }
+  if (!insideLayerExtent(in.position.xy)) {
+    discard;
+  }
   if (uniforms.hitDetection > 0.5) {
     discard;
   }
@@ -1222,6 +1261,9 @@ fn fs_fill(in: VertexOut) -> @location(0) vec4<f32> {
   let atlasSize = vec2<f32>(textureDimensions(atlasTexture));
   let atlas = textureSample(atlasTexture, atlasSampler, in.texCoord / atlasSize);
   if (max(atlas.r, atlas.g) < 0.01) {
+    discard;
+  }
+  if (!insideLayerExtent(in.position.xy)) {
     discard;
   }
   if (uniforms.hitDetection > 0.5) {
