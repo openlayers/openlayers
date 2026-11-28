@@ -68,6 +68,7 @@ import {
   FrameUniformPool,
   hasUnusedAtlasPages,
   labelUniforms,
+  layerExtentClip,
   paintBatches,
   placementKey,
   shouldStartImageAtlasOver,
@@ -372,6 +373,12 @@ class WebGPUVectorTileLayerRenderer extends WebGPULayerRenderer {
    */
   constructor(layer, options) {
     super(layer);
+
+    /**
+     * @private
+     * @type {Array<number>}
+     */
+    this.extentClip_ = [];
 
     /**
      * @private
@@ -1831,7 +1838,12 @@ class WebGPUVectorTileLayerRenderer extends WebGPULayerRenderer {
       this.paintedFrameState_ = frameState;
       helper.prepareDraw(frameState, false, this.getClearColor(frameState));
     }
-    uniforms.begin();
+    const extentClip = layerExtentClip(
+      frameState,
+      this.getLayer().getExtent(),
+      this.extentClip_,
+    );
+    uniforms.begin(extentClip);
     /** @type {Array<import("./vectorUtil.js").PaintBatch>} */
     const entries = [];
     const view = this.labelView_;
@@ -1872,6 +1884,7 @@ class WebGPUVectorTileLayerRenderer extends WebGPULayerRenderer {
             hitDetection,
             worldOffset,
             batch.geometryClipExtents,
+            extentClip,
           );
         },
       });

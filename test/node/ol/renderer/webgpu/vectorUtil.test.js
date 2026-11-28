@@ -1,10 +1,12 @@
 import {assert} from 'chai';
+import {get as getProjection} from '../../../../../src/ol/proj.js';
 import {
   FrameUniformPool,
   MAX_RENDER_CLIP_EXTENTS,
   VECTOR_FRAME_UNIFORM_SIZE,
   VectorGpuBuffers,
   hasUnusedAtlasPages,
+  layerExtentClip,
   placementKey,
   shouldStartImageAtlasOver,
 } from '../../../../../src/ol/renderer/webgpu/vectorUtil.js';
@@ -12,6 +14,7 @@ import {
   apply as applyTransform,
   compose,
   create,
+  makeInverse,
 } from '../../../../../src/ol/transform.js';
 
 /**
@@ -216,6 +219,37 @@ describe('ol/renderer/webgpu/vectorUtil', () => {
       Array.from({length: MAX_RENDER_CLIP_EXTENTS + 1}, () => [0, 0, 1, 1]),
     );
     assert.strictEqual(new Uint32Array(written.buffer)[32], 0);
+  });
+
+  it('maps the corners of a layer extent to the unit square in a rotated view', () => {
+    const coordinateToPixel = compose(create(), 50, 40, 0.5, -0.5, 0.3, 0, 0);
+    const frame = /** @type {any} */ ({
+      pixelRatio: 2,
+      viewState: {projection: getProjection('EPSG:3857')},
+      coordinateToPixelTransform: coordinateToPixel,
+      pixelToCoordinateTransform: makeInverse(create(), coordinateToPixel),
+    });
+    const clip = layerExtentClip(frame, [-20, -10, 40, 30], []);
+
+    for (const [x, y, u, v] of [
+      [-20, -10, 0, 0],
+      [40, -10, 1, 0],
+      [40, 30, 1, 1],
+      [10, 10, 0.5, 0.5],
+    ]) {
+      const [px, py] = applyTransform(coordinateToPixel, [x, y]);
+      const fx = px * 2;
+      const fy = py * 2;
+      assert.closeTo(clip[0] * fx + clip[1] * fy + clip[2], u, 1e-9);
+      assert.closeTo(clip[3] * fx + clip[4] * fy + clip[5], v, 1e-9);
+    }
+  });
+
+  it('leaves every pixel inside without a layer extent', () => {
+    assert.deepEqual(
+      layerExtentClip(/** @type {any} */ ({}), undefined, []),
+      [0, 0, 0.5, 0, 0, 0.5],
+    );
   });
 
   describe('hasUnusedAtlasPages()', () => {
