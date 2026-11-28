@@ -1,5 +1,6 @@
 import {assert} from 'chai';
 import Feature from '../../../../../../src/ol/Feature.js';
+import LineString from '../../../../../../src/ol/geom/LineString.js';
 import MultiLineString from '../../../../../../src/ol/geom/MultiLineString.js';
 import Point from '../../../../../../src/ol/geom/Point.js';
 import Polygon from '../../../../../../src/ol/geom/Polygon.js';
@@ -52,6 +53,37 @@ describe('ol/render/webgpu/buffers', () => {
         `expected ${x} to be on a MultiLineString part`,
       );
     }
+  });
+
+  it('places line text along the reprojected line', () => {
+    const style = new Style({
+      text: new Text({
+        text: 'Road',
+        font: '16px sans-serif',
+        placement: 'line',
+        fill: new Fill({color: '#000'}),
+      }),
+    });
+    const {labelData} = buildVectorRequest(
+      [
+        new Feature(
+          new LineString([
+            [0, 0],
+            [250, 100],
+          ]),
+        ),
+      ],
+      () => style,
+      1,
+      new FontAtlas(),
+      {projectToTarget: (coord) => [coord[0] * 2, coord[1]]},
+    );
+
+    assert.lengthOf(labelData.labels, 1);
+    const [x, y] = labelData.labels[0].anchor;
+    // on the projected line from [0, 0] to [500, 100], near its middle
+    assert.closeTo(x, 250, 15);
+    assert.closeTo(y, x / 5, 1);
   });
 
   it('gives point text the corners of its text box for collisions', () => {
