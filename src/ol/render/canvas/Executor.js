@@ -26,7 +26,7 @@ import {
 } from '../canvas.js';
 import ZIndexContext from '../canvas/ZIndexContext.js';
 import CanvasInstruction from './Instruction.js';
-import {TEXT_ALIGN} from './TextBuilder.js';
+import {TEXT_ALIGN, horizontalTextAlign} from './TextBuilder.js';
 
 /**
  * @typedef {import('../../structs/RBush.js').Entry<import('../../Feature.js').FeatureLike>} DeclutterEntry
@@ -86,20 +86,6 @@ const declutterCorners = [[], [], [], []];
  */
 function getDeclutterBox(replayImageOrLabelArgs) {
   return replayImageOrLabelArgs[3].declutterBox;
-}
-
-/**
- * @param {string} text Text.
- * @param {CanvasTextAlign} align Alignment.
- * @return {number} Text alignment.
- */
-function horizontalTextAlign(text, align) {
-  if (align === 'start') {
-    align = rtlRegEx.test(text) ? 'right' : 'left';
-  } else if (align === 'end') {
-    align = rtlRegEx.test(text) ? 'left' : 'right';
-  }
-  return TEXT_ALIGN[align];
 }
 
 /**
