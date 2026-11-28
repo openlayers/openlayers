@@ -70,6 +70,7 @@ import {
   FrameUniformPool,
   hasUnusedAtlasPages,
   labelUniforms,
+  layerExtentClip,
   paintBatches,
   placementKey,
   shouldStartImageAtlasOver,
@@ -445,6 +446,12 @@ class WebGPUVectorLayerRenderer extends WebGPULayerRenderer {
    */
   constructor(layer, options) {
     super(layer);
+
+    /**
+     * @private
+     * @type {Array<number>}
+     */
+    this.extentClip_ = [];
 
     /**
      * @private
@@ -1438,7 +1445,12 @@ class WebGPUVectorLayerRenderer extends WebGPULayerRenderer {
       this.paintedFrameState_ = frameState;
       helper.prepareDraw(frameState, false, this.getClearColor(frameState));
     }
-    uniforms.begin();
+    const extentClip = layerExtentClip(
+      frameState,
+      this.getLayer().getExtent(),
+      this.extentClip_,
+    );
+    uniforms.begin(extentClip);
     if (gpu && buffers) {
       if (this.cornerBuffer_ && !hit) {
         this.labels_.setLabels(helper, buffers);
@@ -1469,6 +1481,9 @@ class WebGPUVectorLayerRenderer extends WebGPULayerRenderer {
                 this.projMat_,
                 frameState,
                 hitDetection,
+                0,
+                null,
+                extentClip,
               );
             },
           },
