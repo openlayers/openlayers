@@ -192,6 +192,42 @@ describe('ol/render/webgpu/glyphLayout', () => {
     assert.isBelow(box.minX, box.textBox[0]);
   });
 
+  it('draws the background box and its stroke before the text', () => {
+    const atlas = new FontAtlas();
+    const out = [];
+    const box = layoutPointLabel(
+      out,
+      new Text({
+        text: 'H',
+        font: '12px sans-serif',
+        padding: [1, 2, 3, 4],
+        backgroundFill: new Fill({color: '#00f'}),
+        backgroundStroke: new Stroke({color: '#f00', width: 2}),
+      }),
+      [0, 0],
+      atlas,
+      [1, 0, 0, 1],
+    );
+    assert.lengthOf(out, 6);
+    const [x0, y0, x1, y1] = box.textBox;
+    const fill = out[0];
+    assert.deepEqual(
+      [fill.offsetX, fill.offsetY, fill.width, fill.height],
+      [x0 - 4, y0 - 1, x1 - x0 + 8, y1 - y0 + 4],
+    );
+    assert.deepEqual(
+      [fill.strokeR, fill.strokeG, fill.strokeB, fill.strokeA, fill.a],
+      [0, 0, 1, 1, 0],
+    );
+    const top = out[1];
+    assert.deepEqual(
+      [top.offsetX, top.offsetY, top.width, top.height],
+      [x0 - 5, y0 - 2, x1 - x0 + 10, 2],
+    );
+    assert.strictEqual(top.strokeR, 1);
+    assert.strictEqual(out[5].a, 1);
+  });
+
   it('keeps packed atlas texels valid after the atlas grows', () => {
     const atlas = new FontAtlas();
     const glyphs = [];
