@@ -833,8 +833,20 @@ class WebGPUVectorTileLayerRenderer extends WebGPULayerRenderer {
       this.styleCaches_.clear();
       this.pendingBuilds_.clear();
     }
-    const source = this.getLayer().getRenderSource();
-    return !!source && source.getState() === 'ready';
+    const source = /** @type {import("../../source/VectorTile.js").default} */ (
+      this.getLayer().getRenderSource()
+    );
+    if (!source) {
+      return false;
+    }
+    if (this.sourceRefreshed(source)) {
+      // Releasing the render tiles lets the source load their tiles again.
+      ++this.batchGeneration_;
+      this.renderTiles_.clear();
+      this.tileCache_.clear();
+      this.renderBatchesByKey_.clear();
+    }
+    return source.getState() === 'ready';
   }
 
   /**

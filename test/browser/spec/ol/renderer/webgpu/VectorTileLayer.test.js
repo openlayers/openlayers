@@ -775,4 +775,16 @@ describe('ol/renderer/webgpu/VectorTileLayer', () => {
 
     assert.deepEqual(features, [inside]);
   });
+
+  it('releases its render tiles when the source is refreshed', () => {
+    const frame = frameAtZ(0);
+    renderer.renderTiles_.set('a', loadedTile(0, 0, 0));
+    renderer.prepareFrameInternal(frame);
+    assert.strictEqual(renderer.renderTiles_.getCount(), 1);
+
+    source.refresh();
+    renderer.prepareFrameInternal(frame);
+
+    assert.strictEqual(renderer.renderTiles_.getCount(), 0);
+  });
 });
