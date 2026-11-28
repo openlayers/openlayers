@@ -10,6 +10,7 @@ import {
   intersects,
   isEmpty,
 } from '../../extent.js';
+import {lineAnchors} from '../../geom/flat/lineanchors.js';
 import {lineChunk} from '../../geom/flat/linechunk.js';
 import {inflateEnds} from '../../geom/flat/orient.js';
 import {matchingChunk} from '../../geom/flat/straightchunk.js';
@@ -108,6 +109,17 @@ export function resolveFeatureStyles(
   }
   return resolved;
 }
+
+/**
+ * Geometry types an image with `placement: 'line'` is drawn along.
+ * @type {Set<string>}
+ */
+const LINE_IMAGE_TYPES = new Set([
+  'LineString',
+  'MultiLineString',
+  'Polygon',
+  'MultiPolygon',
+]);
 
 /**
  * Floats per point symbol instance: anchor (2), pixel offset (2), size (2),
@@ -880,6 +892,23 @@ function appendStyledGeometry(
       : [];
   const textAnchors =
     text && !linePlacement ? getAnchors(/** @type {any} */ (geom), reproj) : [];
+  if (image?.getPlacement?.() === 'line' && LINE_IMAGE_TYPES.has(type)) {
+    const placed = lineImageAnchors(geom, image, state.resolution, reproj);
+    for (let a = 0; a < placed.length; ++a) {
+      appendImageLabel(state, image, placed[a].anchor, hit, {
+        priority: -zIndex,
+        zIndex,
+        classRank: CLASS_IMAGE,
+        sequence,
+        featureRef,
+        id: labelId,
+        pairId: undefined,
+        optional: undefined,
+        identityKey: `${featureKey}|${styleKey}|line|${a}|image`,
+        rotation: placed[a].rotation,
+      });
+    }
+  }
   const maxAnchors = Math.max(imageAnchors.length, textAnchors.length);
   // without an optional setting, a pair only hides together when both declutter
   const independent =
@@ -891,48 +920,17 @@ function appendStyledGeometry(
     const pid =
       imageAnchors[a] && textAnchors[a] ? state.nextPairId++ : undefined;
     if (image && imageAnchors[a]) {
-      const anchor = imageAnchors[a];
-      if (image instanceof CircleStyle) {
-        const size = image.getSize() || [16, 16];
-        const symbolIndex = appendSymbolInstance(
-          state.symbolInstances,
-          image,
-          anchor,
-          hit,
-        );
-        labels.push({
-          minX: -size[0] / 2,
-          minY: -size[1] / 2,
-          maxX: size[0] / 2,
-          maxY: size[1] / 2,
-          priority: -zIndex,
-          zIndex,
-          classRank: CLASS_IMAGE,
-          sequence,
-          featureRef,
-          id: labelId,
-          mode: image.getDeclutterMode?.() || 'declutter',
-          pairId: pid,
-          optional: pid ? imageOptional : undefined,
-          glyphStart: 0,
-          glyphCount: 0,
-          symbolIndex,
-          anchor,
-          identityKey: `${featureKey}|${styleKey}|${a}|${pid ? 'pair' : 'image'}`,
-        });
-      } else {
-        appendIconLabel(state, image, anchor, hit, {
-          priority: -zIndex,
-          zIndex,
-          classRank: CLASS_IMAGE,
-          sequence,
-          featureRef,
-          id: labelId,
-          pairId: pid,
-          optional: pid ? imageOptional : undefined,
-          identityKey: `${featureKey}|${styleKey}|${a}|${pid ? 'pair' : 'image'}`,
-        });
-      }
+      appendImageLabel(state, image, imageAnchors[a], hit, {
+        priority: -zIndex,
+        zIndex,
+        classRank: CLASS_IMAGE,
+        sequence,
+        featureRef,
+        id: labelId,
+        pairId: pid,
+        optional: pid ? imageOptional : undefined,
+        identityKey: `${featureKey}|${styleKey}|${a}|${pid ? 'pair' : 'image'}`,
+      });
     }
     if (!text || !textAnchors[a]) {
       continue;
@@ -988,9 +986,12 @@ function appendStyledGeometry(
   const repeat = text.getRepeat?.();
   const maxAngle = text.getMaxAngle?.() ?? Math.PI / 4;
   const gridCenterX = wrapGridCenterX(reproj);
+  const projectToTarget =
+    reproj?.projectAnchorsToTarget || reproj?.projectToTarget;
   let offset = 0;
   let pathIndex = 0;
   for (const end of ends) {
+    const lineStart = offset;
     const line = [];
     for (let i = offset; i < end; i += stride) {
       line.push(flat[i], flat[i + 1]);
@@ -1015,12 +1016,24 @@ function appendStyledGeometry(
           )
         : [0];
     for (const shift of shifts) {
-      const placed =
-        shift === 0
-          ? line
-          : line.map((value, index) =>
-              index % 2 === 0 ? value + shift : value,
-            );
+      let placed = line;
+      if (projectToTarget) {
+        placed = projectLine(
+          flat,
+          lineStart,
+          end,
+          stride,
+          shift,
+          projectToTarget,
+        );
+      } else if (shift !== 0) {
+        placed = line.map((value, index) =>
+          index % 2 === 0 ? value + shift : value,
+        );
+      }
+      if (placed.length < 4) {
+        continue;
+      }
       const chunks = repeat
         ? lineChunk(repeat * state.resolution, placed, 0, placed.length, 2)
         : [placed];
@@ -1127,13 +1140,70 @@ function appendSymbolInstance(symbolInstances, image, anchor, hit) {
 }
 
 /**
+ * @typedef {Object} ImageLabelStamp
+ * @property {number} priority Priority.
+ * @property {number} zIndex Z-index.
+ * @property {number} classRank Class rank.
+ * @property {number} sequence Sequence.
+ * @property {number} featureRef Feature ref.
+ * @property {number} id Label id.
+ * @property {number|undefined} pairId Pair id.
+ * @property {boolean|undefined} optional Optional.
+ * @property {string} identityKey Identity key.
+ * @property {number} [rotation] Rotation instead of the image style's, for line placement.
+ */
+
+/**
+ * Append a point symbol or textured image label.
+ *
+ * @param {BuildState} state Build state.
+ * @param {import("../../style/Image.js").default} image Image style.
+ * @param {import("../../coordinate.js").Coordinate} anchor Anchor.
+ * @param {Array<number>} hit Hit color.
+ * @param {ImageLabelStamp} stamp Label values.
+ */
+function appendImageLabel(state, image, anchor, hit, stamp) {
+  if (!(image instanceof CircleStyle)) {
+    appendIconLabel(state, image, anchor, hit, stamp);
+    return;
+  }
+  const size = image.getSize() || [16, 16];
+  const symbolIndex = appendSymbolInstance(
+    state.symbolInstances,
+    image,
+    anchor,
+    hit,
+  );
+  state.labels.push({
+    minX: -size[0] / 2,
+    minY: -size[1] / 2,
+    maxX: size[0] / 2,
+    maxY: size[1] / 2,
+    priority: stamp.priority,
+    zIndex: stamp.zIndex,
+    classRank: stamp.classRank,
+    sequence: stamp.sequence,
+    featureRef: stamp.featureRef,
+    id: stamp.id,
+    mode: image.getDeclutterMode?.() || 'declutter',
+    pairId: stamp.pairId,
+    optional: stamp.optional,
+    glyphStart: 0,
+    glyphCount: 0,
+    symbolIndex,
+    anchor,
+    identityKey: stamp.identityKey,
+  });
+}
+
+/**
  * Append a textured image label when its image is ready.
  *
  * @param {BuildState} state Build state.
  * @param {import("../../style/Image.js").default} image Image style.
  * @param {import("../../coordinate.js").Coordinate} anchor Anchor.
  * @param {Array<number>} hit Hit color.
- * @param {{priority:number,zIndex:number,classRank:number,sequence:number,featureRef:number,id:number,pairId:(number|undefined),optional:(boolean|undefined),identityKey:string}} stamp Label values.
+ * @param {ImageLabelStamp} stamp Label values.
  */
 function appendIconLabel(state, image, anchor, hit, stamp) {
   let imageState = image.getImageState();
@@ -1164,6 +1234,7 @@ function appendIconLabel(state, image, anchor, hit, stamp) {
   const offsetY = -anchorY * scaleY;
   const width = data.width * scaleX;
   const height = data.height * scaleY;
+  const rotation = stamp.rotation ?? data.rotation;
   const iconIndex = state.iconInstances.length / ICON_STRIDE;
   state.iconInstances.push(
     anchor[0],
@@ -1181,7 +1252,7 @@ function appendIconLabel(state, image, anchor, hit, stamp) {
     hit[2],
     hit[3],
     data.opacity,
-    data.rotation,
+    rotation,
     data.rotateWithView ? 1 : 0,
   );
   const x2 = offsetX + width;
@@ -1205,7 +1276,7 @@ function appendIconLabel(state, image, anchor, hit, stamp) {
     iconIndex,
     anchor,
     corners: [offsetX, offsetY, x2, offsetY, x2, y2, offsetX, y2],
-    rotation: data.rotation,
+    rotation,
     rotateWithView: data.rotateWithView,
     identityKey: stamp.identityKey,
   });
@@ -1404,6 +1475,136 @@ function wrapAnchors(geometry, anchors, reproj) {
     }
   }
   return wrapped;
+}
+
+/**
+ * Project a line to the target projection, leaving out vertices that do not project.
+ * @param {Array<number>} flat Flat coordinates.
+ * @param {number} start Start offset.
+ * @param {number} end End offset.
+ * @param {number} stride Stride.
+ * @param {number} shift World copy shift.
+ * @param {function(import("../../coordinate.js").Coordinate): (import("../../coordinate.js").Coordinate|null)} projectToTarget Source to target.
+ * @return {Array<number>} Flat target coordinates with a stride of 2.
+ */
+function projectLine(flat, start, end, stride, shift, projectToTarget) {
+  const projected = [];
+  for (let i = start; i < end; i += stride) {
+    const p = projectToTarget([flat[i] + shift, flat[i + 1]]);
+    if (!p || !isFinite(p[0]) || !isFinite(p[1])) {
+      continue;
+    }
+    projected.push(p[0], p[1]);
+  }
+  return projected;
+}
+
+/**
+ * Anchors of an image placed along the lines, or the exterior rings, of a
+ * geometry, spaced as the Canvas image builder spaces them.
+ * @param {import("../../geom/Geometry.js").default|import("../../render/Feature.js").default} geometry Geometry.
+ * @param {import("../../style/Image.js").default} image Image style.
+ * @param {number} resolution Resolution.
+ * @param {VectorReprojOptions} [reproj] Reprojection.
+ * @return {Array<{anchor: import("../../coordinate.js").Coordinate, rotation: number}>} Anchors.
+ */
+function lineImageAnchors(geometry, image, resolution, reproj) {
+  const type = geometry.getType();
+  const lines = /** @type {any} */ (geometry);
+  const flat = lines.getFlatCoordinates();
+  const stride = lines.getStride();
+  // start and end of each line
+  const ranges = [];
+  if (type === 'LineString') {
+    ranges.push(0, flat.length);
+  } else if (type === 'MultiLineString') {
+    let start = 0;
+    for (const end of lines.getEnds()) {
+      ranges.push(start, end);
+      start = end;
+    }
+  } else if (type === 'Polygon') {
+    ranges.push(0, lines.getEnds()[0]);
+  } else if (type === 'MultiPolygon') {
+    let start = 0;
+    for (const ends of lines.getEndss()) {
+      ranges.push(start, ends[0]);
+      start = ends[ends.length - 1];
+    }
+  }
+  const repeat = image.getRepeat();
+  const repeatLength = repeat ? repeat * resolution : Infinity;
+  const rotateWithView = image.getRotateWithView();
+  const step = rotateWithView ? 3 : 2;
+  const gridCenterX = wrapGridCenterX(reproj);
+  const clipExtent = reproj?.clipExtent;
+  const projectToTarget =
+    reproj?.projectAnchorsToTarget || reproj?.projectToTarget;
+  /** @type {Array<{anchor: import("../../coordinate.js").Coordinate, rotation: number}>} */
+  const result = [];
+  for (let r = 0; r < ranges.length; r += 2) {
+    const start = ranges[r];
+    const end = ranges[r + 1];
+    if (end - start < 2 * stride) {
+      continue;
+    }
+    let shifts = [0];
+    if (gridCenterX !== undefined && clipExtent) {
+      let minX = Infinity;
+      let maxX = -Infinity;
+      for (let i = start; i < end; i += stride) {
+        minX = Math.min(minX, flat[i]);
+        maxX = Math.max(maxX, flat[i]);
+      }
+      shifts = worldCopyShifts(
+        minX,
+        maxX,
+        gridCenterX,
+        clipExtent[0],
+        clipExtent[2],
+        /** @type {number} */ (reproj?.worldWidth),
+      );
+    }
+    for (const shift of shifts) {
+      let coordinates = flat;
+      let offset = start;
+      let rangeEnd = end;
+      let rangeStride = stride;
+      let dx = shift;
+      if (projectToTarget) {
+        coordinates = projectLine(
+          flat,
+          start,
+          end,
+          stride,
+          shift,
+          projectToTarget,
+        );
+        offset = 0;
+        rangeEnd = coordinates.length;
+        rangeStride = 2;
+        dx = 0;
+        if (rangeEnd < 4) {
+          continue;
+        }
+      }
+      const anchors = lineAnchors(
+        repeatLength,
+        coordinates,
+        offset,
+        rangeEnd,
+        rangeStride,
+        rotateWithView,
+      );
+      for (let i = 0; i < anchors.length; i += step) {
+        const rotation = rotateWithView
+          ? anchors[i + 2] + image.getRotation()
+          : image.getRotation();
+        result.push({anchor: [anchors[i] + dx, anchors[i + 1]], rotation});
+      }
+    }
+  }
+  return result;
 }
 
 /**
