@@ -787,4 +787,31 @@ describe('ol/renderer/webgpu/VectorTileLayer', () => {
 
     assert.strictEqual(renderer.renderTiles_.getCount(), 0);
   });
+
+  it('shows a label only from the tile whose drawn region holds its anchor', () => {
+    const view = /** @type {any} */ ({
+      starts: [0, 3],
+      labels: [
+        {anchor: [5, 5]},
+        {anchor: [15, 5]},
+        {anchor: [25, 5]},
+        {anchor: [15, 5]},
+        {anchor: [25, 5]},
+      ],
+      getCount: () => 5,
+    });
+    const batches = /** @type {any} */ ([
+      {worldOffset: 0, geometryClipExtents: [[0, 0, 10, 10]]},
+      {worldOffset: 0, labelClipExtents: [[10, 0, 20, 10]]},
+    ]);
+    renderer.tileRangeExtent_ = [0, 0, 20, 10];
+
+    assert.deepEqual(renderer.ownedLabels_(view, batches), [
+      true,
+      false,
+      false,
+      true,
+      true,
+    ]);
+  });
 });
