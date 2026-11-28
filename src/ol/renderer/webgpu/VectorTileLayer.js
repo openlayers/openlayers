@@ -6,6 +6,7 @@ import Disposable from '../../Disposable.js';
 import {
   buffer as bufferExtent,
   createEmpty,
+  extend as extendExtent,
   getWidth,
   intersects,
 } from '../../extent.js';
@@ -116,6 +117,36 @@ const STYLE_DEADLINE_INTERVAL = 32;
  * @type {number}
  */
 const MAX_CACHE_BYTES = 256 * 1024 * 1024;
+
+/**
+ * Whether a label belongs to its tile: its anchor lies in a region the tile
+ * draws. Without declutter, this keeps labels and symbols of a tile's buffer,
+ * which the neighbouring tile also has, from being drawn twice. Regions at the
+ * edge of the tile range also own anchors beyond that edge, whose own tiles
+ * are not drawn.
+ *
+ * @param {number} x Anchor x, in the coordinates of the regions.
+ * @param {number} y Anchor y.
+ * @param {Array<import("../../extent.js").Extent>} regions Regions.
+ * @param {import("../../extent.js").Extent} range Extent of the tile range,
+ * in view coordinates.
+ * @param {number} rangeDx Offset from view to region x coordinates.
+ * @return {boolean} The label belongs to its tile.
+ */
+function ownsAnchor(x, y, regions, range, rangeDx) {
+  for (let i = 0, ii = regions.length; i < ii; ++i) {
+    const region = regions[i];
+    if (
+      (x >= region[0] || region[0] <= range[0] + rangeDx) &&
+      (x < region[2] || region[2] >= range[2] + rangeDx) &&
+      (y >= region[1] || region[1] <= range[1]) &&
+      (y < region[3] || region[3] >= range[3])
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
 
 /**
  * @param {import("../../render/webgpu/buffers.js").VectorBuffers} buffers Buffers.
@@ -722,6 +753,20 @@ class WebGPUVectorTileLayerRenderer extends WebGPULayerRenderer {
      * @type {import("../../TileRange.js").default}
      */
     this.tempTileRange_ = new TileRange(0, 0, 0, 0);
+
+    /**
+     * Extent of the tile range of the last frame, in view coordinates.
+     * @private
+     * @type {import("../../extent.js").Extent}
+     */
+    this.tileRangeExtent_ = createEmpty();
+
+    /**
+     * Visibility of labels without declutter, reused between frames.
+     * @private
+     * @type {Array<boolean>}
+     */
+    this.ownedVisibility_ = [];
 
     /**
      * @private
@@ -1584,6 +1629,14 @@ class WebGPUVectorTileLayerRenderer extends WebGPULayerRenderer {
       z,
       this.tempTileRange_,
     );
+    const rangeExtent = tileGrid.getTileCoordExtent(
+      [z, tileRange.minX, tileRange.minY],
+      this.tileRangeExtent_,
+    );
+    extendExtent(
+      rangeExtent,
+      tileGrid.getTileCoordExtent([z, tileRange.maxX, tileRange.maxY]),
+    );
     /** @type {Array<TileBatch>} */
     const batches = [];
     /** @type {Set<string>} */
@@ -1804,8 +1857,7 @@ class WebGPUVectorTileLayerRenderer extends WebGPULayerRenderer {
       if (this.cornerBuffer_) {
         const view = this.updateLabelView_(batches);
         this.updateIdentities_(frameState);
-        const count = view.getCount();
-        this.visibility_ = new Array(count).fill(true);
+        this.visibility_ = this.ownedLabels_(view, batches);
         if (this.updateOpacities_(frameState)) {
           frameState.animate = true;
         }
@@ -2084,6 +2136,37 @@ class WebGPUVectorTileLayerRenderer extends WebGPULayerRenderer {
       return;
     }
     this.paintSorted_(frameState);
+  }
+
+  /**
+   * @param {LabelView} view Label view.
+   * @param {Array<TileBatch>} batches Batches, in the order of the view.
+   * @return {Array<boolean>} Whether each label belongs to its tile.
+   * @private
+   */
+  ownedLabels_(view, batches) {
+    const count = view.getCount();
+    const visibility = this.ownedVisibility_;
+    visibility.length = count;
+    const range = this.tileRangeExtent_;
+    for (let b = 0; b < batches.length; ++b) {
+      const batch = batches[b];
+      const offset = batch.worldOffset;
+      const fallback = batch.labelClipExtents;
+      // Fallback regions are relative to the batch's world, tile extents are not.
+      const regions = fallback || batch.geometryClipExtents;
+      const dx = fallback ? 0 : offset;
+      const rangeDx = fallback ? -offset : 0;
+      const end = b + 1 < batches.length ? view.starts[b + 1] : count;
+      for (let i = view.starts[b]; i < end; ++i) {
+        const anchor = /** @type {any} */ (view.labels[i]).anchor;
+        visibility[i] =
+          !anchor ||
+          !regions ||
+          ownsAnchor(anchor[0] + dx, anchor[1], regions, range, rangeDx);
+      }
+    }
+    return visibility;
   }
 
   /**
