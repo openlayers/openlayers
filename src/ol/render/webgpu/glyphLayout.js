@@ -13,7 +13,7 @@ import {
   measureWrappedLineHeight,
   registerFont,
 } from '../canvas.js';
-import {TEXT_ALIGN} from '../canvas/TextBuilder.js';
+import {TEXT_ALIGN, horizontalTextAlign} from '../canvas/TextBuilder.js';
 
 /**
  * Instance floats: position(2), offsetPx(2), sizePx(2), texCoord(4), fill(4),
@@ -498,14 +498,10 @@ export function layoutPointLabel(
   const maxWidth =
     textStyle.getPlacement() === 'point' ? textStyle.getMaxWidth() : undefined;
   const lines = wrapText(text, font, maxWidth, scaleX);
-  const alignKey = textStyle.getTextAlign() || 'center';
-  const align = /** @type {number} */ (
-    /** @type {any} */ (TEXT_ALIGN)[alignKey] ?? 0.5
-  );
-  const justifyKey = textStyle.getJustify() || alignKey;
-  const justify = /** @type {number} */ (
-    /** @type {any} */ (TEXT_ALIGN)[justifyKey] ?? align
-  );
+  const align =
+    horizontalTextAlign(text, textStyle.getTextAlign() || 'center') ?? 0.5;
+  const justifyKey = textStyle.getJustify();
+  const justify = justifyKey ? TEXT_ALIGN[justifyKey] : align;
   const baselineKey = textStyle.getTextBaseline() || 'middle';
   const baseline = /** @type {number} */ (
     /** @type {any} */ (TEXT_ALIGN)[baselineKey] ?? 0.5
@@ -661,7 +657,9 @@ export function layoutLineLabel(
   const length = lineStringLength(pixelCoords, 0, pixelCoords.length, 2);
   const widthCache = getWidthCache(font);
   const width = measureAndCacheTextWidth(font, text, widthCache);
-  const startM = (length - width) / 2;
+  const startM =
+    (length - width) *
+    (horizontalTextAlign(text, textStyle.getTextAlign() || 'center') ?? 0.5);
   const maxAngle = textStyle.getMaxAngle
     ? textStyle.getMaxAngle()
     : Math.PI / 4;
@@ -671,16 +669,17 @@ export function layoutLineLabel(
   }
   /**
    * @param {Array<number>} path Pixel path.
+   * @param {number} start Distance along `path` where the text starts.
    * @return {Array<Array<*>>|null} Chunks reading along `path`.
    */
-  const placeOnPath = (path) =>
+  const placeOnPath = (path, start) =>
     drawTextOnPath(
       path,
       0,
       path.length,
       2,
       text,
-      startM,
+      start,
       maxAngle,
       1,
       measureAndCacheTextWidth,
@@ -689,7 +688,7 @@ export function layoutLineLabel(
       0,
       false,
     );
-  const forward = placeOnPath(pixelCoords);
+  const forward = placeOnPath(pixelCoords, startM);
   if (!forward) {
     return null;
   }
@@ -711,7 +710,10 @@ export function layoutLineLabel(
     const directionLength = Math.hypot(directionX, directionY);
     const reversedCoords = pixelCoords.slice();
     reverseCoordinates(reversedCoords, 0, reversedCoords.length, 2);
-    const reversed = directionLength ? placeOnPath(reversedCoords) : null;
+    // the same stretch of the line, read from its other end
+    const reversed = directionLength
+      ? placeOnPath(reversedCoords, length - width - startM)
+      : null;
     if (reversed) {
       const uprightX = directionX / directionLength;
       const uprightY = directionY / directionLength;
@@ -737,6 +739,8 @@ export function layoutLineLabel(
     measureTextBaseline(font) +
     (0.5 - baseline) * measureTextHeight(font) +
     (textStyle.getOffsetY() || 0);
+  // along each chunk's reading direction
+  const offsetX = textStyle.getOffsetX() || 0;
   // All chunks share the label's middle as their map anchor and keep their
   // place along the path as a pixel offset. The label then stays in one piece
   // when the view resolution drifts from the layout resolution.
@@ -816,7 +820,7 @@ export function layoutLineLabel(
         const instance = {
           x: anchorPixelX * resolution,
           y: -anchorPixelY * resolution,
-          offsetX: c * dx + s * dy + left,
+          offsetX: c * dx + s * dy + left + offsetX,
           offsetY: -s * dx + c * dy + baselineOffset - glyph.ascent,
           width,
           height: glyph.height,
