@@ -395,6 +395,77 @@ function quantizeStrokeWidth(width) {
 }
 
 /**
+ * Quads for a label's `backgroundFill` and `backgroundStroke`, sampling the
+ * solid atlas cell. They draw in the halo pass, so the text goes on top.
+ *
+ * @param {import("../../style/Text.js").default} textStyle Style.
+ * @param {import("../../webgpu/FontAtlas.js").default} atlas Atlas.
+ * @param {GlyphInstance} glyph A glyph of the label, for its anchor and rotation.
+ * @param {Array<number>} box Box `[minX, minY, maxX, maxY]` around the anchor.
+ * @return {Array<GlyphInstance>} Quads, fill first.
+ */
+function layoutBackground(textStyle, atlas, glyph, box) {
+  const fill = textStyle.getBackgroundFill();
+  const stroke = textStyle.getBackgroundStroke();
+  const solid = atlas.getSolid();
+  if (!solid) {
+    return [];
+  }
+  const [minX, minY, maxX, maxY] = box;
+  /** @type {Array<GlyphInstance>} */
+  const quads = [];
+  /**
+   * @param {Array<number>} color RGBA 0-1.
+   * @param {number} x0 Left.
+   * @param {number} y0 Top.
+   * @param {number} x1 Right.
+   * @param {number} y1 Bottom.
+   */
+  const push = (color, x0, y0, x1, y1) => {
+    quads.push({
+      ...glyph,
+      offsetX: x0,
+      offsetY: y0,
+      width: x1 - x0,
+      height: y1 - y0,
+      texX0: solid.texX0,
+      texY0: solid.texY0,
+      texX1: solid.texX1,
+      texY1: solid.texY1,
+      page: solid.page,
+      r: 0,
+      g: 0,
+      b: 0,
+      a: 0,
+      strokeR: color[0],
+      strokeG: color[1],
+      strokeB: color[2],
+      strokeA: color[3],
+      hasHalo: true,
+    });
+  };
+  if (fill) {
+    const color = toRgba(
+      /** @type {string|Array<number>|undefined} */ (fill.getColor()),
+      [0, 0, 0, 0],
+    );
+    push(color, minX, minY, maxX, maxY);
+  }
+  if (stroke) {
+    const color = toRgba(
+      /** @type {string|Array<number>|undefined} */ (stroke.getColor()),
+      [0, 0, 0, 1],
+    );
+    const half = (stroke.getWidth() ?? 1) / 2;
+    push(color, minX - half, minY - half, maxX + half, minY + half);
+    push(color, minX - half, maxY - half, maxX + half, maxY + half);
+    push(color, minX - half, minY + half, minX + half, maxY - half);
+    push(color, maxX - half, minY + half, maxX + half, maxY - half);
+  }
+  return quads;
+}
+
+/**
  * Layout a point (or polygon-interior) label.
  *
  * @param {Array<GlyphInstance>} out Instances.
@@ -530,6 +601,21 @@ export function layoutPointLabel(
   // The line boxes, without the halo: it may overlap other labels, as in the
   // Mapbox style spec. Canvas 2D declutters the whole label image instead.
   const top = -totalHeight * baseline + offsetY;
+  if (textStyle.getBackgroundFill() || textStyle.getBackgroundStroke()) {
+    const background = layoutBackground(
+      textStyle,
+      atlas,
+      out[start],
+      // the label image of Canvas 2D: the text box with the halo, 2 pixels wider
+      [
+        blockLeft - (strokeWidth / 2) * scaleX - padding[3],
+        top - (strokeWidth / 2) * scaleY - padding[0],
+        blockLeft + blockWidth + (strokeWidth / 2 + 2) * scaleX + padding[1],
+        top + totalHeight + (strokeWidth / 2) * scaleY + padding[2],
+      ],
+    );
+    out.splice(start, 0, ...background);
+  }
   return {
     minX: minX - padding[3],
     minY: minY - padding[0],
