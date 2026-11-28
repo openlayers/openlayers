@@ -646,6 +646,75 @@ describe('ol/render/webgpu/glyphLayout', () => {
     assert.strictEqual(packed[25], forward.uprightY);
   });
 
+  it('aligns start and end by the reading direction of the text', () => {
+    const atlas = new FontAtlas();
+    const layout = (text, textAlign) =>
+      layoutPointLabel(
+        [],
+        new Text({text, font: '16px sans-serif', textAlign}),
+        [0, 0],
+        atlas,
+        [1, 0, 0, 1],
+      ).textBox;
+    assert.approximately(layout('Latin', 'start')[0], 0, 1e-6);
+    assert.approximately(layout('Latin', 'end')[2], 0, 1e-6);
+    assert.approximately(layout('עברית', 'start')[2], 0, 1e-6);
+    assert.approximately(layout('עברית', 'end')[0], 0, 1e-6);
+  });
+
+  it('aligns line labels on the same stretch in both reading directions', () => {
+    const atlas = new FontAtlas();
+    const glyphs = [];
+    layoutLineLabel(
+      glyphs,
+      new Text({
+        text: 'Ufer',
+        font: '16px sans-serif',
+        placement: 'line',
+        textAlign: 'left',
+        fill: new Fill({color: '#000'}),
+      }),
+      [0, 0, 1000, 0],
+      1,
+      atlas,
+      [1, 0, 0, 1],
+    );
+    assert.lengthOf(glyphs, 8);
+    for (const glyph of glyphs) {
+      const center =
+        glyph.x + Math.cos(glyph.angle) * (glyph.offsetX + glyph.width / 2);
+      assert.isBelow(center, 50);
+    }
+  });
+
+  it('moves line label glyphs along the line by offsetX', () => {
+    const atlas = new FontAtlas();
+    const layout = (offsetX) => {
+      const glyphs = [];
+      layoutLineLabel(
+        glyphs,
+        new Text({
+          text: 'Ufer',
+          font: '16px sans-serif',
+          placement: 'line',
+          keepUpright: false,
+          offsetX,
+          fill: new Fill({color: '#000'}),
+        }),
+        [0, 0, 1000, 0],
+        1,
+        atlas,
+        [1, 0, 0, 1],
+      );
+      return glyphs;
+    };
+    const plain = layout(0);
+    const shifted = layout(20);
+    for (let i = 0; i < plain.length; ++i) {
+      assert.approximately(shifted[i].offsetX - plain[i].offsetX, 20, 1e-6);
+    }
+  });
+
   it('draws a line label in one direction when keepUpright is false', () => {
     const atlas = new FontAtlas();
     const glyphs = [];
