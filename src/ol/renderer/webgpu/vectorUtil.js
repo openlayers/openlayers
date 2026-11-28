@@ -3,6 +3,7 @@
  */
 import {warn} from '../../console.js';
 import Disposable from '../../Disposable.js';
+import {fromUserExtent} from '../../proj.js';
 import {ICON_STRIDE, SYMBOL_STRIDE} from '../../render/webgpu/buffers.js';
 import {comparePaint} from '../../render/webgpu/drawOrder.js';
 import {
@@ -31,7 +32,65 @@ export {ICON_STRIDE, SYMBOL_STRIDE};
 export const MAX_RENDER_CLIP_EXTENTS = 64;
 export const FRAME_UNIFORM_SIZE = 128;
 export const VECTOR_FRAME_UNIFORM_SIZE =
-  (36 + MAX_RENDER_CLIP_EXTENTS * 4) * Float32Array.BYTES_PER_ELEMENT;
+  (40 + MAX_RENDER_CLIP_EXTENTS * 4) * Float32Array.BYTES_PER_ELEMENT;
+
+/**
+ * Maps framebuffer pixels into the unit square of a layer extent, as two rows
+ * of an affine transform: `[ux, uy, u0, vx, vy, v0]`. Without an extent, every
+ * pixel maps to the center.
+ *
+ * @param {import("../../Map.js").FrameState} frameState Frame.
+ * @param {import("../../extent.js").Extent|undefined} extent Layer extent, in
+ * user coordinates.
+ * @param {Array<number>} out Output.
+ * @return {Array<number>} Output.
+ */
+export function layerExtentClip(frameState, extent, out) {
+  if (!extent) {
+    out[0] = 0;
+    out[1] = 0;
+    out[2] = 0.5;
+    out[3] = 0;
+    out[4] = 0;
+    out[5] = 0.5;
+    return out;
+  }
+  const [minX, minY, maxX, maxY] = fromUserExtent(
+    extent,
+    frameState.viewState.projection,
+  );
+  const t = frameState.pixelToCoordinateTransform;
+  const width = (maxX - minX) * frameState.pixelRatio;
+  const height = (maxY - minY) * frameState.pixelRatio;
+  out[0] = t[0] / width;
+  out[1] = t[2] / width;
+  out[2] = (t[4] - minX) / (maxX - minX);
+  out[3] = t[1] / height;
+  out[4] = t[3] / height;
+  out[5] = (t[5] - minY) / (maxY - minY);
+  return out;
+}
+
+/**
+ * @param {Float32Array} data Uniform data.
+ * @param {number} vOffset Index of the second row.
+ * @param {Array<number>} clip Clip, see {@link layerExtentClip}.
+ */
+function writeLayerExtentClip(data, vOffset, clip) {
+  data[16] = clip[0];
+  data[17] = clip[1];
+  data[18] = clip[2];
+  data[vOffset] = clip[3];
+  data[vOffset + 1] = clip[4];
+  data[vOffset + 2] = clip[5];
+}
+
+/** @type {Array<number>} */
+const NO_LAYER_EXTENT_CLIP = layerExtentClip(
+  /** @type {any} */ (null),
+  undefined,
+  [],
+);
 
 /** @type {GPUBlendState} */
 const BLEND = {
@@ -481,6 +540,7 @@ export class VectorGpuBuffers extends Disposable {
    * @param {number} hitDetection Hit flag.
    * @param {number} [worldOffset] X offset in view coordinates.
    * @param {Array<import("../../extent.js").Extent>|null} [clipExtents] Regions in world coordinates to draw.
+   * @param {Array<number>} [extentClip] Layer extent clip, see {@link layerExtentClip}.
    */
   writeUniforms(
     helper,
@@ -490,6 +550,7 @@ export class VectorGpuBuffers extends Disposable {
     hitDetection,
     worldOffset,
     clipExtents,
+    extentClip = NO_LAYER_EXTENT_CLIP,
   ) {
     if (!this.uniformBuffer_) {
       return;
@@ -506,10 +567,7 @@ export class VectorGpuBuffers extends Disposable {
     projectionMatrixFromFrame(frameState, localTransform, projMat);
     data.fill(0);
     data.set(projMat, 0);
-    data[16] = -Infinity;
-    data[17] = -Infinity;
-    data[18] = Infinity;
-    data[19] = Infinity;
+    writeLayerExtentClip(data, 36 + MAX_RENDER_CLIP_EXTENTS * 4, extentClip);
     data[20] = frameState.size[0];
     data[21] = frameState.size[1];
     // Layer opacity is applied by the canvas element, once, after every draw.
@@ -652,6 +710,7 @@ export class FrameUniformSlot extends Disposable {
    * @param {number} [worldOffset] X offset in view coordinates.
    * @param {number} [originX] Origin x already subtracted from label anchors.
    * @param {number} [originY] Origin y already subtracted from label anchors.
+   * @param {Array<number>} [extentClip] Layer extent clip, see {@link layerExtentClip}.
    */
   write(
     helper,
@@ -662,6 +721,7 @@ export class FrameUniformSlot extends Disposable {
     worldOffset,
     originX,
     originY,
+    extentClip = NO_LAYER_EXTENT_CLIP,
   ) {
     // Fold the origin in here, while the coordinates are still float64. Doing
     // the same subtraction in the shader shakes the label, because both the
@@ -677,10 +737,7 @@ export class FrameUniformSlot extends Disposable {
     projectionMatrixFromFrame(frameState, localTransform, projMat);
     data.fill(0);
     data.set(projMat, 0);
-    data[16] = -Infinity;
-    data[17] = -Infinity;
-    data[18] = Infinity;
-    data[19] = Infinity;
+    writeLayerExtentClip(data, 28, extentClip);
     data[20] = frameState.size[0];
     data[21] = frameState.size[1];
     // Layer opacity is applied by the canvas element, once, after every draw.
@@ -783,13 +840,21 @@ export class FrameUniformPool extends Disposable {
      * @type {Map<string, FrameUniformSlot>}
      */
     this.byOffset_ = new Map();
+
+    /**
+     * @private
+     * @type {Array<number>}
+     */
+    this.extentClip_ = NO_LAYER_EXTENT_CLIP;
   }
 
   /**
    * Forget which slots were handed out for the previous frame.
+   * @param {Array<number>} [extentClip] Layer extent clip, see {@link layerExtentClip}.
    */
-  begin() {
+  begin(extentClip = NO_LAYER_EXTENT_CLIP) {
     this.byOffset_.clear();
+    this.extentClip_ = extentClip;
   }
 
   /**
@@ -824,6 +889,7 @@ export class FrameUniformPool extends Disposable {
       worldOffset,
       originX,
       originY,
+      this.extentClip_,
     );
     this.byOffset_.set(key, slot);
     return slot;
