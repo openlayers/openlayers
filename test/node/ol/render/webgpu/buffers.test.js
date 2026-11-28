@@ -920,6 +920,104 @@ describe('ol/render/webgpu/buffers', () => {
     assert.strictEqual(buffers.labels[0].iconIndex, 0);
   });
 
+  /**
+   * @param {Array<import("../../../../../src/ol/coordinate.js").Coordinate>} coordinates Line.
+   * @param {number} rotation Image rotation.
+   * @param {Object} [reproj] Reprojection.
+   * @return {Array<Array<number>>} Anchor x, y and rotation of each icon.
+   */
+  function placeLineImage(coordinates, rotation, reproj) {
+    const source = {};
+    const image = /** @type {any} */ ({
+      getImageState: () => 2,
+      getAnchor: () => [0, 0],
+      getSize: () => [2, 2],
+      getOrigin: () => [0, 0],
+      getPixelRatio: () => 1,
+      getImage: () => source,
+      getHitDetectionImage: () => source,
+      getScaleArray: () => [1, 1],
+      getOpacity: () => 1,
+      getRotation: () => rotation,
+      getRotateWithView: () => true,
+      getDeclutterMode: () => 'declutter',
+      getPlacement: () => 'line',
+      getRepeat: () => 10,
+    });
+    const imageAtlas = {
+      add: () => ({texX0: 0, texY0: 0, texX1: 1, texY1: 1}),
+    };
+    const buffers = buildVectorBuffers(
+      [new Feature(new LineString(coordinates))],
+      () => new Style({image}),
+      1,
+      /** @type {any} */ ({}),
+      /** @type {any} */ (reproj),
+      1,
+      NaN,
+      undefined,
+      /** @type {any} */ (imageAtlas),
+    );
+    const icons = buffers.iconInstances;
+    const placed = [];
+    for (let i = 0; i < icons.length; i += ICON_STRIDE) {
+      placed.push([
+        icons[i] + buffers.grid.originX,
+        icons[i + 1] + buffers.grid.originY,
+        icons[i + 15],
+      ]);
+    }
+    return placed;
+  }
+
+  /**
+   * @param {Array<Array<number>>} placed Placed icons.
+   * @param {Array<Array<number>>} expected Expected icons.
+   */
+  function assertPlaced(placed, expected) {
+    assert.strictEqual(placed.length, expected.length);
+    for (let i = 0; i < expected.length; ++i) {
+      for (let j = 0; j < 3; ++j) {
+        assert.closeTo(placed[i][j], expected[i][j], 1e-6);
+      }
+    }
+  }
+
+  it('repeats a line-placed image along the line, following its direction', () => {
+    const placed = placeLineImage(
+      [
+        [0, 0],
+        [20, 0],
+        [20, 20],
+      ],
+      0.25,
+    );
+    // the style's rotation of 0.25 is added to the direction of the line
+    const up = -Math.PI / 2 + 0.25;
+    assertPlaced(placed, [
+      [5, 0, 0.25],
+      [15, 0, 0.25],
+      [20, 5, up],
+      [20, 15, up],
+    ]);
+  });
+
+  it('places a line image along the reprojected line', () => {
+    const placed = placeLineImage(
+      [
+        [0, 0],
+        [10, 10],
+      ],
+      0,
+      {projectToTarget: (coord) => [coord[0] * 2, coord[1]]},
+    );
+    const rotation = -Math.atan2(10, 20);
+    assertPlaced(placed, [
+      [5, 2.5, rotation],
+      [15, 7.5, rotation],
+    ]);
+  });
+
   it('starts idle image styles and reports them as pending', () => {
     let state = 0;
     let loads = 0;
