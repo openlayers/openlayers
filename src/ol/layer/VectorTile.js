@@ -306,7 +306,6 @@ class VectorTileLayer extends BaseVectorLayer {
   getFeaturesInExtent(extent) {
     const renderer = this.getRenderer();
     if (!renderer || !('getFeaturesInExtent' in renderer)) {
-      // not available with WebGPU
       return [];
     }
     return /** @type {Array<FeatureType>} */ (
