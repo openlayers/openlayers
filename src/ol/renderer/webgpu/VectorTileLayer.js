@@ -2582,6 +2582,51 @@ class WebGPUVectorTileLayerRenderer extends WebGPULayerRenderer {
   }
 
   /**
+   * @param {import("../../extent.js").Extent} extent Extent.
+   * @return {Array<import('../../Feature.js').FeatureLike>} Features.
+   */
+  getFeaturesInExtent(extent) {
+    /** @type {Array<import('../../Feature.js').FeatureLike>} */
+    const features = [];
+    const source = /** @type {import("../../source/VectorTile.js").default} */ (
+      this.getLayer().getRenderSource()
+    );
+    const tileGrid = source?.getTileGrid();
+    if (!tileGrid) {
+      return features;
+    }
+    /** @type {Object<string, true>} */
+    const visitedSourceTiles = {};
+    this.renderTiles_.forEach((tile) => {
+      if (
+        tile.tileCoord[0] !== this.restyleZ_ ||
+        tile.getState() !== TileState.LOADED
+      ) {
+        return;
+      }
+      for (const sourceTile of tile.getSourceTiles()) {
+        const key = sourceTile.getKey();
+        if (key in visitedSourceTiles) {
+          continue;
+        }
+        visitedSourceTiles[key] = true;
+        if (
+          !intersects(extent, tileGrid.getTileCoordExtent(sourceTile.tileCoord))
+        ) {
+          continue;
+        }
+        for (const candidate of sourceTile.getFeatures() ?? []) {
+          const geometry = candidate.getGeometry();
+          if (geometry && intersects(extent, geometry.getExtent())) {
+            features.push(candidate);
+          }
+        }
+      }
+    });
+    return features;
+  }
+
+  /**
    * Requests a frame for a finished batch. Unlike other `layer.changed()`
    * calls, this one does not discard the batches.
    * @private
