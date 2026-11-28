@@ -814,4 +814,20 @@ describe('ol/renderer/webgpu/VectorTileLayer', () => {
       true,
     ]);
   });
+
+  it('keeps what it needs to draw when its cache is cleared', () => {
+    let disposed = 0;
+    const uniforms = {dispose: () => ++disposed};
+    const cornerBuffer = {destroy: () => ++disposed};
+    renderer.uniforms_ = uniforms;
+    renderer.cornerBuffer_ = cornerBuffer;
+
+    renderer.clearCache();
+    assert.strictEqual(renderer.uniforms_, uniforms);
+    assert.strictEqual(renderer.cornerBuffer_, cornerBuffer);
+
+    renderer.removeHelper();
+    assert.strictEqual(disposed, 2);
+    assert.isNull(renderer.uniforms_);
+  });
 });

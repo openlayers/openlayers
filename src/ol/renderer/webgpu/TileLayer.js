@@ -1926,15 +1926,18 @@ class WebGPUTileLayerRenderer extends WebGPULayerRenderer {
       mesh.indexBuffer.destroy();
     });
     this.reprojMeshes_.clear();
-    if (this.tileQuadBuffer_) {
-      this.tileQuadBuffer_.destroy();
-      this.tileQuadBuffer_ = null;
-    }
-    if (this.tileQuadIndexBuffer_) {
-      this.tileQuadIndexBuffer_.destroy();
-      this.tileQuadIndexBuffer_ = null;
-    }
+  }
+
+  /**
+   * @override
+   */
+  removeHelper() {
+    this.tileQuadBuffer_?.destroy();
+    this.tileQuadBuffer_ = null;
+    this.tileQuadIndexBuffer_?.destroy();
+    this.tileQuadIndexBuffer_ = null;
     this.tileQuadIndexCount_ = 0;
+    super.removeHelper();
   }
 }
 

@@ -2751,6 +2751,17 @@ class WebGPUVectorTileLayerRenderer extends WebGPULayerRenderer {
   /**
    * @override
    */
+  removeHelper() {
+    this.uniforms_?.dispose();
+    this.uniforms_ = null;
+    this.cornerBuffer_?.destroy();
+    this.cornerBuffer_ = null;
+    super.removeHelper();
+  }
+
+  /**
+   * @override
+   */
   clearCache() {
     // Builds still running on a worker are dropped when they finish.
     ++this.batchGeneration_;
@@ -2762,10 +2773,7 @@ class WebGPUVectorTileLayerRenderer extends WebGPULayerRenderer {
     this.styleCaches_.clear();
     this.pendingBuilds_.clear();
     this.paintCache_ = {};
-    this.uniforms_?.dispose();
-    this.uniforms_ = null;
-    this.cornerBuffer_?.destroy();
-    this.cornerBuffer_ = null;
+    this.renderedBatches_ = [];
     this.imageAtlas_.clear();
     this.atlas_.clear();
     this.labelKey_ = '';
