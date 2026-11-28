@@ -89,6 +89,12 @@ const MAX_PAGE_COUNT = 4;
 const STAGING_SIZE = 1024;
 
 /**
+ * Width and height of the solid cell, in texels.
+ * @type {number}
+ */
+const SOLID_SIZE = 4;
+
+/**
  * @param {string} font CSS font.
  * @param {number} pixelRatio Device pixel ratio.
  * @return {string} Font with px/pt sizes scaled for rasterization.
@@ -315,9 +321,8 @@ class FontAtlas {
     const cell = measureCell(staging.context, font, glyph, strokeWidth, dpr);
     const w = cell.width;
     const h = cell.height;
-    const page = this.fit_(this.pages_[this.pages_.length - 1], w, h);
-    if (!page) {
-      this.full_ = true;
+    const placed = this.placeCell_(w, h);
+    if (!placed) {
       const empty = {
         texX0: 0,
         texY0: 0,
@@ -333,27 +338,9 @@ class FontAtlas {
       this.glyphs_[key] = empty;
       return empty;
     }
-    const [x, y] = placeOnShelf(page, w, h);
-    const pageIndex = this.pages_.indexOf(page);
-
-    if (!fitShelf(staging, w, h)) {
-      staging = createStagingCanvas(
-        Math.min(Math.max(STAGING_SIZE, w + 2, h + 2), MAX_PAGE_SIZE),
-      );
-      this.staging_.push(staging);
-      fitShelf(staging, w, h);
-    }
-    const [sourceX, sourceY] = placeOnShelf(staging, w, h);
+    staging = placed.staging;
+    const {x, y, pageIndex, sourceX, sourceY} = placed;
     drawCell(staging.context, glyph, cell, sourceX, sourceY);
-    staging.cells.push({
-      sourceX,
-      sourceY,
-      page: pageIndex,
-      x,
-      y,
-      width: w,
-      height: h,
-    });
 
     const record = {
       texX0: x,
@@ -369,6 +356,79 @@ class FontAtlas {
     };
     this.glyphs_[key] = record;
     return record;
+  }
+
+  /**
+   * A cell with full halo and fill coverage, for drawing boxes with the glyph
+   * pipelines. Its texels are all the same, so every quad corner samples the
+   * cell's center.
+   * @return {GlyphMetrics|null} Center of the cell, or null when the atlas is full.
+   */
+  getSolid() {
+    const key = '\nsolid';
+    if (key in this.glyphs_) {
+      return this.glyphs_[key];
+    }
+    this.ensurePages_();
+    const placed = this.placeCell_(SOLID_SIZE, SOLID_SIZE);
+    if (!placed) {
+      return null;
+    }
+    const {x, y, pageIndex, sourceX, sourceY, staging} = placed;
+    staging.context.fillStyle = '#ff0';
+    staging.context.fillRect(sourceX, sourceY, SOLID_SIZE, SOLID_SIZE);
+    const center = SOLID_SIZE / 2;
+    const record = {
+      texX0: x + center,
+      texY0: y + center,
+      texX1: x + center,
+      texY1: y + center,
+      page: pageIndex,
+      width: 0,
+      height: 0,
+      ascent: 0,
+      pad: 0,
+      advance: 0,
+    };
+    this.glyphs_[key] = record;
+    return record;
+  }
+
+  /**
+   * Reserve a cell on a page and on the staging canvas.
+   * @param {number} w Width in texels.
+   * @param {number} h Height in texels.
+   * @return {{x: number, y: number, pageIndex: number, sourceX: number, sourceY: number, staging: StagingCanvas}|null}
+   *     Cell on the page and on the staging canvas, or null when the atlas is full.
+   * @private
+   */
+  placeCell_(w, h) {
+    const page = this.fit_(this.pages_[this.pages_.length - 1], w, h);
+    if (!page) {
+      this.full_ = true;
+      return null;
+    }
+    const [x, y] = placeOnShelf(page, w, h);
+    const pageIndex = this.pages_.indexOf(page);
+    let staging = this.staging_[this.staging_.length - 1];
+    if (!fitShelf(staging, w, h)) {
+      staging = createStagingCanvas(
+        Math.min(Math.max(STAGING_SIZE, w + 2, h + 2), MAX_PAGE_SIZE),
+      );
+      this.staging_.push(staging);
+      fitShelf(staging, w, h);
+    }
+    const [sourceX, sourceY] = placeOnShelf(staging, w, h);
+    staging.cells.push({
+      sourceX,
+      sourceY,
+      page: pageIndex,
+      x,
+      y,
+      width: w,
+      height: h,
+    });
+    return {x, y, pageIndex, sourceX, sourceY, staging};
   }
 
   /**

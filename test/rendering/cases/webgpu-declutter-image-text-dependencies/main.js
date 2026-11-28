@@ -29,9 +29,9 @@ function createLayer(y, imageOptions, textOptions, x = 12) {
       }),
       text: new Text({
         text: '391',
-        // no backgroundFill, which the WebGPU renderer does not support yet
         font: '16px sans-serif',
-        fill: new Fill({color: '#111'}),
+        fill: new Fill({color: 'white'}),
+        backgroundFill: new Fill({color: 'black'}),
         padding: [2, 2, 2, 2],
         offsetY: 30,
         ...textOptions,
