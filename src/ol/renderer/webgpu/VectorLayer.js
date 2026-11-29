@@ -57,6 +57,7 @@ import {
   sourceResolutionForView,
   viewCoordinateToSource,
 } from '../../webgpu/reproj.js';
+import {getSquaredTolerance as getSquaredRenderTolerance} from '../vector.js';
 import {commandsToHit, HIT_MODE_FEATURE, queryHits} from './hitQuery.js';
 import {hitFeatures} from './hitTest.js';
 import LabelRenderer from './LabelRenderer.js';
@@ -1200,7 +1201,13 @@ class WebGPUVectorLayerRenderer extends WebGPULayerRenderer {
               warpExtent: plan.warp.extent,
               maxTargetError: frameState.viewState.resolution,
             }
-          : plan.tessellate,
+          : {
+              ...plan.tessellate,
+              squaredTolerance: getSquaredRenderTolerance(
+                resolution,
+                frameState.pixelRatio,
+              ),
+            },
         frameState.pixelRatio,
         frameState.viewState.zoom,
         this.renderOrder_(),

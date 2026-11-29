@@ -1329,6 +1329,52 @@ describe('ol/render/webgpu/buffers', () => {
     assert.strictEqual(square.styles[STYLE_STRIDE - 1], 1.5);
   });
 
+  it('simplifies lines and rings to the squared tolerance', () => {
+    const features = [
+      new Feature(
+        new LineString([
+          [0, 0],
+          [10, 0.1],
+          [20, 0],
+          [30, 0.1],
+          [40, 0],
+        ]),
+      ),
+      new Feature(
+        new Polygon([
+          [
+            [0, 10],
+            [20, 10],
+            [40, 10.1],
+            [40, 40],
+            [0, 40],
+            [0, 10],
+          ],
+        ]),
+      ),
+    ];
+    const style = new Style({
+      fill: new Fill({color: '#f00'}),
+      stroke: new Stroke({color: '#000', width: 2}),
+    });
+    const build = (reproj) =>
+      buildVectorBuffers(
+        features,
+        () => style,
+        1,
+        /** @type {any} */ ({}),
+        reproj,
+      );
+    const full = build(undefined);
+    const simplified = build({squaredTolerance: 1});
+
+    assert.isBelow(
+      simplified.strokePositions.length,
+      full.strokePositions.length,
+    );
+    assert.isBelow(simplified.fillPositions.length, full.fillPositions.length);
+  });
+
   it('passes explicit and default cap and join settings to stroke jobs', () => {
     const line = new Feature(
       new LineString([
