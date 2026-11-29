@@ -229,7 +229,7 @@ function toRgba(color) {
 
 /**
  * Floats per style table entry: color (4), hit color (4), up to eight dash
- * lengths (8), and dash offset, dash pattern length, dash count, and padding
+ * lengths (8), and dash offset, dash pattern length, dash count, and dash cap
  * (4), matching the `Style` struct of the vector shaders. A fill has no dashes,
  * so its first four dash lengths hold the atlas rectangle of its pattern
  * instead, with a zero width when there is none, the fifth holds the pattern's
@@ -297,6 +297,8 @@ class StyleTable {
    * @param {Array<number>} [lineDash] Dash lengths in CSS pixels, as returned
    * by `normalizeLineDash`. Empty or omitted for a solid line.
    * @param {number} [lineDashOffset] Dash offset in CSS pixels.
+   * @param {number} [dashCap] Half the line width in CSS pixels for square
+   * dash caps, its negative for round ones, 0 for butt.
    * @param {import("../../coordinate.js").Coordinate} [fillDisplacement] Fill
    * displacement in CSS pixels. Omitted for strokes.
    * @param {'map'|'viewport'} [fillDisplacementAnchor] Fill displacement anchor.
@@ -307,6 +309,7 @@ class StyleTable {
     hit,
     lineDash = [],
     lineDashOffset = 0,
+    dashCap = 0,
     fillDisplacement,
     fillDisplacementAnchor = 'map',
   ) {
@@ -321,6 +324,8 @@ class StyleTable {
       lineDash.join(',') +
       '|' +
       (lineDash.length ? lineDashOffset : 0) +
+      '|' +
+      (lineDash.length ? dashCap : 0) +
       displacementKey;
     const existing = this.indices_.get(key);
     if (existing !== undefined) {
@@ -346,7 +351,7 @@ class StyleTable {
         lineDash.length ? lineDashOffset : 0,
         total,
         lineDash.length,
-        0,
+        lineDash.length ? dashCap : 0,
       );
     }
     this.indices_.set(key, index);
@@ -1754,6 +1759,7 @@ function appendFills(
       hit,
       undefined,
       undefined,
+      undefined,
       displacement,
       displacementAnchor,
     );
@@ -1854,14 +1860,15 @@ function appendStrokes(
   if (color[3] === 0) {
     return;
   }
+  const width = stroke.getWidth() || 1;
+  const lineCap = stroke.getLineCap() || defaultLineCap;
   const styleIndex = styleTable.add(
     color,
     hit,
     normalizeLineDash(stroke.getLineDash()),
     stroke.getLineDashOffset() || 0,
+    lineCap === 'butt' ? 0 : lineCap === 'round' ? -width / 2 : width / 2,
   );
-  const width = stroke.getWidth() || 1;
-  const lineCap = stroke.getLineCap() || defaultLineCap;
   const lineJoin = stroke.getLineJoin() || defaultLineJoin;
   const miterLimit = stroke.getMiterLimit() ?? defaultMiterLimit;
   const type = geometry.getType();
