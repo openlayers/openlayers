@@ -1293,7 +1293,7 @@ describe('ol/render/webgpu/buffers', () => {
     assert.strictEqual(first, second);
   });
 
-  it('stores the dash pattern of a stroke, repeating an odd one', () => {
+  it('stores the dash pattern and cap of a stroke, repeating an odd pattern', () => {
     const feature = new Feature(
       new LineString([
         [0, 0],
@@ -1316,8 +1316,17 @@ describe('ol/render/webgpu/buffers', () => {
     );
     assert.deepEqual(
       Array.from(buffers.styles.slice(8, STYLE_STRIDE)),
-      [4, 4, 0, 0, 0, 0, 0, 0, 2, 8, 2, 0],
+      [4, 4, 0, 0, 0, 0, 0, 0, 2, 8, 2, -1.5],
     );
+
+    style.getStroke().setLineCap('square');
+    const square = buildVectorBuffers(
+      [feature],
+      () => style,
+      1,
+      /** @type {any} */ ({}),
+    );
+    assert.strictEqual(square.styles[STYLE_STRIDE - 1], 1.5);
   });
 
   it('passes explicit and default cap and join settings to stroke jobs', () => {
