@@ -190,6 +190,7 @@ class WorkerPool {
             warpExtent: request.warpExtent,
             maxTargetError: request.maxTargetError,
             maxTargetEdge: request.maxTargetEdge,
+            squaredTolerance: request.squaredTolerance,
           },
         },
         [coordinates.buffer, styles.buffer],
