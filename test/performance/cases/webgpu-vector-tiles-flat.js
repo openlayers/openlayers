@@ -1,5 +1,4 @@
 import VectorTileLayer from '../../../src/ol/layer/VectorTile.js';
-import {setDefaultRenderer} from '../../../src/ol/renderer.js';
 import {
   createNavigationPhases,
   readFlightConfig,
@@ -11,8 +10,6 @@ import {
   versatilesSourceMaxZoom,
   versatilesZoom,
 } from '../shared/versatiles-map.js';
-
-setDefaultRenderer('webgpu');
 
 export const name = 'webgpu-vector-tiles-flat';
 export const title = 'WebGPU vector tiles (flat style)';
@@ -27,7 +24,11 @@ export const fixture = 'versatiles';
  * @return {Promise<Object>} Benchmark.
  */
 export async function setup(target, params) {
-  const prepared = await createVersatilesFlatMap(target, VectorTileLayer);
+  const prepared = await createVersatilesFlatMap(
+    target,
+    VectorTileLayer,
+    'webgpu',
+  );
   if (prepared.unavailable) {
     return prepared;
   }

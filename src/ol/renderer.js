@@ -24,6 +24,10 @@ let defaultRenderer = 'canvas';
  * Canvas. WebGPU layers release their GPU resources when they are removed from
  * the map, and build them again when they are added back.
  *
+ * Call it once in the application, before any layers are created. Libraries
+ * and reusable components should set the `renderer` option on their layers
+ * instead.
+ *
  * @param {RendererName} renderer The renderer.
  * @api
  */
