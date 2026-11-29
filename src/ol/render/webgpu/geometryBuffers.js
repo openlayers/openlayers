@@ -2,6 +2,7 @@
  * @module ol/render/webgpu/geometryBuffers
  */
 import {clipFlatLineStrings} from '../../geom/flat/clip.js';
+import {douglasPeucker, quantize} from '../../geom/flat/simplify.js';
 import {compareDraw} from './drawOrder.js';
 import {LOCAL_EXTENT} from './localGrid.js';
 import {NumberSink} from './numberSink.js';
@@ -87,6 +88,19 @@ function segmentOnClipEdge(x1, y1, x2, y2, extent, eps) {
 }
 
 /**
+ * Reused by `simplifyJob()`, so a job that loses no vertices allocates nothing.
+ * @type {Array<number>}
+ */
+const tmpCoords = [];
+
+/**
+ * Length above which `tmpCoords` is released after a request, so one very
+ * long geometry does not keep it large.
+ * @type {number}
+ */
+const MAX_TMP_COORDS_LENGTH = 65536;
+
+/**
  * One polygon or line to turn into triangles.
  *
  * @typedef {Object} GeometryJob
@@ -123,6 +137,8 @@ function segmentOnClipEdge(x1, y1, x2, y2, extent, eps) {
  * @property {import("./warpGrid.js").WarpGrid} [warpGrid] Sampled projection the GPU will warp with.
  * @property {import("../../extent.js").Extent} [warpExtent] Source extent `warpGrid` covers.
  * @property {number} [maxTargetError] Target distance a straight triangle edge may stray by.
+ * @property {number} [squaredTolerance] Simplify geometries to this squared
+ *     tolerance in map units, as Canvas does.
  * @property {function(import("../../coordinate.js").Coordinate): (import("../../coordinate.js").Coordinate|null)} [projectToTarget]
  *     Source to target transform. Main thread only; not transferable.
  */
@@ -276,9 +292,29 @@ export function buildGeometryBuffers(request) {
     ),
   );
 
-  for (const job of jobs) {
-    const base = job.start * 2;
-    const count = job.count * 2;
+  const squaredTolerance = request.squaredTolerance || 0;
+  for (let job of jobs) {
+    /** @type {Float64Array} */
+    let source = coordinates;
+    let base = job.start * 2;
+    let count = job.count * 2;
+    if (squaredTolerance) {
+      const simplified = simplifyJob(
+        coordinates,
+        base,
+        count,
+        job,
+        squaredTolerance,
+      );
+      if (simplified) {
+        source = simplified.xy;
+        base = 0;
+        count = source.length;
+        if (simplified.holes) {
+          job = {...job, holes: simplified.holes};
+        }
+      }
+    }
     // Per geometry rather than per point, so shapes that cross the edge
     // themselves stay in one piece. A grid wider than one world is drawn
     // once per copy it covers. The unshifted range is a view of the request
@@ -286,7 +322,7 @@ export function buildGeometryBuffers(request) {
     let minX = Infinity;
     let maxX = -Infinity;
     for (let i = 0; i < count; i += 2) {
-      const x = coordinates[base + i];
+      const x = source[base + i];
       if (x < minX) {
         minX = x;
       }
@@ -303,7 +339,7 @@ export function buildGeometryBuffers(request) {
       worldWidth,
     );
     for (const shift of shifts) {
-      const placed = placeJob(coordinates, base, count, shift);
+      const placed = placeJob(source, base, count, shift);
       if (job.kind === 'fill') {
         const indexStart = fillIndices.length;
         emitFill(
@@ -332,6 +368,10 @@ export function buildGeometryBuffers(request) {
         pushRange(ranges, job, indexStart, strokeIndices.length - indexStart);
       }
     }
+  }
+
+  if (tmpCoords.length > MAX_TMP_COORDS_LENGTH) {
+    tmpCoords.length = 0;
   }
 
   return {
@@ -369,6 +409,93 @@ function placeJob(coordinates, base, count, shift) {
     placed[i + 1] = coordinates[base + i + 1];
   }
   return placed;
+}
+
+/**
+ * Simplify a job's coordinates as Canvas simplifies geometries: rings by
+ * quantizing, which keeps a fill and its outline on the same points, and
+ * lines with Douglas-Peucker. Rings that collapse are left out.
+ * @param {Float64Array} coordinates Shared coordinates.
+ * @param {number} base First value of the job.
+ * @param {number} count Values of the job.
+ * @param {GeometryJob} job Job.
+ * @param {number} squaredTolerance Squared tolerance.
+ * @return {{xy: Float64Array, holes: (Array<number>|undefined)}|null} Simplified
+ *     coordinates and hole starts, or null when nothing was removed.
+ */
+function simplifyJob(coordinates, base, count, job, squaredTolerance) {
+  const simplified = tmpCoords;
+  const end = base + count;
+  if (job.kind !== 'fill') {
+    const length = job.closed
+      ? quantize(
+          /** @type {any} */ (coordinates),
+          base,
+          end,
+          2,
+          Math.sqrt(squaredTolerance),
+          simplified,
+          0,
+        )
+      : douglasPeucker(
+          /** @type {any} */ (coordinates),
+          base,
+          end,
+          2,
+          squaredTolerance,
+          simplified,
+          0,
+        );
+    if (length >= count) {
+      return null;
+    }
+    return {xy: copyTmpCoords(length), holes: undefined};
+  }
+  const tolerance = Math.sqrt(squaredTolerance);
+  const starts = job.holes || [];
+  /** @type {Array<number>} */
+  const holes = [];
+  let length = 0;
+  for (let r = 0; r <= starts.length; ++r) {
+    const ringStart = base + (r ? starts[r - 1] * 2 : 0);
+    const ringEnd = r < starts.length ? base + starts[r] * 2 : end;
+    const ringLength =
+      quantize(
+        /** @type {any} */ (coordinates),
+        ringStart,
+        ringEnd,
+        2,
+        tolerance,
+        simplified,
+        length,
+      ) - length;
+    if (ringLength < 6) {
+      if (!r) {
+        return {xy: new Float64Array(0), holes: []};
+      }
+      continue;
+    }
+    if (r) {
+      holes.push(length / 2);
+    }
+    length += ringLength;
+  }
+  if (length >= count) {
+    return null;
+  }
+  return {xy: copyTmpCoords(length), holes};
+}
+
+/**
+ * @param {number} length Values to copy.
+ * @return {Float64Array} The first values of `tmpCoords`.
+ */
+function copyTmpCoords(length) {
+  const xy = new Float64Array(length);
+  for (let i = 0; i < length; ++i) {
+    xy[i] = tmpCoords[i];
+  }
+  return xy;
 }
 
 /**
