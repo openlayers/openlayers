@@ -41,6 +41,8 @@ import {snapshotStyle} from './styleSnapshot.js';
 /**
  * @typedef {Object} FilterExtentOptions
  * @property {import("../../extent.js").Extent} [filterExtent] Only build geometries that intersect this extent.
+ * @property {number} [squaredTolerance] Simplify geometries to this squared
+ * tolerance in map units, as Canvas does.
  * @property {Map<import("../../Feature.js").FeatureLike, import("../../extent.js").Extent>} [anchorExtents] Only build labels
  * and symbols of a feature in this map whose anchor lies in its extent.
  */
@@ -698,6 +700,7 @@ export class VectorRequestBuilder {
         maxTargetError: reproj?.maxTargetError,
         maxTargetEdge: reproj?.maxTargetEdge,
         projectToTarget: reproj?.projectToTarget,
+        squaredTolerance: reproj?.squaredTolerance,
       },
       labelData: {
         symbolInstances: new Float32Array(symbolInstances),
