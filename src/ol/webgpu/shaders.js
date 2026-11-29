@@ -55,6 +55,48 @@ fn hitOutput(hitColor: vec4<f32>, mode: f32) -> vec4<f32> {
 `;
 
 /**
+ * Coverage of the dash pattern at a distance along the line, in CSS pixels,
+ * with an antialiased edge one pixel wide. The pattern repeats as Canvas
+ * repeats it, shifted by the dash offset. Square and round caps extend each
+ * dash by half the line width.
+ */
+const DASH_COVERAGE_FUNCTION = `
+fn dashCoverage(style: Style, distancePx: f32, across: f32) -> f32 {
+  // Derivatives have to be taken before any branch on the style.
+  let aa = max(fwidth(distancePx), 0.0001);
+  let count = u32(style.dashParams.z);
+  let total = style.dashParams.y;
+  if (count == 0u || total <= 0.0) {
+    return 1.0;
+  }
+  let cap = style.dashParams.w;
+  let extension = abs(cap);
+  let shifted = distancePx + style.dashParams.x;
+  let pos = shifted - total * floor(shifted / total);
+  // Signed distance to the nearest dash, negative inside it. Caps of dashes
+  // in the neighbouring repeats can reach into this one.
+  var nearest = 1e20;
+  var start = 0.0;
+  for (var i = 0u; i < count; i = i + 1u) {
+    let lengths = select(style.dashB, style.dashA, i < 4u);
+    let len = lengths[i % 4u];
+    if (i % 2u == 0u) {
+      for (var k = -1.0; k <= 1.0; k = k + 1.0) {
+        let p = pos - k * total;
+        nearest = min(nearest, max(start - p, p - start - len));
+      }
+    }
+    start = start + len;
+  }
+  var outside = nearest;
+  if (cap < 0.0 && nearest > 0.0) {
+    outside = length(vec2(nearest, across * extension));
+  }
+  return clamp(0.5 - (outside - extension) / aa, 0.0, 1.0);
+}
+`;
+
+/**
  * Anti-aliasing for the long edges of a stroke. The ribbon is widened by
  * `EDGE_FADE` device pixels on each side, and coverage ramps from zero at the
  * widened edge to one a pixel further in, so the stroke keeps its width. A
@@ -606,7 +648,7 @@ struct Style {
   hitColor: vec4<f32>,
   dashA: vec4<f32>,
   dashB: vec4<f32>,
-  // Dash offset, pattern length, dash count, padding; all lengths in CSS pixels.
+  // Dash offset, pattern length, dash count, dash cap; all lengths in CSS pixels.
   dashParams: vec4<f32>,
 }
 
@@ -632,33 +674,7 @@ struct VertexOut {
 
 ${STROKE_EDGE_FUNCTIONS}
 
-// Coverage of the dash pattern at a distance along the line, in CSS pixels:
-// zero in a gap, one inside a dash, and a ramp over the last pixel of a dash.
-// The pattern repeats as Canvas repeats it, shifted by the dash offset.
-fn dashCoverage(style: Style, distancePx: f32) -> f32 {
-  // Derivatives have to be taken before any branch on the style.
-  let aa = max(fwidth(distancePx), 0.0001);
-  let count = u32(style.dashParams.z);
-  let total = style.dashParams.y;
-  if (count == 0u || total <= 0.0) {
-    return 1.0;
-  }
-  let shifted = distancePx + style.dashParams.x;
-  var pos = shifted - total * floor(shifted / total);
-  for (var i = 0u; i < count; i = i + 1u) {
-    let lengths = select(style.dashB, style.dashA, i < 4u);
-    let len = lengths[i % 4u];
-    if (pos < len) {
-      if (i % 2u == 1u) {
-        return 0.0;
-      }
-      return clamp(min(pos, len - pos) / aa + 0.5, 0.0, 1.0);
-    }
-    pos = pos - len;
-  }
-  return 0.0;
-}
-
+${DASH_COVERAGE_FUNCTION}
 // Coverage for a stroke of the given width in device pixels.
 //
 // A ribbon thinner than a pixel lands only on the pixel centres it happens to
@@ -744,7 +760,8 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
   }
   let dash = dashCoverage(
     styles[in.styleIndex],
-    in.distance * uniforms.pixelsPerUnit
+    in.distance * uniforms.pixelsPerUnit,
+    in.across
   );
   if (dash <= 0.0) {
     discard;
@@ -785,7 +802,7 @@ struct Style {
   hitColor: vec4<f32>,
   dashA: vec4<f32>,
   dashB: vec4<f32>,
-  // Dash offset, pattern length, dash count, padding; all lengths in CSS pixels.
+  // Dash offset, pattern length, dash count, dash cap; all lengths in CSS pixels.
   dashParams: vec4<f32>,
 }
 
@@ -811,33 +828,7 @@ struct VertexOut {
 
 ${STROKE_EDGE_FUNCTIONS}
 
-// Coverage of the dash pattern at a distance along the line, in CSS pixels:
-// zero in a gap, one inside a dash, and a ramp over the last pixel of a dash.
-// The pattern repeats as Canvas repeats it, shifted by the dash offset.
-fn dashCoverage(style: Style, distancePx: f32) -> f32 {
-  // Derivatives have to be taken before any branch on the style.
-  let aa = max(fwidth(distancePx), 0.0001);
-  let count = u32(style.dashParams.z);
-  let total = style.dashParams.y;
-  if (count == 0u || total <= 0.0) {
-    return 1.0;
-  }
-  let shifted = distancePx + style.dashParams.x;
-  var pos = shifted - total * floor(shifted / total);
-  for (var i = 0u; i < count; i = i + 1u) {
-    let lengths = select(style.dashB, style.dashA, i < 4u);
-    let len = lengths[i % 4u];
-    if (pos < len) {
-      if (i % 2u == 1u) {
-        return 0.0;
-      }
-      return clamp(min(pos, len - pos) / aa + 0.5, 0.0, 1.0);
-    }
-    pos = pos - len;
-  }
-  return 0.0;
-}
-
+${DASH_COVERAGE_FUNCTION}
 // Coverage for a stroke of the given width in device pixels.
 //
 // A ribbon thinner than a pixel lands only on the pixel centres it happens to
@@ -911,7 +902,8 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
   }
   let dash = dashCoverage(
     styles[in.styleIndex],
-    in.distance * uniforms.pixelsPerUnit
+    in.distance * uniforms.pixelsPerUnit,
+    in.across
   );
   if (dash <= 0.0) {
     discard;
