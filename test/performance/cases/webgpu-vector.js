@@ -12,5 +12,7 @@ export const order = 1;
  * @return {{run: function(): Promise<Object>, dispose: function(): void}} Benchmark.
  */
 export function setup(target, params) {
-  return createVectorBenchmark(target, params, name, VectorLayer, 'webgpu');
+  return createVectorBenchmark(target, params, name, VectorLayer, {
+    renderer: 'webgpu',
+  });
 }
