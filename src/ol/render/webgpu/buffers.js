@@ -41,6 +41,8 @@ import {snapshotStyle} from './styleSnapshot.js';
 /**
  * @typedef {Object} FilterExtentOptions
  * @property {import("../../extent.js").Extent} [filterExtent] Only build geometries that intersect this extent.
+ * @property {Map<import("../../Feature.js").FeatureLike, import("../../extent.js").Extent>} [anchorExtents] Only build labels
+ * and symbols of a feature in this map whose anchor lies in its extent.
  */
 
 /**
@@ -553,6 +555,7 @@ export class VectorRequestBuilder {
       pixelRatio,
       nextPairId: 1,
       nextSequence: 0,
+      anchorExtent: undefined,
     };
 
     /**
@@ -611,6 +614,7 @@ export class VectorRequestBuilder {
         this.featuresByRef_[ref] = feature;
         const hit = encodeHitColor(ref);
         const labelId = Number(getUid(feature));
+        state.anchorExtent = reproj?.anchorExtents?.get(feature);
 
         for (const item of resolved) {
           if (
@@ -768,7 +772,25 @@ export function buildVectorRequest(
  * @property {number} pixelRatio Device pixel ratio for glyph rasterization.
  * @property {number} nextPairId Next image and text pair id.
  * @property {number} nextSequence Next render sequence.
+ * @property {import("../../extent.js").Extent|undefined} anchorExtent Extent the anchors of the current feature's labels and symbols must lie in.
  */
+
+/**
+ * @param {import("../../extent.js").Extent|undefined} extent Extent, min inclusive, max exclusive.
+ * @param {import("../../coordinate.js").Coordinate|undefined} anchor Anchor.
+ * @return {boolean} There is no extent, or the anchor lies in it.
+ */
+function inAnchorExtent(extent, anchor) {
+  if (!extent || !anchor) {
+    return true;
+  }
+  return (
+    anchor[0] >= extent[0] &&
+    anchor[0] < extent[2] &&
+    anchor[1] >= extent[1] &&
+    anchor[1] < extent[3]
+  );
+}
 
 /**
  * Sides for drawing a circle as a regular polygon, so the straight edges stay
@@ -895,6 +917,9 @@ function appendStyledGeometry(
   if (image?.getPlacement?.() === 'line' && LINE_IMAGE_TYPES.has(type)) {
     const placed = lineImageAnchors(geom, image, state.resolution, reproj);
     for (let a = 0; a < placed.length; ++a) {
+      if (!inAnchorExtent(state.anchorExtent, placed[a].anchor)) {
+        continue;
+      }
       appendImageLabel(state, image, placed[a].anchor, hit, {
         priority: -zIndex,
         zIndex,
@@ -917,6 +942,11 @@ function appendStyledGeometry(
   const imageOptional = image?.getOptional?.() ?? independent;
   const textOptional = text?.getOptional?.() ?? independent;
   for (let a = 0; a < maxAnchors; ++a) {
+    if (
+      !inAnchorExtent(state.anchorExtent, imageAnchors[a] || textAnchors[a])
+    ) {
+      continue;
+    }
     const pid =
       imageAnchors[a] && textAnchors[a] ? state.nextPairId++ : undefined;
     if (image && imageAnchors[a]) {
@@ -1058,6 +1088,14 @@ function appendStyledGeometry(
         }
         const count = glyphs.length - start;
         const middle = glyphs[start + Math.floor(count / 2)];
+        if (
+          middle &&
+          !inAnchorExtent(state.anchorExtent, [middle.x, middle.y])
+        ) {
+          glyphs.length = start;
+          ++pathIndex;
+          continue;
+        }
         labels.push({
           minX: box.minX,
           minY: box.minY,
