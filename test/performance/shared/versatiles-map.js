@@ -21,9 +21,10 @@ const stylePath = 'data/versatiles/style.json';
  * Both renderer cases use this view, source, and style.
  * @param {HTMLElement} target Map target.
  * @param {function(new:import('../../../src/ol/layer/Layer.js').default, Object)} LayerClass Vector tile layer constructor.
+ * @param {import('../../../src/ol/renderer.js').RendererName} renderer Renderer.
  * @return {Promise<{map: import('../../../src/ol/Map.js').default}|{unavailable: string}>} Prepared map, or why it cannot run.
  */
-export async function createVersatilesMap(target, LayerClass) {
+export async function createVersatilesMap(target, LayerClass, renderer) {
   const response = await fetch(stylePath);
   if (!response.ok) {
     return {
@@ -33,6 +34,7 @@ export async function createVersatilesMap(target, LayerClass) {
   }
   const style = await response.json();
   const layer = new LayerClass({
+    renderer,
     declutter: true,
     source: new VectorTileSource({}),
   });
@@ -59,9 +61,10 @@ export async function createVersatilesMap(target, LayerClass) {
  * instead of the style function that `ol-mapbox-style` creates.
  * @param {HTMLElement} target Map target.
  * @param {function(new:import('../../../src/ol/layer/Layer.js').default, Object)} LayerClass Vector tile layer constructor.
+ * @param {import('../../../src/ol/renderer.js').RendererName} renderer Renderer.
  * @return {Promise<{map: import('../../../src/ol/Map.js').default}|{unavailable: string}>} Prepared map, or why it cannot run.
  */
-export async function createVersatilesFlatMap(target, LayerClass) {
+export async function createVersatilesFlatMap(target, LayerClass, renderer) {
   const response = await fetch(stylePath);
   if (!response.ok) {
     return {
@@ -86,6 +89,7 @@ export async function createVersatilesFlatMap(target, LayerClass) {
   await document.fonts.load('12px noto_sans_regular');
   const sourceId = Object.keys(glStyle.sources)[0];
   const layer = new LayerClass({
+    renderer,
     declutter: true,
     source: new VectorTileSource({
       format: new MVT({layerName: 'mvt:layer'}),
