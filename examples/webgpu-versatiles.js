@@ -65,11 +65,22 @@ function translate(expression) {
 }
 
 /**
- * @param {string} value Color.
+ * @param {*} value Color or interpolated color.
  * @param {*} [opacity] Opacity or opacity expression.
  * @return {*} Color or color expression.
  */
 function color(value, opacity = 1) {
+  if (Array.isArray(value)) {
+    // Interpolate each channel, so the alpha can be multiplied by the opacity.
+    const [, interpolation, input, ...stops] = value;
+    const [r, g, b, a] = [0, 1, 2, 3].map((channel) => [
+      'interpolate',
+      interpolation,
+      input,
+      ...stops.map((stop, i) => (i % 2 === 0 ? stop : asArray(stop)[channel])),
+    ]);
+    return ['color', r, g, b, ['*', a, translate(opacity)]];
+  }
   const [r, g, b, a] = asArray(value);
   if (typeof opacity === 'number') {
     return [r, g, b, a * opacity];
