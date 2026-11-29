@@ -769,6 +769,13 @@ class WebGPUVectorLayerRenderer extends WebGPULayerRenderer {
     this.labelBuffers_ = null;
 
     /**
+     * Buffers whose label install a rebuild already waited for.
+     * @private
+     * @type {import("../../render/webgpu/buffers.js").VectorBuffers|null}
+     */
+    this.deferredForBuffers_ = null;
+
+    /**
      * @private
      * @type {Float32Array}
      */
@@ -897,6 +904,7 @@ class WebGPUVectorLayerRenderer extends WebGPULayerRenderer {
    */
   releaseBuffers_() {
     this.buffers_ = null;
+    this.deferredForBuffers_ = null;
     this.gpu_?.dispose();
     this.gpu_ = null;
   }
@@ -1065,6 +1073,19 @@ class WebGPUVectorLayerRenderer extends WebGPULayerRenderer {
       (sync || !this.pendingBuildCurrent_(frameState))
     ) {
       this.setPendingBuild_(null);
+    }
+    const buffers = this.buffers_;
+    if (
+      !sync &&
+      this.declutterGroup_ &&
+      buffers &&
+      buffers !== this.labelBuffers_ &&
+      buffers !== this.deferredForBuffers_
+    ) {
+      // Matching the identities of the new labels takes this frame.
+      this.deferredForBuffers_ = buffers;
+      frameState.animate = true;
+      return;
     }
     const pendingBuild = this.pendingBuild_ || this.startBuild_(frameState);
     if (!pendingBuild) {
