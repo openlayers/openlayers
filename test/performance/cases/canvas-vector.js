@@ -17,7 +17,7 @@ export function setup(target, params) {
     params,
     name,
     VectorLayer,
-    'canvas',
+    {renderer: 'canvas'},
     (layer) => !!layer.getRenderer(),
   );
 }
