@@ -47,6 +47,17 @@ describe('ol/render/webgpu/labelFade', () => {
     assert.isFalse(fade.update(labels, [true], 1200));
   });
 
+  it('sets one target from the current opacity and forgets pruned ids', () => {
+    const fade = new LabelFade(200);
+    fade.update([{id: 1}, {id: 2}], [true, true], 0);
+    fade.setTarget(1, {id: 1}, 0, 100);
+    assert.strictEqual(fade.opacity(1, 100), 0.5);
+    assert.strictEqual(fade.opacity(1, 200), 0.25);
+    assert.strictEqual(fade.opacity(2, 200), 1);
+    fade.prune(new Set([1]));
+    assert.deepEqual(fade.transition(2), [1, 1, 0]);
+  });
+
   it('restarts the fade after a label is hidden', () => {
     const fade = new LabelFade(200);
     fade.update([{id: 1}], [true], 0);
