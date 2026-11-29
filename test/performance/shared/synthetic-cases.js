@@ -2,9 +2,7 @@ import Map from '../../../src/ol/Map.js';
 import View from '../../../src/ol/View.js';
 import {get as getProjection} from '../../../src/ol/proj.js';
 import VectorSource from '../../../src/ol/source/Vector.js';
-import VectorTileSource from '../../../src/ol/source/VectorTile.js';
-import {createXYZ} from '../../../src/ol/tilegrid.js';
-import {createLabelTileFeatures, createVectorFeatures} from './data.js';
+import {createVectorFeatures} from './data.js';
 import {createFlightPhases, readFlightConfig, runFlight} from './flight.js';
 
 const vectorStyle = {
@@ -17,21 +15,27 @@ const vectorStyle = {
   'circle-stroke-width': 1,
 };
 
-const labelStyle = {
+/**
+ * The vector style with a name label for every feature.
+ */
+export const labeledVectorStyle = {
+  ...vectorStyle,
   'text-value': ['get', 'name'],
   'text-font': '12px sans-serif',
+  // Above the circle instead of covering it.
+  'text-offset-y': -12,
   'text-fill-color': '#334',
   'text-stroke-color': '#fff',
   'text-stroke-width': 2,
 };
 
 /**
- * Creates one side of the Canvas/WebGPU vector layer pair.
+ * Creates one side of a Canvas/WebGPU vector layer pair.
  * @param {HTMLElement} target Map target.
  * @param {URLSearchParams} params Page query.
  * @param {string} name Stable case name.
  * @param {Function} LayerClass Vector layer constructor.
- * @param {import('../../../src/ol/renderer.js').RendererName} renderer Renderer.
+ * @param {{renderer: import('../../../src/ol/renderer.js').RendererName, declutter?: boolean, style?: Object}} layerOptions Layer options.
  * @param {function(import('../../../src/ol/layer/Layer.js').default): boolean} [ready] Canvas renderer readiness check.
  * @return {{run: function(AbortSignal): Promise<Object>, dispose: function(): void}} Benchmark.
  */
@@ -40,7 +44,7 @@ export function createVectorBenchmark(
   params,
   name,
   LayerClass,
-  renderer,
+  layerOptions,
   ready,
 ) {
   const config = {...readFlightConfig(params), case: name};
@@ -48,7 +52,7 @@ export function createVectorBenchmark(
   source.addFeatures(
     createVectorFeatures(config.features, config.vertices, config.projection),
   );
-  const layer = new LayerClass({renderer, style: vectorStyle, source});
+  const layer = new LayerClass({style: vectorStyle, ...layerOptions, source});
   const projection = getProjection(config.projection);
   const view = new View({
     projection: projection || 'EPSG:3857',
@@ -63,69 +67,6 @@ export function createVectorBenchmark(
         map,
         layer,
         phases,
-        framesPerPhase: config.framesPerPhase,
-        warmup: config.warmup,
-        config,
-        ready,
-        signal,
-      }),
-    dispose: () => map.setTarget(null),
-  };
-}
-
-/**
- * Creates one side of the Canvas/WebGPU label-declutter pair.
- * @param {HTMLElement} target Map target.
- * @param {URLSearchParams} params Page query.
- * @param {string} name Stable case name.
- * @param {Function} LayerClass Vector tile layer constructor.
- * @param {import('../../../src/ol/renderer.js').RendererName} renderer Renderer.
- * @param {function(import('../../../src/ol/layer/Layer.js').default): boolean} [ready] Canvas renderer readiness check.
- * @return {{run: function(AbortSignal): Promise<Object>, dispose: function(): void}} Benchmark.
- */
-export function createLabelDeclutterBenchmark(
-  target,
-  params,
-  name,
-  LayerClass,
-  renderer,
-  ready,
-) {
-  const config = {...readFlightConfig(params), case: name};
-  const tileGrid = createXYZ({maxZoom: 14});
-  const layer = new LayerClass({
-    renderer,
-    declutter: true,
-    style: labelStyle,
-    source: new VectorTileSource({
-      tileGrid,
-      projection: 'EPSG:3857',
-      transition: 0,
-      tileUrlFunction: (tileCoord) => JSON.stringify(tileCoord),
-      tileLoadFunction: (tile, url) => {
-        const tileCoord = JSON.parse(url);
-        tile.setFeatures(
-          createLabelTileFeatures(
-            tileCoord,
-            tileGrid.getTileCoordExtent(tileCoord),
-          ),
-        );
-      },
-    }),
-  });
-  const projection = getProjection(config.projection);
-  const view = new View({
-    projection: projection || 'EPSG:3857',
-    center: [0, 0],
-    zoom: 2,
-  });
-  const map = new Map({layers: [layer], target, view});
-  return {
-    run: (signal) =>
-      runFlight({
-        map,
-        layer,
-        phases: createFlightPhases(view, 2, 9),
         framesPerPhase: config.framesPerPhase,
         warmup: config.warmup,
         config,
