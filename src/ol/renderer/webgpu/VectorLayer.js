@@ -30,7 +30,6 @@ import {buildGeometryBuffers} from '../../render/webgpu/geometryBuffers.js';
 import {clearWidthCaches} from '../../render/webgpu/glyphLayout.js';
 import {
   activeLabelIndices,
-  LABEL_FADE_DURATION,
   LABEL_FADE_MATCH_PIXELS,
   LabelFade,
   opacityIndicesToWrite,
@@ -591,18 +590,11 @@ class WebGPUVectorLayerRenderer extends WebGPULayerRenderer {
     this.identities_ = [];
 
     /**
-     * Without a declutter group, the label version whose transitions are
-     * written, and the time their fades end.
+     * Without a declutter group, the label version written at full opacity.
      * @private
      * @type {number}
      */
-    this.transitionsLabelVersion_ = -1;
-
-    /**
-     * @private
-     * @type {number}
-     */
-    this.fadeEnd_ = 0;
+    this.opaqueLabelVersion_ = -1;
 
     /**
      * @private
@@ -1373,25 +1365,18 @@ class WebGPUVectorLayerRenderer extends WebGPULayerRenderer {
       }
     }
     if (!this.declutterGroup_ && buffers && this.cornerBuffer_) {
-      // Without a declutter group nothing hides labels, so every one is drawn
-      // at full opacity and only fades apply.
+      // Without a declutter group nothing hides labels, so like their
+      // geometries they are drawn at full opacity, without fades.
       this.updateLabelView_(buffers);
-      this.updateIdentities_(frameState);
       this.labels_.setLabels(helper, buffers);
-      const time = frameState.time || 0;
-      if (this.transitionsLabelVersion_ === this.labelVersion_) {
-        // Every label stays visible, so the transitions written for this label
-        // set do not change. The shaders run the fades from the frame time.
+      if (this.opaqueLabelVersion_ === this.labelVersion_) {
         this.dirtyOpacityIndices_ = [];
       } else {
         this.visibility_ = new Array(buffers.labels.length).fill(true);
-        if (this.updateOpacities_(frameState)) {
-          this.fadeEnd_ = time + LABEL_FADE_DURATION;
-        }
-        this.transitionsLabelVersion_ = this.labelVersion_;
-      }
-      if (time < this.fadeEnd_) {
-        frameState.animate = true;
+        // A transition from 1 to 1.
+        this.opacities_.fill(1);
+        this.dirtyOpacityIndices_ = null;
+        this.opaqueLabelVersion_ = this.labelVersion_;
       }
     }
     // Every WebGPU layer on this canvas, including tile layers, paints in
