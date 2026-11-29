@@ -788,31 +788,14 @@ describe('ol/renderer/webgpu/VectorTileLayer', () => {
     assert.strictEqual(renderer.renderTiles_.getCount(), 0);
   });
 
-  it('shows a label only from the tile whose drawn region holds its anchor', () => {
+  it('shows labels of alt tiles only in the holes they fill', () => {
     const view = /** @type {any} */ ({
-      starts: [0, 3],
-      labels: [
-        {anchor: [5, 5]},
-        {anchor: [15, 5]},
-        {anchor: [25, 5]},
-        {anchor: [15, 5]},
-        {anchor: [25, 5]},
-      ],
-      getCount: () => 5,
+      labels: [{anchor: [5, 5]}, {anchor: [15, 5]}, {anchor: [15, 5]}],
+      clipExtents: [null, [[10, 0, 20, 10]], [[0, 0, 10, 10]]],
+      getCount: () => 3,
     });
-    const batches = /** @type {any} */ ([
-      {worldOffset: 0, geometryClipExtents: [[0, 0, 10, 10]]},
-      {worldOffset: 0, labelClipExtents: [[10, 0, 20, 10]]},
-    ]);
-    renderer.tileRangeExtent_ = [0, 0, 20, 10];
 
-    assert.deepEqual(renderer.ownedLabels_(view, batches), [
-      true,
-      false,
-      false,
-      true,
-      true,
-    ]);
+    assert.deepEqual(renderer.clipAltTileLabels_(view), [true, true, false]);
   });
 
   it('keeps what it needs to draw when its cache is cleared', () => {
