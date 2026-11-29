@@ -1925,6 +1925,31 @@ describe('ol/render/webgpu/buffers VectorRequestBuilder', () => {
     );
   });
 
+  it('only labels anchors in the label extent of their feature', () => {
+    const inside = new Feature(new Point([3, 3]));
+    const onEdge = new Feature(new Point([6, 2]));
+    const unlisted = new Feature(new Point([20, 2]));
+    const anchorExtents = new Map([
+      [inside, [0, 0, 6, 10]],
+      [onEdge, [0, 0, 6, 10]],
+    ]);
+    const {labelData} = buildVectorRequest(
+      [inside, onEdge, unlisted],
+      style,
+      1,
+      /** @type {any} */ ({}),
+      {anchorExtents},
+    );
+
+    assert.deepEqual(
+      labelData.labels.map((label) => /** @type {any} */ (label).anchor),
+      [
+        [3, 3],
+        [20, 2],
+      ],
+    );
+  });
+
   it('resolves every feature style once when a cache is given', () => {
     const features = createFeatures();
     const cache = new WeakMap();
