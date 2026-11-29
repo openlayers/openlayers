@@ -24,7 +24,7 @@ export const fixture = 'versatiles';
  * @return {Promise<Object>} Benchmark.
  */
 export async function setup(target, params) {
-  const prepared = await createVersatilesMap(target, VectorTileLayer);
+  const prepared = await createVersatilesMap(target, VectorTileLayer, 'canvas');
   if (prepared.unavailable) {
     return prepared;
   }
