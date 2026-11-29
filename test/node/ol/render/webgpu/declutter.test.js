@@ -288,6 +288,17 @@ describe('ol/render/webgpu/declutter', () => {
     assert.deepEqual(atRest, panned);
   });
 
+  it('places the moved boxes of a label array it placed before', () => {
+    const labels = [
+      {minX: 0, minY: 0, maxX: 10, maxY: 8, priority: 0, id: 1},
+      {minX: 20, minY: 0, maxX: 30, maxY: 8, priority: 0, id: 2},
+    ];
+    assert.deepEqual(resolveDeclutter(labels, 64, 64), [true, true]);
+    labels[1].minX = 5;
+    labels[1].maxX = 15;
+    assert.deepEqual(resolveDeclutter(labels, 64, 64), [true, false]);
+  });
+
   it('picks a stable winner regardless of input order', () => {
     const low = {minX: 0, minY: 0, maxX: 16, maxY: 8, priority: 0, id: 1};
     const high = {minX: 8, minY: 0, maxX: 24, maxY: 8, priority: 0, id: 2};
