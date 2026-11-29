@@ -126,15 +126,15 @@ export function groupPlaces(frameState, group) {
 export const VIEWPORT_PADDING = 100;
 
 /**
- * Transform-independent priority order cached for each reused LabelView box
- * array.
+ * Placement units in priority order, cached for each reused LabelView box
+ * array together with the fields the order depends on.
  * @type {WeakMap<Array<Label>, {
  *   priorities: Array<number>,
  *   ids: Array<number|undefined>,
  *   sequences: Array<number|undefined>,
  *   pairs: Array<number|undefined>,
  *   modes: Array<import("../../style/Style.js").DeclutterMode|undefined>,
- *   order: Array<{label: Label, index: number}>
+ *   units: Array<DeclutterItem>
  * }>}
  */
 const orderCache = new WeakMap();
@@ -337,6 +337,104 @@ export function retainVisibleIdentities(
 }
 
 /**
+ * Group the labels into placement units, in priority order. The image and
+ * text of a pair form one unit, which carries the order fields of its members.
+ * Its box is the union of their boxes, taken when it is placed.
+ * @param {Array<Label>} labels Labels.
+ * @return {Array<DeclutterItem>} Units.
+ */
+function createUnits(labels) {
+  const order = labels
+    .map((label, index) => ({label, index}))
+    .sort(createCompare(undefined));
+
+  // Group the image and text halves of a pair up front. Searching the whole
+  // list per item instead would be quadratic in the label count, which a busy
+  // vector tile view reaches easily.
+  /** @type {Map<number, Array<{label: Label, index: number}>>} */
+  const byPair = new Map();
+  for (const item of order) {
+    const pairId = item.label.pairId;
+    if (pairId === undefined) {
+      continue;
+    }
+    const members = byPair.get(pairId);
+    if (members) {
+      members.push(item);
+    } else {
+      byPair.set(pairId, [item]);
+    }
+  }
+
+  /** @type {Array<DeclutterItem>} */
+  const units = [];
+  const consumed = new Set();
+  for (const item of order) {
+    if (consumed.has(item.index)) {
+      continue;
+    }
+    const pairId = item.label.pairId;
+    if (pairId === undefined) {
+      consumed.add(item.index);
+      units.push({label: item.label, index: item.index, members: [item.index]});
+      continue;
+    }
+    const members = byPair.get(pairId) || [item];
+    /** @type {Label} */
+    const union = {
+      minX: Infinity,
+      minY: Infinity,
+      maxX: -Infinity,
+      maxY: -Infinity,
+      priority: Infinity,
+      id: Infinity,
+    };
+    let sequence;
+    for (const member of members) {
+      consumed.add(member.index);
+      union.priority = Math.min(union.priority, member.label.priority);
+      union.id = Math.min(
+        union.id ?? Infinity,
+        member.label.id ?? member.index,
+      );
+      if (member.label.sequence !== undefined) {
+        sequence =
+          sequence === undefined
+            ? member.label.sequence
+            : Math.min(sequence, member.label.sequence);
+      }
+    }
+    if (sequence !== undefined) {
+      union.sequence = sequence;
+    }
+    units.push({
+      label: union,
+      index: item.index,
+      members: members.map((m) => m.index),
+      pair: true,
+    });
+  }
+  units.sort(createCompare(undefined));
+  return units;
+}
+
+/**
+ * @param {DeclutterItem} unit Unit.
+ * @param {Array<Label>} labels Labels.
+ * @param {Set<number>} stickyIds Previously visible ids.
+ * @return {boolean} A label of the unit was visible.
+ */
+function isSticky(unit, labels, stickyIds) {
+  for (const index of /** @type {Array<number>} */ (unit.members)) {
+    const id = labels[index].id;
+    if (id !== undefined && stickyIds.has(id)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
  * CPU declutter matching Canvas greedy semantics: higher-priority labels
  * claim space first (exact AABB, same as the Canvas RBush). Hidden labels do
  * not occupy space. When labels carry a render sequence, the earlier one
@@ -364,177 +462,89 @@ export function resolveDeclutter(
   occupancy,
   stickyIds,
 ) {
-  const compare = createCompare(stickyIds);
-  let cachedOrder = orderCache.get(labels);
-  if (!cachedOrder || !sameOrder(cachedOrder, labels)) {
-    cachedOrder = {
+  let cached = orderCache.get(labels);
+  if (!cached || !sameOrder(cached, labels)) {
+    cached = {
       priorities: labels.map((label) => label.priority),
       ids: labels.map((label) => label.id),
       sequences: labels.map((label) => label.sequence),
       pairs: labels.map((label) => label.pairId),
       modes: labels.map((label) => label.mode),
-      order: labels
-        .map((label, index) => ({label, index}))
-        .sort(createCompare(undefined)),
+      units: createUnits(labels),
     };
-    orderCache.set(labels, cachedOrder);
+    orderCache.set(labels, cached);
   }
-  const baseOrder = cachedOrder.order;
-  const order =
-    stickyIds && stickyIds.size
-      ? baseOrder
-          .filter(
-            (item) =>
-              item.label.id !== undefined && stickyIds.has(item.label.id),
-          )
-          .concat(
-            baseOrder.filter(
-              (item) =>
-                item.label.id === undefined || !stickyIds.has(item.label.id),
-            ),
-          )
-      : baseOrder;
-
-  // Group the image and text halves of a pair up front. Searching the whole
-  // list per item instead would be quadratic in the label count, which a busy
-  // vector tile view reaches easily.
-  /** @type {Map<number, Array<{label: Label, index: number}>>} */
-  const byPair = new Map();
-  for (const item of order) {
-    const pairId = item.label.pairId;
-    if (pairId === undefined) {
-      continue;
-    }
-    const members = byPair.get(pairId);
-    if (members) {
-      members.push(item);
-    } else {
-      byPair.set(pairId, [item]);
-    }
-  }
-
-  /** @type {Array<DeclutterItem>} */
-  const units = [];
-  const consumed = new Set();
-
-  for (const item of order) {
-    if (consumed.has(item.index)) {
-      continue;
-    }
-    const pairId = item.label.pairId;
-    if (pairId !== undefined) {
-      const members = byPair.get(pairId) || [item];
-      for (const member of members) {
-        consumed.add(member.index);
-      }
-      /** @type {Label} */
-      const union = {
-        minX: Infinity,
-        minY: Infinity,
-        maxX: -Infinity,
-        maxY: -Infinity,
-        priority: Infinity,
-        id: Infinity,
-      };
-      let sticky = false;
-      let sequence;
-      for (const member of members) {
-        union.minX = Math.min(union.minX, member.label.minX);
-        union.minY = Math.min(union.minY, member.label.minY);
-        union.maxX = Math.max(union.maxX, member.label.maxX);
-        union.maxY = Math.max(union.maxY, member.label.maxY);
-        union.priority = Math.min(union.priority, member.label.priority);
-        union.id = Math.min(
-          union.id ?? Infinity,
-          member.label.id ?? member.index,
-        );
-        if (member.label.sequence !== undefined) {
-          sequence =
-            sequence === undefined
-              ? member.label.sequence
-              : Math.min(sequence, member.label.sequence);
-        }
-        if (member.label.id !== undefined && stickyIds?.has(member.label.id)) {
-          sticky = true;
-        }
-      }
-      if (sequence !== undefined) {
-        union.sequence = sequence;
-      }
-      units.push({
-        label: union,
-        index: item.index,
-        members: members.map((m) => m.index),
-        sticky,
-        pair: true,
-      });
-      continue;
-    }
-    consumed.add(item.index);
-    units.push({
-      label: item.label,
-      index: item.index,
-      members: [item.index],
-      sticky: item.label.id !== undefined && stickyIds?.has(item.label.id),
-    });
-  }
-
-  units.sort(compare);
-
+  const units = cached.units;
+  const sticky = stickyIds && stickyIds.size ? stickyIds : undefined;
   const tree = occupancy ?? new RBush(9);
   const visible = new Array(labels.length).fill(false);
   const seenIdentities = new Set();
 
-  for (const unit of units) {
-    const label = unit.label;
-    if (
-      label.maxX < -VIEWPORT_PADDING ||
-      label.minX > width + VIEWPORT_PADDING ||
-      label.maxY < -VIEWPORT_PADDING ||
-      label.minY > height + VIEWPORT_PADDING
-    ) {
-      continue;
-    }
-    if (label.id !== undefined && seenIdentities.has(label.id)) {
-      continue;
-    }
-    if (unit.pair) {
-      const shown = placePair(
-        labels,
-        /** @type {Array<number>} */ (unit.members),
-        tree,
-        visible,
-      );
-      if (shown && label.id !== undefined) {
-        seenIdentities.add(label.id);
+  // Previously visible labels claim their space first, then the others, each
+  // in priority order.
+  for (let pass = sticky ? 0 : 1; pass < 2; ++pass) {
+    for (const unit of units) {
+      if (sticky && isSticky(unit, labels, sticky) !== (pass === 0)) {
+        continue;
       }
-      continue;
-    }
-    if (label.mode === 'none') {
-      for (const index of unit.members ?? [unit.index]) {
-        visible[index] = true;
+      const members = /** @type {Array<number>} */ (unit.members);
+      let label;
+      if (unit.pair) {
+        label = unit.label;
+        label.minX = Infinity;
+        label.minY = Infinity;
+        label.maxX = -Infinity;
+        label.maxY = -Infinity;
+        for (const index of members) {
+          const member = labels[index];
+          label.minX = Math.min(label.minX, member.minX);
+          label.minY = Math.min(label.minY, member.minY);
+          label.maxX = Math.max(label.maxX, member.maxX);
+          label.maxY = Math.max(label.maxY, member.maxY);
+        }
+      } else {
+        label = labels[unit.index];
       }
+      if (
+        label.maxX < -VIEWPORT_PADDING ||
+        label.minX > width + VIEWPORT_PADDING ||
+        label.maxY < -VIEWPORT_PADDING ||
+        label.minY > height + VIEWPORT_PADDING
+      ) {
+        continue;
+      }
+      if (label.id !== undefined && seenIdentities.has(label.id)) {
+        continue;
+      }
+      if (unit.pair) {
+        const shown = placePair(labels, members, tree, visible);
+        if (shown && label.id !== undefined) {
+          seenIdentities.add(label.id);
+        }
+        continue;
+      }
+      if (label.mode === 'none') {
+        visible[unit.index] = true;
+        if (label.id !== undefined) {
+          seenIdentities.add(label.id);
+        }
+        continue;
+      }
+      const box = {
+        minX: label.minX,
+        minY: label.minY,
+        maxX: label.maxX,
+        maxY: label.maxY,
+      };
+      if (label.mode !== 'obstacle' && tree.collides(box)) {
+        continue;
+      }
+      visible[unit.index] = true;
       if (label.id !== undefined) {
         seenIdentities.add(label.id);
       }
-      continue;
+      tree.insert(box);
     }
-    const box = {
-      minX: label.minX,
-      minY: label.minY,
-      maxX: label.maxX,
-      maxY: label.maxY,
-    };
-    if (label.mode !== 'obstacle' && tree.collides(box)) {
-      continue;
-    }
-    for (const index of unit.members ?? [unit.index]) {
-      visible[index] = true;
-    }
-    if (label.id !== undefined) {
-      seenIdentities.add(label.id);
-    }
-    tree.insert(box);
   }
   return visible;
 }
