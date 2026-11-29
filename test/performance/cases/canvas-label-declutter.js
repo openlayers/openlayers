@@ -17,6 +17,7 @@ export function setup(target, params) {
     params,
     name,
     VectorTileLayer,
+    'canvas',
     (layer) => !!layer.getRenderer(),
   );
 }

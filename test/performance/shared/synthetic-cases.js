@@ -31,16 +31,24 @@ const labelStyle = {
  * @param {URLSearchParams} params Page query.
  * @param {string} name Stable case name.
  * @param {Function} LayerClass Vector layer constructor.
+ * @param {import('../../../src/ol/renderer.js').RendererName} renderer Renderer.
  * @param {function(import('../../../src/ol/layer/Layer.js').default): boolean} [ready] Canvas renderer readiness check.
  * @return {{run: function(AbortSignal): Promise<Object>, dispose: function(): void}} Benchmark.
  */
-export function createVectorBenchmark(target, params, name, LayerClass, ready) {
+export function createVectorBenchmark(
+  target,
+  params,
+  name,
+  LayerClass,
+  renderer,
+  ready,
+) {
   const config = {...readFlightConfig(params), case: name};
   const source = new VectorSource();
   source.addFeatures(
     createVectorFeatures(config.features, config.vertices, config.projection),
   );
-  const layer = new LayerClass({style: vectorStyle, source});
+  const layer = new LayerClass({renderer, style: vectorStyle, source});
   const projection = getProjection(config.projection);
   const view = new View({
     projection: projection || 'EPSG:3857',
@@ -71,6 +79,7 @@ export function createVectorBenchmark(target, params, name, LayerClass, ready) {
  * @param {URLSearchParams} params Page query.
  * @param {string} name Stable case name.
  * @param {Function} LayerClass Vector tile layer constructor.
+ * @param {import('../../../src/ol/renderer.js').RendererName} renderer Renderer.
  * @param {function(import('../../../src/ol/layer/Layer.js').default): boolean} [ready] Canvas renderer readiness check.
  * @return {{run: function(AbortSignal): Promise<Object>, dispose: function(): void}} Benchmark.
  */
@@ -79,11 +88,13 @@ export function createLabelDeclutterBenchmark(
   params,
   name,
   LayerClass,
+  renderer,
   ready,
 ) {
   const config = {...readFlightConfig(params), case: name};
   const tileGrid = createXYZ({maxZoom: 14});
   const layer = new LayerClass({
+    renderer,
     declutter: true,
     style: labelStyle,
     source: new VectorTileSource({
