@@ -235,9 +235,11 @@ class LabelView {
    * The boxes are reused between passes, since only their numbers change.
    *
    * @param {import("../../Map.js").FrameState} frameState Frame.
+   * @param {Uint8Array} [mask] Only project the labels set here. The others
+   * get boxes outside every viewport.
    * @return {Array<import("../../render/webgpu/declutter.js").Label>} Boxes.
    */
-  toScreen(frameState) {
+  toScreen(frameState, mask) {
     const transform = frameState.coordinateToPixelTransform;
     const viewRotation = frameState.viewState?.rotation || 0;
     const boxes = this.boxes_;
@@ -291,6 +293,14 @@ class LabelView {
       box.padding = label.padding;
       box.glyphStart = label.glyphStart;
       box.glyphCount = label.glyphCount;
+      if (mask && !mask[i]) {
+        box.minX = Infinity;
+        box.minY = Infinity;
+        box.maxX = Infinity;
+        box.maxY = Infinity;
+        this.projected_[i] = false;
+        continue;
+      }
       if (sameLinearTransform && this.projected_[i]) {
         continue;
       }
