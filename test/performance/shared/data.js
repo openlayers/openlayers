@@ -41,7 +41,8 @@ const VECTOR_GEOMETRY_TYPES = [
 ];
 
 /**
- * Points, lines, polygons, and multi-part geometries spread across the world.
+ * Points, lines, polygons, and multi-part geometries spread across the world,
+ * each with a `name`.
  *
  * Generation is seeded, so the same count, vertex budget, and projection
  * always produce the same features. Coordinates are returned in `projection`.
@@ -65,6 +66,7 @@ export function createVectorFeatures(
       createVectorGeometry(type, random, vertices, projection),
     );
     feature.setId(i + 1);
+    feature.set('name', `place-${i + 1}`);
     features.push(feature);
   }
   return features;
@@ -275,28 +277,4 @@ function multiPolygonCoordinates(random, vertices) {
     polygons.push([ring(random, center, 0.7 + random() * 1.8, vertices)]);
   }
   return polygons;
-}
-
-/**
- * Dense point labels for measuring placement without geometry tessellation
- * dominating the result.
- * @param {import("../../../src/ol/tilecoord.js").TileCoord} tileCoord Tile coordinate.
- * @param {import("../../../src/ol/extent.js").Extent} extent Tile extent.
- * @return {Array<Feature>} Features in the tile projection.
- */
-export function createLabelTileFeatures(tileCoord, extent) {
-  const [z, x, y] = tileCoord;
-  const random = createRandom((z * 73856093) ^ (x * 19349663) ^ (y * 83492791));
-  const width = extent[2] - extent[0];
-  const height = extent[3] - extent[1];
-  const features = [];
-  for (let i = 0; i < 48; ++i) {
-    const feature = new Feature(
-      new Point([extent[0] + random() * width, extent[1] + random() * height]),
-    );
-    feature.set('name', `place-${Math.floor((x * 48 + i) / 3)}`);
-    feature.setId(`${z}/${x}/${y}/${i}`);
-    features.push(feature);
-  }
-  return features;
 }
