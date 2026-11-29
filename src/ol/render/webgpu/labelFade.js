@@ -381,6 +381,47 @@ export class LabelFade {
   }
 
   /**
+   * Forget the identities that are not kept.
+   * @param {{has: function(number): boolean}} keep Identities to keep.
+   */
+  prune(keep) {
+    for (const id of this.entries_.keys()) {
+      if (!keep.has(id)) {
+        this.entries_.delete(id);
+      }
+    }
+    this.retired_.clear();
+  }
+
+  /**
+   * Set the target opacity of one identity, keeping its current opacity.
+   * Unlike {@link update}, identities that are not mentioned are left alone.
+   *
+   * @param {number} id Identity.
+   * @param {FadeLabel} label A label of the identity.
+   * @param {number} target Target opacity.
+   * @param {number} time Frame time.
+   */
+  setTarget(id, label, target, time) {
+    let entry = this.entries_.get(id);
+    if (!entry) {
+      entry = {id, start: 0, target: 0, startTime: time, lastSeen: time};
+      this.entries_.set(id, entry);
+    }
+    const anchor = label.anchor;
+    entry.text = label.text;
+    entry.x = anchor?.[0];
+    entry.y = anchor?.[1];
+    entry.lastSeen = time;
+    if (entry.target === target) {
+      return;
+    }
+    entry.start = entryOpacity(entry, time, this.duration_);
+    entry.target = target;
+    entry.startTime = time;
+  }
+
+  /**
    * @param {number|undefined} id Label id.
    * @param {number} time Frame time.
    * @return {number} Opacity in `[0, 1]`.
