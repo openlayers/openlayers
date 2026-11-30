@@ -2,6 +2,7 @@
  * @module ol/render/webgpu/declutter
  */
 import RBush from 'rbush';
+import {orderByKeys} from '../../array.js';
 import {DECLUTTER_SHADER} from '../../webgpu/shaders.js';
 
 /**
@@ -344,9 +345,9 @@ export function retainVisibleIdentities(
  * @return {Array<DeclutterItem>} Units.
  */
 function createUnits(labels) {
-  const order = labels
-    .map((label, index) => ({label, index}))
-    .sort(createCompare(undefined));
+  const order = inPlacementOrder(
+    labels.map((label, index) => ({label, index})),
+  );
 
   // Group the image and text halves of a pair up front. Searching the whole
   // list per item instead would be quadratic in the label count, which a busy
@@ -414,8 +415,31 @@ function createUnits(labels) {
       pair: true,
     });
   }
-  units.sort(createCompare(undefined));
-  return units;
+  return inPlacementOrder(units);
+}
+
+/**
+ * Items in placement order, see `createCompare`. Items with a render sequence
+ * that are already in that order are returned as is, others are sorted by
+ * keys read once.
+ * @param {Array<DeclutterItem>} items Items.
+ * @return {Array<DeclutterItem>} Items in placement order.
+ */
+function inPlacementOrder(items) {
+  const count = items.length;
+  const priorities = new Float64Array(count);
+  const sequences = new Float64Array(count);
+  const indices = new Float64Array(count);
+  for (let i = 0; i < count; ++i) {
+    const label = items[i].label;
+    if (label.sequence === undefined) {
+      return items.sort(createCompare(undefined));
+    }
+    priorities[i] = label.priority;
+    sequences[i] = label.sequence;
+    indices[i] = items[i].index;
+  }
+  return orderByKeys(items, [priorities, sequences, indices]);
 }
 
 /**
