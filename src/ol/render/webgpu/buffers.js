@@ -1,6 +1,7 @@
 /**
  * @module ol/render/webgpu/buffers
  */
+import {orderByKeys} from '../../array.js';
 import {asArray} from '../../color.js';
 import {getPatternImage} from '../../colorlike.js';
 import {warn} from '../../console.js';
@@ -446,24 +447,11 @@ function boundsOf(features) {
  * @return {Array<import("../../Feature.js").FeatureLike>} Features in uid order.
  */
 export function inUidOrder(features) {
-  const count = features.length;
-  const uids = new Array(count);
-  let ordered = true;
-  for (let i = 0; i < count; ++i) {
+  const uids = new Float64Array(features.length);
+  for (let i = 0; i < features.length; ++i) {
     uids[i] = Number(getUid(features[i]));
-    if (i > 0 && uids[i] < uids[i - 1]) {
-      ordered = false;
-    }
   }
-  if (ordered) {
-    return features;
-  }
-  const order = new Array(count);
-  for (let i = 0; i < count; ++i) {
-    order[i] = i;
-  }
-  order.sort((a, b) => uids[a] - uids[b]);
-  return order.map((i) => features[i]);
+  return orderByKeys(features, [uids]);
 }
 
 /**
