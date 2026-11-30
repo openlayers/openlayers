@@ -101,12 +101,6 @@ const MAX_STYLE_CACHES = 8;
 const MAX_PENDING_BUILDS = 8;
 
 /**
- * Features styled between two checks of the frame's batch build deadline.
- * @type {number}
- */
-const STYLE_DEADLINE_INTERVAL = 32;
-
-/**
  * Cached batches beyond this many bytes, or twice the bytes of the current
  * frame's batches if that is more, are evicted, in addition to those beyond
  * the cache size. Tiles differ a lot in how much geometry they carry, so a
@@ -971,7 +965,6 @@ class WebGPUVectorTileLayerRenderer extends WebGPULayerRenderer {
       }
     }
     const {resolved, snapshots} = styleCache;
-    let count = 0;
     for (const feature of inUidOrder(features)) {
       if (resolved.has(feature)) {
         continue;
@@ -986,10 +979,7 @@ class WebGPUVectorTileLayerRenderer extends WebGPULayerRenderer {
           snapshots,
         ),
       );
-      if (
-        ++count % STYLE_DEADLINE_INTERVAL === 0 &&
-        performance.now() >= this.batchBuildDeadline_
-      ) {
+      if (performance.now() >= this.batchBuildDeadline_) {
         this.scheduleBatchChange_();
         return null;
       }
