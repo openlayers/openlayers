@@ -430,10 +430,15 @@ where('WebGPU').describe('ol/layer/WebGPUVector', function () {
     assert.isOk(renderer.helper);
     assert.isOk(renderer.buffers_);
 
+    const generation = renderer.atlas_.getGeneration();
+    renderer.clearCache();
+    assert.strictEqual(renderer.atlas_.getGeneration(), generation);
+
     map.removeLayer(layer);
     assert.isUndefined(renderer.helper);
     assert.isNull(renderer.buffers_);
     assert.isNull(renderer.cornerBuffer_);
+    assert.isAbove(renderer.atlas_.getGeneration(), generation);
 
     map.addLayer(layer);
     await renderComplete(map);

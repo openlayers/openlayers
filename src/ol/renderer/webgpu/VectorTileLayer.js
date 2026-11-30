@@ -2678,10 +2678,14 @@ class WebGPUVectorTileLayerRenderer extends WebGPULayerRenderer {
     this.uniforms_ = null;
     this.cornerBuffer_?.destroy();
     this.cornerBuffer_ = null;
+    this.imageAtlas_.clear();
+    this.atlas_.clear();
     super.removeHelper();
   }
 
   /**
+   * Releases the tiles, batches and labels. The atlases are kept for the
+   * rebuilt batches, and released with the helper.
    * @override
    */
   clearCache() {
@@ -2696,8 +2700,6 @@ class WebGPUVectorTileLayerRenderer extends WebGPULayerRenderer {
     this.pendingBuilds_.clear();
     this.paintCache_ = {};
     this.renderedBatches_ = [];
-    this.imageAtlas_.clear();
-    this.atlas_.clear();
     this.labelKey_ = '';
     this.placement_.reset();
     this.updateReady();
