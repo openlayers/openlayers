@@ -470,6 +470,24 @@ function quantizeFont(font) {
 }
 
 /**
+ * Fonts registered so far.
+ * @type {Set<string>}
+ */
+const watchedFonts = new Set();
+
+/**
+ * Register a font once, so labels are rebuilt when it loads.
+ * @param {string} font CSS font.
+ */
+function watchFont(font) {
+  if (watchedFonts.has(font)) {
+    return;
+  }
+  watchedFonts.add(font);
+  registerFont(font);
+}
+
+/**
  * @param {number} width Stroke width in CSS pixels.
  * @return {number} Width snapped to a whole CSS pixel.
  */
@@ -576,7 +594,7 @@ export function layoutPointLabel(
     return null;
   }
   const font = quantizeFont(textStyle.getFont() || '10px sans-serif');
-  registerFont(font);
+  watchFont(font);
   const scale = textStyle.getScaleArray?.() || [1, 1];
   const scaleX = Array.isArray(scale) ? scale[0] : 1;
   const scaleY = Array.isArray(scale) ? scale[1] : 1;
@@ -752,7 +770,7 @@ export function layoutLineLabel(
     return null;
   }
   const font = quantizeFont(textStyle.getFont() || '10px sans-serif');
-  registerFont(font);
+  watchFont(font);
   const pixelCoords = new Array(flatCoords.length);
   for (let i = 0; i < flatCoords.length; i += 2) {
     pixelCoords[i] = flatCoords[i] / resolution;
