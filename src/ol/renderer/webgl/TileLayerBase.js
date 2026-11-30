@@ -4,7 +4,12 @@
 import TileRange from '../../TileRange.js';
 import TileState from '../../TileState.js';
 import {descending} from '../../array.js';
-import {getIntersection, getRotatedViewport, isEmpty} from '../../extent.js';
+import {
+  getIntersection,
+  getRotatedViewport,
+  getWidth,
+  isEmpty,
+} from '../../extent.js';
 import {equivalent, fromUserExtent} from '../../proj.js';
 import {toSize} from '../../size.js';
 import LRUCache from '../../structs/LRUCache.js';
@@ -12,6 +17,7 @@ import {
   createOrUpdate as createTileCoord,
   getKey as getTileCoordKey,
 } from '../../tilecoord.js';
+import {isWorldAligned} from '../../tilegrid.js';
 import {
   apply as applyTransform,
   create as createTransform,
@@ -520,6 +526,7 @@ class WebGLBaseTileLayerRenderer extends WebGLLayerRenderer {
    * @param {import("../../extent.js").Extent} extent Render extent.
    * @param {Object<string, number>} alphaLookup Alpha lookup.
    * @param {import("../../tilegrid/TileGrid.js").default} tileGrid Tile grid.
+   * @param {number} [offset] Horizontal offset of the rendered copy of the tile grid.
    * @private
    */
   drawTile_(
@@ -530,6 +537,7 @@ class WebGLBaseTileLayerRenderer extends WebGLLayerRenderer {
     extent,
     alphaLookup,
     tileGrid,
+    offset = 0,
   ) {
     if (!tileRepresentation.ready) {
       return;
@@ -550,7 +558,7 @@ class WebGLBaseTileLayerRenderer extends WebGLLayerRenderer {
     }
 
     const viewState = frameState.viewState;
-    const centerX = viewState.center[0];
+    const centerX = viewState.center[0] - offset;
     const centerY = viewState.center[1];
 
     const tileWidthWithGutter = tileSize[0] + 2 * gutter;
@@ -636,29 +644,42 @@ class WebGLBaseTileLayerRenderer extends WebGLLayerRenderer {
         tileSource.zDirection,
       );
       const nextExtent = getRenderExtent(frameState, frameState.nextExtent);
-      this.enqueueTiles(
-        frameState,
-        nextExtent,
-        targetZ,
-        tileRepresentationLookup,
-        preload,
-      );
+      for (const copy of this.getCopies_(frameState, nextExtent, targetZ)) {
+        this.enqueueTiles(
+          frameState,
+          copy.extent,
+          targetZ,
+          tileRepresentationLookup,
+          preload,
+        );
+      }
     }
 
-    this.enqueueTiles(frameState, extent, z, tileRepresentationLookup, 0);
+    const copies = this.getCopies_(frameState, extent, z);
+    for (const copy of copies) {
+      this.enqueueTiles(
+        frameState,
+        copy.extent,
+        z,
+        tileRepresentationLookup,
+        0,
+      );
+    }
     if (preload > 0) {
       setTimeout(() => {
         /** Skip the deferred preload if the layer was disposed before the timeout ran, to avoid a runtime error */
         if (!this.getLayer()) {
           return;
         }
-        this.enqueueTiles(
-          frameState,
-          extent,
-          z - 1,
-          tileRepresentationLookup,
-          preload - 1,
-        );
+        for (const copy of copies) {
+          this.enqueueTiles(
+            frameState,
+            copy.extent,
+            z - 1,
+            tileRepresentationLookup,
+            preload - 1,
+          );
+        }
       }, 0);
     }
 
@@ -758,12 +779,19 @@ class WebGLBaseTileLayerRenderer extends WebGLLayerRenderer {
             continue;
           }
           const tileExtent = tileGrid.getTileCoordExtent(tileCoord);
-          this.renderTileMask(
-            /** @type {TileRepresentation} */ (tileRepresentation),
-            tileZ,
-            tileExtent,
-            depthForZ(tileZ),
-          );
+          for (const copy of copies) {
+            this.renderTileMask(
+              /** @type {TileRepresentation} */ (tileRepresentation),
+              tileZ,
+              [
+                tileExtent[0] + copy.offset,
+                tileExtent[1],
+                tileExtent[2] + copy.offset,
+                tileExtent[3],
+              ],
+              depthForZ(tileZ),
+            );
+          }
         }
       }
     }
@@ -779,15 +807,18 @@ class WebGLBaseTileLayerRenderer extends WebGLLayerRenderer {
           continue;
         }
 
-        this.drawTile_(
-          frameState,
-          /** @type {TileRepresentation} */ (tileRepresentation),
-          tileZ,
-          gutter,
-          extent,
-          alphaLookup,
-          tileGrid,
-        );
+        for (const copy of copies) {
+          this.drawTile_(
+            frameState,
+            /** @type {TileRepresentation} */ (tileRepresentation),
+            tileZ,
+            gutter,
+            copy.extent,
+            alphaLookup,
+            tileGrid,
+            copy.offset,
+          );
+        }
       }
     }
 
@@ -796,15 +827,18 @@ class WebGLBaseTileLayerRenderer extends WebGLLayerRenderer {
         const tileCoord = tileRepresentation.tile.tileCoord;
         const tileCoordKey = getTileCoordKey(tileCoord);
         if (tileCoordKey in alphaLookup) {
-          this.drawTile_(
-            frameState,
-            /** @type {TileRepresentation} */ (tileRepresentation),
-            z,
-            gutter,
-            extent,
-            alphaLookup,
-            tileGrid,
-          );
+          for (const copy of copies) {
+            this.drawTile_(
+              frameState,
+              /** @type {TileRepresentation} */ (tileRepresentation),
+              z,
+              gutter,
+              copy.extent,
+              alphaLookup,
+              tileGrid,
+              copy.offset,
+            );
+          }
         }
       }
     }
@@ -823,6 +857,50 @@ class WebGLBaseTileLayerRenderer extends WebGLLayerRenderer {
 
     this.postRender(gl, frameState);
     return canvas;
+  }
+
+  /**
+   * Tile grids that are not aligned with the world cannot be wrapped by their
+   * tile coordinates, so copies of the whole tile grid are rendered instead.
+   * @param {import("../../Map.js").FrameState} frameState Frame state.
+   * @param {import("../../extent.js").Extent} extent Render extent.
+   * @param {number} z Zoom level.
+   * @return {Array<{offset: number, extent: import("../../extent.js").Extent}>} The
+   * horizontal offsets of the copies with the render extent in tile grid coordinates.
+   * @private
+   */
+  getCopies_(frameState, extent, z) {
+    const projection = frameState.viewState.projection;
+    const tileSource = this.getLayer().getRenderSource();
+    const tileGrid = tileSource.getTileGridForProjection(projection);
+    const gridExtent = tileGrid.getExtent();
+    if (
+      !tileSource.getWrapX() ||
+      !projection.canWrapX() ||
+      !gridExtent ||
+      isWorldAligned(tileGrid, z, projection)
+    ) {
+      return [{offset: 0, extent: extent}];
+    }
+    const worldWidth = getWidth(projection.getExtent());
+    const start = Math.ceil((extent[0] - gridExtent[2]) / worldWidth);
+    const end = Math.floor((extent[2] - gridExtent[0]) / worldWidth);
+    const copies = [];
+    for (let i = start; i <= end; ++i) {
+      const offset = i * worldWidth;
+      const copyExtent = getIntersection(extent, [
+        gridExtent[0] + offset,
+        gridExtent[1],
+        gridExtent[2] + offset,
+        gridExtent[3],
+      ]);
+      if (!isEmpty(copyExtent)) {
+        copyExtent[0] -= offset;
+        copyExtent[2] -= offset;
+        copies.push({offset: offset, extent: copyExtent});
+      }
+    }
+    return copies;
   }
 
   /**

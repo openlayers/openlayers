@@ -6,9 +6,11 @@ import {
   boundingExtent,
   containsCoordinate,
   getIntersection,
+  getWidth,
 } from '../../extent.js';
 import {fromUserExtent} from '../../proj.js';
 import {toSize} from '../../size.js';
+import {isWorldAligned} from '../../tilegrid.js';
 import {
   apply as applyTransform,
   reset as resetTransform,
@@ -380,6 +382,23 @@ class WebGLTileLayerRenderer extends WebGLBaseTileLayerRenderer {
     }
     if (i < 0 || !source || !tileGrid) {
       return null;
+    }
+
+    const projection = viewState.projection;
+    const gridExtent = tileGrid.getExtent();
+    if (
+      source.getWrapX() &&
+      projection.canWrapX() &&
+      gridExtent &&
+      !isWorldAligned(
+        tileGrid,
+        tileGrid.getZForResolution(viewState.resolution),
+        projection,
+      )
+    ) {
+      const worldWidth = getWidth(projection.getExtent());
+      coordinate[0] -=
+        worldWidth * Math.floor((coordinate[0] - gridExtent[0]) / worldWidth);
     }
 
     const tileTextureCache = this.tileRepresentationCache;

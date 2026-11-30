@@ -31,6 +31,21 @@ export function getForProjection(projection) {
 }
 
 /**
+ * Whether the world width is a whole number of tiles at the given zoom level,
+ * so that tiles can be wrapped to other worlds by their tile coordinates.
+ * @param {TileGrid} tileGrid Tile grid.
+ * @param {number} z Zoom level.
+ * @param {import("./proj/Projection.js").default} projection Projection.
+ * @return {boolean} The tile grid is aligned with the world.
+ */
+export function isWorldAligned(tileGrid, z, projection) {
+  const tileWidth =
+    toSize(tileGrid.getTileSize(z))[0] * tileGrid.getResolution(z);
+  const tiles = getWidth(extentFromProjection(projection)) / tileWidth;
+  return Math.abs(tiles - Math.round(tiles)) < 1e-6;
+}
+
+/**
  * @param {TileGrid} tileGrid Tile grid.
  * @param {import("./tilecoord.js").TileCoord} tileCoord Tile coordinate.
  * @param {import("./proj/Projection.js").default} projection Projection.
