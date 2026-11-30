@@ -241,3 +241,46 @@ export function isSorted(arr, func, strict) {
     return !(res > 0 || (strict && res === 0));
   });
 }
+
+/**
+ * Items in ascending order of their keys, compared in turn. Items with equal
+ * keys keep their order. Items already in order are returned as is.
+ * @param {Array<T>} items Items.
+ * @param {Array<ArrayLike<number>>} keys Keys aligned with the items, the
+ * first one compared first.
+ * @return {Array<T>} Items in order.
+ * @template T
+ */
+export function orderByKeys(items, keys) {
+  /**
+   * @param {number} a Index of an item.
+   * @param {number} b Index of another item.
+   * @return {number} Comparison.
+   */
+  const compare = (a, b) => {
+    for (let k = 0; k < keys.length; ++k) {
+      const difference = keys[k][a] - keys[k][b];
+      if (difference) {
+        return difference;
+      }
+    }
+    return 0;
+  };
+  const count = items.length;
+  let ordered = true;
+  for (let i = 1; i < count; ++i) {
+    if (compare(i - 1, i) > 0) {
+      ordered = false;
+      break;
+    }
+  }
+  if (ordered) {
+    return items;
+  }
+  const order = new Array(count);
+  for (let i = 0; i < count; ++i) {
+    order[i] = i;
+  }
+  order.sort(compare);
+  return order.map((i) => items[i]);
+}

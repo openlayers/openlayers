@@ -6,6 +6,7 @@ import {
   extend,
   isSorted,
   linearFindNearest,
+  orderByKeys,
   remove,
   reverseSubArray,
   stableSort,
@@ -597,6 +598,22 @@ describe('ol/array.js', function () {
         sortedValues.push(arr[i].val);
       }
       assert.deepEqual(wantedSortedValues, sortedValues);
+    });
+  });
+
+  describe('orderByKeys', function () {
+    it('orders by the keys in turn, keeping the order of equal ones', function () {
+      const items = ['a', 'b', 'c', 'd'];
+      const ordered = orderByKeys(items, [
+        [1, 0, 1, 1],
+        [2, 0, 1, 1],
+      ]);
+      assert.deepEqual(ordered, ['b', 'c', 'd', 'a']);
+    });
+
+    it('returns items already in order as is', function () {
+      const items = ['a', 'b'];
+      assert.strictEqual(orderByKeys(items, [[0, 1]]), items);
     });
   });
 });
