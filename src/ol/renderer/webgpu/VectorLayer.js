@@ -133,16 +133,23 @@ const RENDER_BUFFER = 100;
 const BUILD_HEADROOM = 0.25;
 
 /**
+ * Headroom for a build while zooming out, so the next ones come later.
+ * @type {number}
+ */
+const ZOOM_OUT_HEADROOM = 0.5;
+
+/**
  * The extent that buffers are built for: the view plus headroom, so small view
  * changes stay inside it.
  *
  * @param {import("../../extent.js").Extent} viewExtent View extent.
  * @param {number} resolution View resolution.
+ * @param {number} [headroom] Headroom, as a fraction of the view size.
  * @return {import("../../extent.js").Extent} Build extent.
  */
-function getBuildExtent(viewExtent, resolution) {
+function getBuildExtent(viewExtent, resolution, headroom = BUILD_HEADROOM) {
   const size = Math.max(getWidth(viewExtent), getHeight(viewExtent));
-  return buffer(viewExtent, RENDER_BUFFER * resolution + size * BUILD_HEADROOM);
+  return buffer(viewExtent, RENDER_BUFFER * resolution + size * headroom);
 }
 
 /**
@@ -261,10 +268,15 @@ const SOURCE_GROWTH_LIMIT = 2;
  * @param {import("../../source/Vector.js").default} source Source.
  * @param {import("../../Map.js").FrameState} frameState Frame.
  * @param {import("../../extent.js").Extent} onScreen Extent the view shows.
+ * @param {number} [headroom] Headroom, as a fraction of the view size.
  * @return {import("../../extent.js").Extent} Extent to build for.
  */
-function chooseBuildExtent(source, frameState, onScreen) {
-  const padded = getBuildExtent(onScreen, frameState.viewState.resolution);
+function chooseBuildExtent(source, frameState, onScreen, headroom) {
+  const padded = getBuildExtent(
+    onScreen,
+    frameState.viewState.resolution,
+    headroom,
+  );
   const sourceProj = source.getProjection();
   const viewProj = frameState.viewState.projection;
   if (!needsReprojection(source, viewProj) || !sourceProj) {
@@ -572,6 +584,13 @@ class WebGPUVectorLayerRenderer extends WebGPULayerRenderer {
      * @type {number}
      */
     this.renderedResolution_ = NaN;
+
+    /**
+     * The buffers also serve coarser resolutions than they were built for.
+     * @private
+     * @type {boolean}
+     */
+    this.renderedForZoomOut_ = false;
 
     /**
      * Image atlas generation the icons and pattern fills of `buffers_` refer to.
@@ -932,8 +951,14 @@ class WebGPUVectorLayerRenderer extends WebGPULayerRenderer {
       this.renderedPixelRatio_ !== frameState.pixelRatio ||
       this.renderedRenderOrder_ !== this.renderOrder_() ||
       this.renderedVariablesKey_ !== variablesKey(this.variables_) ||
-      this.renderedLayerRevision_ !== this.getLayer().getRevision() ||
-      this.renderedResolution_ !== viewState.resolution
+      this.renderedLayerRevision_ !== this.getLayer().getRevision()
+    ) {
+      return true;
+    }
+    const resolution = viewState.resolution;
+    if (
+      this.renderedResolution_ !== resolution &&
+      !(this.renderedForZoomOut_ && resolution > this.renderedResolution_)
     ) {
       return true;
     }
@@ -1188,7 +1213,14 @@ class WebGPUVectorLayerRenderer extends WebGPULayerRenderer {
       return null;
     }
     const resolution = frameState.viewState.resolution;
-    const buildExtent = chooseBuildExtent(source, frameState, extent);
+    const zoomingOut =
+      this.renderedForZoomOut_ && resolution > this.renderedResolution_;
+    const buildExtent = chooseBuildExtent(
+      source,
+      frameState,
+      extent,
+      zoomingOut ? ZOOM_OUT_HEADROOM : undefined,
+    );
     ensureFeatureProjection(source, frameState);
     const queryExtent = loadSourceFeatures(source, frameState, buildExtent);
     const features = featuresForExtent(
@@ -1358,6 +1390,8 @@ class WebGPUVectorLayerRenderer extends WebGPULayerRenderer {
     this.renderedExtent_ = pendingBuild.buildExtent;
     this.renderedPoles_ = pendingBuild.poles;
     this.renderedResolution_ = pendingBuild.resolution;
+    this.renderedForZoomOut_ =
+      !pendingBuild.warp && !pendingBuild.builder.dependsOnView();
     this.renderedProjection_ = pendingBuild.projection;
     this.renderedPixelRatio_ = pendingBuild.pixelRatio;
     this.renderedRenderOrder_ = pendingBuild.renderOrder;

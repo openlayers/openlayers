@@ -139,6 +139,20 @@ class LabelView {
      * @type {number}
      */
     this.screenRotation_ = 0;
+
+    /**
+     * Mask of the last `toScreen()` call, null after `update()`.
+     * @private
+     * @type {Uint8Array|undefined|null}
+     */
+    this.mask_ = null;
+
+    /**
+     * Indices of the labels to project with `mask_`.
+     * @private
+     * @type {Array<number>}
+     */
+    this.maskIndices_ = [];
   }
 
   /**
@@ -195,18 +209,38 @@ class LabelView {
         this.worldOffsets.push(source.worldOffset);
         this.clipExtents.push(source.labelClipExtents || null);
         this.pairOffsets.push(pairOffset);
-        if (oldStart !== -1) {
-          boxes.push(oldBoxes[oldStart + i]);
+        const box = oldStart === -1 ? undefined : oldBoxes[oldStart + i];
+        if (box) {
+          box.id = label.id;
+          box.pairId = pairId === undefined ? undefined : pairId + pairOffset;
+          boxes.push(box);
           projected.push(oldProjected[oldStart + i] === true);
-        } else {
-          boxes.push(/** @type {any} */ ({}));
-          projected.push(false);
+          continue;
         }
+        boxes.push(
+          /** @type {any} */ ({
+            minX: Infinity,
+            minY: Infinity,
+            maxX: Infinity,
+            maxY: Infinity,
+            priority: label.priority,
+            sequence: label.sequence,
+            id: label.id,
+            mode: label.mode,
+            pairId: pairId === undefined ? undefined : pairId + pairOffset,
+            optional: /** @type {any} */ (label).optional,
+            padding: label.padding,
+            glyphStart: label.glyphStart,
+            glyphCount: label.glyphCount,
+          }),
+        );
+        projected.push(false);
       }
       pairOffset += maxPair + 1;
     }
     this.boxes_ = boxes;
     this.projected_ = projected;
+    this.mask_ = null;
   }
 
   /**
@@ -222,10 +256,7 @@ class LabelView {
   setIdentities(identities) {
     this.identities = identities;
     for (let i = 0; i < this.boxes_.length; ++i) {
-      const box = this.boxes_[i];
-      if (box) {
-        box.id = identities[i] ?? this.labels[i].id;
-      }
+      this.boxes_[i].id = identities[i] ?? this.labels[i].id;
     }
   }
 
@@ -236,7 +267,7 @@ class LabelView {
    *
    * @param {import("../../Map.js").FrameState} frameState Frame.
    * @param {Uint8Array} [mask] Only project the labels set here. The others
-   * get boxes outside every viewport.
+   * get boxes outside every viewport. Pass the same array while it applies.
    * @return {Array<import("../../render/webgpu/declutter.js").Label>} Boxes.
    */
   toScreen(frameState, mask) {
@@ -251,13 +282,33 @@ class LabelView {
       previous[2] === transform[2] &&
       previous[3] === transform[3] &&
       this.screenRotation_ === viewRotation;
+    if (mask !== this.mask_) {
+      // Labels outside the mask get boxes outside every viewport.
+      const indices = [];
+      for (let i = 0; i < boxes.length; ++i) {
+        if (!mask || mask[i]) {
+          indices.push(i);
+          continue;
+        }
+        const box = boxes[i];
+        box.minX = Infinity;
+        box.minY = Infinity;
+        box.maxX = Infinity;
+        box.maxY = Infinity;
+        this.projected_[i] = false;
+      }
+      this.mask_ = mask;
+      this.maskIndices_ = indices;
+    }
+    const indices = this.maskIndices_;
     if (sameLinearTransform) {
       const dx = transform[4] - previous[4];
       const dy = transform[5] - previous[5];
       if (dx || dy) {
-        for (let i = 0; i < boxes.length; ++i) {
+        for (let k = 0; k < indices.length; ++k) {
+          const i = indices[k];
           const box = boxes[i];
-          if (!this.projected_[i] || !box || !isFinite(box.minX)) {
+          if (!this.projected_[i] || !isFinite(box.minX)) {
             continue;
           }
           box.minX += dx;
@@ -271,36 +322,12 @@ class LabelView {
     } else {
       this.projected_.fill(false);
     }
-    boxes.length = this.labels.length;
-    for (let i = 0; i < this.labels.length; ++i) {
+    for (let k = 0; k < indices.length; ++k) {
+      const i = indices[k];
       const label = this.labels[i];
       const extra = /** @type {any} */ (label);
       const offset = this.worldOffsets[i];
-      let box = boxes[i];
-      if (!box) {
-        box = /** @type {any} */ ({});
-        boxes[i] = box;
-      }
-      box.priority = label.priority;
-      box.sequence = label.sequence;
-      box.id = this.identities[i] ?? label.id;
-      box.mode = label.mode;
-      box.pairId =
-        extra.pairId === undefined
-          ? undefined
-          : extra.pairId + this.pairOffsets[i];
-      box.optional = extra.optional;
-      box.padding = label.padding;
-      box.glyphStart = label.glyphStart;
-      box.glyphCount = label.glyphCount;
-      if (mask && !mask[i]) {
-        box.minX = Infinity;
-        box.minY = Infinity;
-        box.maxX = Infinity;
-        box.maxY = Infinity;
-        this.projected_[i] = false;
-        continue;
-      }
+      const box = boxes[i];
       if (sameLinearTransform && this.projected_[i]) {
         continue;
       }

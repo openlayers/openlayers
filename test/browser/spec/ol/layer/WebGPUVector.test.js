@@ -285,6 +285,37 @@ where('WebGPU').describe('ol/layer/WebGPUVector', function () {
     assert.strictEqual(styleFunction.mock.lastCall[1], 1.2);
   });
 
+  it('keeps the buffers of a style without view expressions when zooming out', async () => {
+    const feature = new Feature(new Point([0, 0]));
+    layer.setSource(new VectorSource({features: [feature]}));
+    map.setView(new View({center: [0, 0], resolution: 1}));
+    await renderComplete(map);
+    const renderer = layer.getRenderer();
+    const buffers = renderer.buffers_;
+
+    map.getView().setResolution(1.2);
+    await renderComplete(map);
+    assert.strictEqual(renderer.buffers_, buffers);
+
+    map.getView().setResolution(0.8);
+    await renderComplete(map);
+    assert.notStrictEqual(renderer.buffers_, buffers);
+  });
+
+  it('rebuilds a style with view expressions when zooming out', async () => {
+    const feature = new Feature(new Point([0, 0]));
+    layer.setSource(new VectorSource({features: [feature]}));
+    layer.setStyle({'circle-radius': ['zoom'], 'circle-fill-color': 'red'});
+    map.setView(new View({center: [0, 0], resolution: 1}));
+    await renderComplete(map);
+    const renderer = layer.getRenderer();
+    const buffers = renderer.buffers_;
+
+    map.getView().setResolution(1.2);
+    await renderComplete(map);
+    assert.notStrictEqual(renderer.buffers_, buffers);
+  });
+
   it('restyles while interacting only with updateWhileInteracting', async () => {
     const polygon = new Polygon([
       [

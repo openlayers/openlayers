@@ -9,7 +9,9 @@ import {buildRuleSet, buildStyle} from '../canvas/style.js';
 /**
  * A style function that is also called with the view zoom level, for `['zoom']`
  * expressions in flat styles.
- * @typedef {function(import("../../Feature.js").FeatureLike, number, number):(import("../../style/Style.js").default|Array<import("../../style/Style.js").default>|void)} StyleFunction
+ * `viewIndependent` is set when the styles are the same at any resolution and
+ * zoom.
+ * @typedef {(function(import("../../Feature.js").FeatureLike, number, number):(import("../../style/Style.js").default|Array<import("../../style/Style.js").default>|void)) & {viewIndependent?: boolean}} StyleFunction
  */
 
 /**
@@ -29,9 +31,12 @@ export function compileStyle(style, variables) {
     return (feature, resolution) => style(feature, resolution);
   }
   if (isClassicStyle(style)) {
-    return toStyleFunction(
+    /** @type {StyleFunction} */
+    const styleFunction = toStyleFunction(
       /** @type {import("../../style/Style.js").StyleLike} */ (style),
     );
+    styleFunction.viewIndependent = true;
+    return styleFunction;
   }
   return flatStyleToStyleFunction(
     /** @type {import("../../style/flat.js").FlatStyleLike} */ (style),
@@ -82,7 +87,8 @@ function flatStyleToStyleFunction(flatStyleLike, variables) {
     };
   }
 
-  return function (feature, resolution, zoom) {
+  /** @type {StyleFunction} */
+  const styleFunction = function (feature, resolution, zoom) {
     evaluationContext.properties =
       /** @type {import("../../Feature.js").default} */ (
         feature
@@ -101,6 +107,8 @@ function flatStyleToStyleFunction(flatStyleLike, variables) {
     }
     return styles.length === 1 ? styles[0] : styles;
   };
+  styleFunction.viewIndependent = !parsingContext.mapState;
+  return styleFunction;
 }
 
 /**
