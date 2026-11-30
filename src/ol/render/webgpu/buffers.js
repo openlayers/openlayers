@@ -554,6 +554,7 @@ export class VectorRequestBuilder {
       nextPairId: 1,
       nextSequence: 0,
       anchorExtent: undefined,
+      viewDependent: !styleFunction.viewIndependent,
     };
 
     /**
@@ -602,6 +603,9 @@ export class VectorRequestBuilder {
     const styleCache = this.styleCache_;
     while (this.position_ < sorted.length) {
       const feature = sorted[this.position_++];
+      if (feature.getStyleFunction()) {
+        state.viewDependent = true;
+      }
       let resolved = styleCache?.get(feature);
       if (!resolved) {
         resolved = resolveFeatureStyles(
@@ -654,6 +658,14 @@ export class VectorRequestBuilder {
   recordCollisions(margin) {
     this.collisions_ = new CollisionRecorder(margin);
     this.collisions_.add(this.state_.labels, this.state_.glyphs);
+  }
+
+  /**
+   * @return {boolean} Styles or placements of the features processed so far
+   * depend on the resolution or zoom.
+   */
+  dependsOnView() {
+    return this.state_.viewDependent;
   }
 
   /**
@@ -793,6 +805,7 @@ export function buildVectorRequest(
  * @property {number} nextPairId Next image and text pair id.
  * @property {number} nextSequence Next render sequence.
  * @property {import("../../extent.js").Extent|undefined} anchorExtent Extent the anchors of the current feature's labels and symbols must lie in.
+ * @property {boolean} viewDependent Styles or placements depend on the resolution or zoom.
  */
 
 /**
@@ -872,6 +885,7 @@ function appendStyledGeometry(
   const featureKey = type + '|' + textKey;
 
   if (type === 'Circle' && (fill || stroke)) {
+    state.viewDependent = true;
     const circle = /** @type {import("../../geom/Circle.js").default} */ (geom);
     const polygon = fromCircle(
       circle,
@@ -935,6 +949,7 @@ function appendStyledGeometry(
   const textAnchors =
     text && !linePlacement ? getAnchors(/** @type {any} */ (geom), reproj) : [];
   if (image?.getPlacement?.() === 'line' && LINE_IMAGE_TYPES.has(type)) {
+    state.viewDependent = true;
     const placed = lineImageAnchors(geom, image, state.resolution, reproj);
     for (let a = 0; a < placed.length; ++a) {
       if (!inAnchorExtent(state.anchorExtent, placed[a].anchor)) {
@@ -1027,6 +1042,7 @@ function appendStyledGeometry(
   if (!linePlacement) {
     return;
   }
+  state.viewDependent = true;
   const flat = /** @type {any} */ (geom).getFlatCoordinates();
   const ends =
     type === 'MultiLineString'
