@@ -592,6 +592,17 @@ describe('ol/renderer/webgpu/VectorTileLayer', () => {
     assert.lengthOf(renderer.retiredBatches_, 0);
   });
 
+  it('keeps the atlases on clearCache() and releases them with the helper', () => {
+    const glyph = renderer.atlas_.getGlyph('12px sans-serif', 'A');
+    renderer.clearCache();
+    assert.strictEqual(renderer.atlas_.getGlyph('12px sans-serif', 'A'), glyph);
+    renderer.removeHelper();
+    assert.notStrictEqual(
+      renderer.atlas_.getGlyph('12px sans-serif', 'A'),
+      glyph,
+    );
+  });
+
   it('starts the font atlas over when the view is idle', () => {
     const atlas = renderer.atlas_;
     for (let i = 0; atlas.getPageCount() < 4; ++i) {
