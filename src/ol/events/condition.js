@@ -38,13 +38,6 @@ export function all(var_args) {
 /**
  * Return `true` when Alt (Option on macOS) is the only modifier key pressed.
  *
- * ```js
- * import {altKeyOnly} from 'ol/events/condition.js';
- * import DragRotate from 'ol/interaction/DragRotate.js';
- *
- * const dragRotate = new DragRotate({condition: altKeyOnly});
- * ```
- *
  * @param {import("../MapBrowserEvent.js").default} mapBrowserEvent Map browser event.
  * @return {boolean} True if only Alt (Option on macOS) is pressed.
  * @api
