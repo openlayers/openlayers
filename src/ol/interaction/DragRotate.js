@@ -26,6 +26,16 @@ import PointerInteraction from './Pointer.js';
  * Alt+Shift (Option+Shift on macOS).
  *
  * This interaction is only supported for mouse devices.
+ *
+ * To rotate with Alt alone (Option on macOS), use the
+ * {@link module:ol/events/condition.altKeyOnly} condition:
+ *
+ * ```js
+ * import {altKeyOnly} from 'ol/events/condition.js';
+ * import DragRotate from 'ol/interaction/DragRotate.js';
+ *
+ * const dragRotate = new DragRotate({condition: altKeyOnly});
+ * ```
  * @api
  */
 class DragRotate extends PointerInteraction {
