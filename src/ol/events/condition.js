@@ -36,11 +36,17 @@ export function all(var_args) {
 }
 
 /**
- * Return `true` if only the alt-key is pressed, `false` otherwise (e.g. when
- * additionally the shift-key is pressed).
+ * Return `true` when Alt (Option on macOS) is the only modifier key pressed.
+ *
+ * ```js
+ * import {altKeyOnly} from 'ol/events/condition.js';
+ * import DragRotate from 'ol/interaction/DragRotate.js';
+ *
+ * const dragRotate = new DragRotate({condition: altKeyOnly});
+ * ```
  *
  * @param {import("../MapBrowserEvent.js").default} mapBrowserEvent Map browser event.
- * @return {boolean} True if only the alt key is pressed.
+ * @return {boolean} True if only Alt (Option on macOS) is pressed.
  * @api
  */
 export const altKeyOnly = function (mapBrowserEvent) {
@@ -53,11 +59,11 @@ export const altKeyOnly = function (mapBrowserEvent) {
 };
 
 /**
- * Return `true` if only the alt-key and shift-key is pressed, `false` otherwise
- * (e.g. when additionally the platform-modifier-key is pressed).
+ * Return `true` when Alt and Shift (Option and Shift on macOS) are the only
+ * modifier keys pressed.
  *
  * @param {import("../MapBrowserEvent.js").default} mapBrowserEvent Map browser event.
- * @return {boolean} True if only the alt and shift keys are pressed.
+ * @return {boolean} True if only Alt and Shift (Option and Shift on macOS) are pressed.
  * @api
  */
 export const altShiftKeysOnly = function (mapBrowserEvent) {
