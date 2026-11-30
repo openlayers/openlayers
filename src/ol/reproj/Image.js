@@ -40,6 +40,7 @@ class ReprojImage extends ImageWrapper {
    * @param {FunctionType} getImageFunction
    *     Function returning source images (extent, resolution, pixelRatio).
    * @param {boolean} interpolate Use linear interpolation when resampling.
+   * @param {boolean} [wrapX] Repeat the source image in neighbouring worlds of the source projection.
    */
   constructor(
     sourceProj,
@@ -49,6 +50,7 @@ class ReprojImage extends ImageWrapper {
     pixelRatio,
     getImageFunction,
     interpolate,
+    wrapX,
   ) {
     let maxSourceExtent = sourceProj.getExtent();
     if (maxSourceExtent && sourceProj.canWrapX()) {
@@ -106,6 +108,19 @@ class ReprojImage extends ImageWrapper {
      * @type {import("../extent.js").Extent}
      */
     this.maxSourceExtent_ = maxSourceExtent;
+
+    /**
+     * @private
+     * @type {import("../extent.js").Extent}
+     */
+    this.sourceExtent_ = sourceExtent;
+
+    /**
+     * @private
+     * @type {number}
+     */
+    this.sourceWorldWidth_ =
+      wrapX && sourceProj.canWrapX() ? getWidth(sourceProj.getExtent()) : 0;
 
     /**
      * @private
@@ -198,6 +213,27 @@ class ReprojImage extends ImageWrapper {
       if (!image) {
         return;
       }
+      const imageExtent = sourceImage.getExtent();
+      const worldWidth = this.sourceWorldWidth_;
+      const start = worldWidth
+        ? Math.ceil((this.sourceExtent_[0] - imageExtent[2]) / worldWidth)
+        : 0;
+      const end = worldWidth
+        ? Math.floor((this.sourceExtent_[2] - imageExtent[0]) / worldWidth)
+        : 0;
+      const sources = [];
+      for (let i = start; i <= end; ++i) {
+        const offset = i * worldWidth;
+        sources.push({
+          extent: [
+            imageExtent[0] + offset,
+            imageExtent[1],
+            imageExtent[2] + offset,
+            imageExtent[3],
+          ],
+          image: image,
+        });
+      }
       this.canvas_ = renderReprojected(
         width,
         height,
@@ -207,12 +243,7 @@ class ReprojImage extends ImageWrapper {
         this.targetResolution_,
         this.targetExtent_,
         this.triangulation_,
-        [
-          {
-            extent: sourceImage.getExtent(),
-            image: image,
-          },
-        ],
+        sources,
         0,
         undefined,
         this.interpolate_,

@@ -159,6 +159,13 @@ class CanvasImageLayerRenderer extends CanvasLayerRenderer {
       return null;
     }
 
+    const worldWidth = this.getWorldWidth_(frameState);
+    if (worldWidth) {
+      coordinate[0] -=
+        worldWidth *
+        Math.round((coordinate[0] - getCenter(imageExtent)[0]) / worldWidth);
+    }
+
     const imageRotation = this.renderedRotation;
     if (imageRotation !== 0) {
       const imageCenter = getCenter(imageExtent);
@@ -304,10 +311,15 @@ class CanvasImageLayerRenderer extends CanvasLayerRenderer {
     }
 
     this.preRender(context, frameState);
-    if (render && dw >= 0.5 && dh >= 0.5) {
+    const offsets =
+      render && dw >= 0.5 && dh >= 0.5
+        ? this.getWorldOffsets_(frameState, imageExtent)
+        : [];
+    for (const offset of offsets) {
+      const offsetX = (offset * pixelRatio) / viewResolution;
       const opacity = layerState.opacity;
       if (!sourceRotates) {
-        const dx = transform[4];
+        const dx = transform[4] + offsetX;
         const dy = transform[5];
         if (opacity !== 1) {
           context.save();
@@ -327,8 +339,8 @@ class CanvasImageLayerRenderer extends CanvasLayerRenderer {
           transform[1],
           transform[2],
           transform[3],
-          transform[4],
-          transform[5],
+          transform[4] + Math.cos(viewRotation) * offsetX,
+          transform[5] + Math.sin(viewRotation) * offsetX,
         );
         context.drawImage(img, 0, 0);
         context.restore();
@@ -341,6 +353,42 @@ class CanvasImageLayerRenderer extends CanvasLayerRenderer {
     }
     context.imageSmoothingEnabled = true;
     return this.getContainerElement();
+  }
+
+  /**
+   * @param {import("../../Map.js").FrameState} frameState Frame state.
+   * @return {number} The world width, or 0 if the source does not wrap.
+   * @private
+   */
+  getWorldWidth_(frameState) {
+    const projection = frameState.viewState.projection;
+    if (!this.getLayer().getSource()?.getWrapX() || !projection.canWrapX()) {
+      return 0;
+    }
+    return getWidth(projection.getExtent());
+  }
+
+  /**
+   * @param {import("../../Map.js").FrameState} frameState Frame state.
+   * @param {import("../../extent.js").Extent} imageExtent Image extent.
+   * @return {Array<number>} Horizontal offsets of the image copies to render.
+   * @private
+   */
+  getWorldOffsets_(frameState, imageExtent) {
+    const worldWidth = this.getWorldWidth_(frameState);
+    if (!worldWidth) {
+      return [0];
+    }
+    const frameExtent = /** @type {import("../../extent.js").Extent} */ (
+      frameState.extent
+    );
+    const start = Math.ceil((frameExtent[0] - imageExtent[2]) / worldWidth);
+    const end = Math.floor((frameExtent[2] - imageExtent[0]) / worldWidth);
+    const offsets = [];
+    for (let i = start; i <= end; ++i) {
+      offsets.push(i * worldWidth);
+    }
+    return offsets;
   }
 }
 
