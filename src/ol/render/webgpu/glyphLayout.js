@@ -39,12 +39,76 @@ function getWidthCache(font) {
 }
 
 /**
+ * Changes whenever measured widths are forgotten, so are layouts made with
+ * them.
+ * @type {number}
+ */
+let widthEpoch = 0;
+
+/**
  * Forget measured text widths, e.g. after a font has loaded and widths
  * measured with a fallback font are stale.
  */
 export function clearWidthCaches() {
   for (const font in widthCaches) {
     delete widthCaches[font];
+  }
+  ++widthEpoch;
+}
+
+/**
+ * Point text layouts kept per atlas, at most.
+ * @type {number}
+ */
+const MAX_POINT_LAYOUTS = 20000;
+
+/**
+ * @typedef {Object} PointLayout
+ * @property {Array<GlyphInstance>} glyphs Glyphs of the first label laid out,
+ * whose anchor and hit color are not used.
+ * @property {{minX: number, minY: number, maxX: number, maxY: number, textBox: Array<number>}} box
+ * Box, see `layoutPointLabel()`.
+ */
+
+/**
+ * Add the glyphs of a cached layout at another anchor, for another feature.
+ * @param {Array<GlyphInstance>} out Instances.
+ * @param {PointLayout} layout Layout.
+ * @param {import("../../coordinate.js").Coordinate} anchor Anchor.
+ * @param {Array<number>} hitColor Hit color.
+ */
+function placeLayout(out, layout, anchor, hitColor) {
+  const glyphs = layout.glyphs;
+  for (let i = 0; i < glyphs.length; ++i) {
+    const glyph = glyphs[i];
+    out.push({
+      x: anchor[0],
+      y: anchor[1],
+      offsetX: glyph.offsetX,
+      offsetY: glyph.offsetY,
+      width: glyph.width,
+      height: glyph.height,
+      texX0: glyph.texX0,
+      texY0: glyph.texY0,
+      texX1: glyph.texX1,
+      texY1: glyph.texY1,
+      page: glyph.page,
+      r: glyph.r,
+      g: glyph.g,
+      b: glyph.b,
+      a: glyph.a,
+      strokeR: glyph.strokeR,
+      strokeG: glyph.strokeG,
+      strokeB: glyph.strokeB,
+      strokeA: glyph.strokeA,
+      hasHalo: glyph.hasHalo,
+      hitR: hitColor[0],
+      hitG: hitColor[1],
+      hitB: hitColor[2],
+      hitA: hitColor[3],
+      angle: glyph.angle,
+      rotateWithView: glyph.rotateWithView,
+    });
   }
 }
 
@@ -370,6 +434,18 @@ function strokeColor(textStyle) {
 }
 
 /**
+ * Fonts quantized so far. Zooming evaluates many fractional sizes.
+ * @type {Map<string, string>}
+ */
+const quantizedFonts = new Map();
+
+/**
+ * Fonts kept in `quantizedFonts`, at most.
+ * @type {number}
+ */
+const MAX_QUANTIZED_FONTS = 1000;
+
+/**
  * Nearest whole px/pt size.
  *
  * Styles evaluate text size at the view zoom, so a zoom animation would
@@ -379,10 +455,18 @@ function strokeColor(textStyle) {
  * @return {string} Font with sizes snapped to whole pixels.
  */
 function quantizeFont(font) {
-  return font.replace(/([\d.]+)(px|pt)/g, (_, value, unit) => {
-    const size = Math.round(Number(value));
-    return `${size > 0 ? size : 1}${unit}`;
-  });
+  let quantized = quantizedFonts.get(font);
+  if (quantized === undefined) {
+    if (quantizedFonts.size >= MAX_QUANTIZED_FONTS) {
+      quantizedFonts.clear();
+    }
+    quantized = font.replace(/([\d.]+)(px|pt)/g, (_, value, unit) => {
+      const size = Math.round(Number(value));
+      return `${size > 0 ? size : 1}${unit}`;
+    });
+    quantizedFonts.set(font, quantized);
+  }
+  return quantized;
 }
 
 /**
@@ -476,7 +560,8 @@ function layoutBackground(textStyle, atlas, glyph, box) {
  * @param {number} [pixelRatio] Device pixel ratio for glyph rasterization.
  * @return {{minX: number, minY: number, maxX: number, maxY: number, textBox: Array<number>}|null}
  *     Pixel AABB of the glyph quads around the anchor, and the unrotated text
- *     box `[minX, minY, maxX, maxY]` without halo and padding, or null.
+ *     box `[minX, minY, maxX, maxY]` without halo and padding, or null. Shared
+ *     by the labels with the same layout, so not to be changed.
  */
 export function layoutPointLabel(
   out,
@@ -497,15 +582,9 @@ export function layoutPointLabel(
   const scaleY = Array.isArray(scale) ? scale[1] : 1;
   const maxWidth =
     textStyle.getPlacement() === 'point' ? textStyle.getMaxWidth() : undefined;
-  const lines = wrapText(text, font, maxWidth, scaleX);
-  const align =
-    horizontalTextAlign(text, textStyle.getTextAlign() || 'center') ?? 0.5;
+  const textAlign = textStyle.getTextAlign() || 'center';
   const justifyKey = textStyle.getJustify();
-  const justify = justifyKey ? TEXT_ALIGN[justifyKey] : align;
   const baselineKey = textStyle.getTextBaseline() || 'middle';
-  const baseline = /** @type {number} */ (
-    /** @type {any} */ (TEXT_ALIGN)[baselineKey] ?? 0.5
-  );
   const offsetX = textStyle.getOffsetX() || 0;
   const offsetY = textStyle.getOffsetY() || 0;
   const rotation = textStyle.getRotation() || 0;
@@ -514,6 +593,25 @@ export function layoutPointLabel(
   const strokeWidth = quantizeStrokeWidth(stroke ? stroke.getWidth() || 0 : 0);
   const color = fillColor(textStyle);
   const halo = strokeColor(textStyle);
+  const padding = textStyle.getPadding() || [0, 0, 0, 0];
+  // Only the anchor and the hit color of a label are not part of its layout,
+  // so the next build, or another feature with the same text, reuses it.
+  const cacheable =
+    !textStyle.getBackgroundFill() && !textStyle.getBackgroundStroke();
+  const key = cacheable
+    ? `${text}\n${font}\n${scaleX},${scaleY},${maxWidth},${textAlign},${justifyKey},${baselineKey},${offsetX},${offsetY},${rotation},${rotateWithView},${strokeWidth},${color},${halo},${padding},${pixelRatio},${widthEpoch}`
+    : '';
+  const cached = cacheable ? atlas.layouts.get(key) : undefined;
+  if (cached) {
+    placeLayout(out, cached, anchor, hitColor);
+    return cached.box;
+  }
+  const lines = wrapText(text, font, maxWidth, scaleX);
+  const align = horizontalTextAlign(text, textAlign) ?? 0.5;
+  const justify = justifyKey ? TEXT_ALIGN[justifyKey] : align;
+  const baseline = /** @type {number} */ (
+    /** @type {any} */ (TEXT_ALIGN)[baselineKey] ?? 0.5
+  );
   const hasHalo = strokeWidth > 0 && halo[3] > 0;
 
   // Atlas cells include halo padding, so they are not the line height.
@@ -593,7 +691,6 @@ export function layoutPointLabel(
     maxX = Math.max(maxX, glyph.offsetX + glyph.width);
     maxY = Math.max(maxY, glyph.offsetY + glyph.height);
   }
-  const padding = textStyle.getPadding() || [0, 0, 0, 0];
   // The line boxes, without the halo: it may overlap other labels, as in the
   // Mapbox style spec. Canvas 2D declutters the whole label image instead.
   const top = -totalHeight * baseline + offsetY;
@@ -612,13 +709,20 @@ export function layoutPointLabel(
     );
     out.splice(start, 0, ...background);
   }
-  return {
+  const box = {
     minX: minX - padding[3],
     minY: minY - padding[0],
     maxX: maxX + padding[1],
     maxY: maxY + padding[2],
     textBox: [blockLeft, top, blockLeft + blockWidth, top + totalHeight],
   };
+  if (cacheable) {
+    if (atlas.layouts.size >= MAX_POINT_LAYOUTS) {
+      atlas.layouts.clear();
+    }
+    atlas.layouts.set(key, {glyphs: out.slice(start), box});
+  }
+  return box;
 }
 
 /**

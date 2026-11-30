@@ -260,6 +260,13 @@ class FontAtlas {
     this.glyphs_ = {};
 
     /**
+     * Point text layouts made with this atlas's glyphs, by text and style.
+     * See `layoutPointLabel()`.
+     * @type {Map<string, *>}
+     */
+    this.layouts = new Map();
+
+    /**
      * Glyph advances by font, then by glyph.
      * @private
      * @type {Object<string, Object<string, number>>}
@@ -535,6 +542,7 @@ class FontAtlas {
     this.pages_ = [];
     this.staging_ = [];
     this.glyphs_ = {};
+    this.layouts.clear();
     this.widthCaches_ = {};
     this.full_ = false;
     ++this.revision_;

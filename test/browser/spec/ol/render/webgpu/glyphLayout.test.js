@@ -18,6 +18,26 @@ import Text from '../../../../../../src/ol/style/Text.js';
 import FontAtlas from '../../../../../../src/ol/webgpu/FontAtlas.js';
 
 describe('ol/render/webgpu/glyphLayout', () => {
+  it('reuses a point layout at another anchor and hit color', () => {
+    const atlas = new FontAtlas();
+    const style = new Text({text: 'Wien', font: '12px sans-serif'});
+    const first = [];
+    const second = [];
+    const box = layoutPointLabel(first, style, [0, 0], atlas, [0, 0, 0, 1]);
+    const reused = layoutPointLabel(second, style, [5, 7], atlas, [1, 0, 0, 1]);
+    assert.strictEqual(reused, box);
+    assert.deepEqual(
+      second.map((glyph) => [glyph.offsetX, glyph.texX0, glyph.x, glyph.y]),
+      first.map((glyph) => [glyph.offsetX, glyph.texX0, 5, 7]),
+    );
+    assert.strictEqual(second[0].hitR, 1);
+    atlas.clear();
+    assert.notStrictEqual(
+      layoutPointLabel([], style, [0, 0], atlas, [0, 0, 0, 1]),
+      box,
+    );
+  });
+
   it('reuses one atlas cell for font sizes that round to the same pixel', () => {
     const atlas = new FontAtlas();
     const low = [];
