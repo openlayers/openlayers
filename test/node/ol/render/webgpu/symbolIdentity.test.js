@@ -1,145 +1,109 @@
 import {assert} from 'chai';
-import {SymbolIdentityIndex} from '../../../../../src/ol/render/webgpu/symbolIdentity.js';
+import {assignIdentities} from '../../../../../src/ol/render/webgpu/symbolIdentity.js';
 
 /**
  * @param {string} key Content key.
  * @param {number} x Anchor x.
  * @param {number} y Anchor y.
+ * @param {number} [pairId] Pair id.
  * @return {Object} Label.
  */
-function label(key, x, y) {
-  return {identityKey: key, anchor: [x, y]};
+function label(key, x, y, pairId) {
+  return {identityKey: key, anchor: [x, y], pairId};
 }
 
-describe('ol/render/webgpu/SymbolIdentityIndex', () => {
-  it('matches parent and child symbols by content and nearby anchor', () => {
-    const index = new SymbolIdentityIndex();
-    const parent = index.update([label('city', 100, 100)], [0], 1);
-    const child = index.update([label('city', 102, 99)], [0], 1);
-    assert.deepEqual(child, parent);
+/**
+ * @param {number} id Identity.
+ * @param {string} key Content key.
+ * @param {number} x X.
+ * @param {number} y Y.
+ * @return {Object} Survivor.
+ */
+function survivor(id, key, x, y) {
+  return {id, key, x, y, priority: 0, sequence: 0, visible: true};
+}
+
+/**
+ * @param {Array<Object>} labels Labels.
+ * @param {Array<Object>} survivors Survivors.
+ * @param {Object} [options] Options.
+ * @return {Array<number>} Identities.
+ */
+function assign(labels, survivors, options = {}) {
+  const identities = options.identities || new Array(labels.length);
+  let next = 100;
+  assignIdentities(
+    labels,
+    options.worldOffsets || labels.map(() => 0),
+    null,
+    survivors,
+    10,
+    options.merge ?? 1,
+    options.worldWidth,
+    identities,
+    () => next++,
+    options.mask,
+  );
+  return identities;
+}
+
+describe('ol/render/webgpu/symbolIdentity', () => {
+  it('gives a survivor identity to the nearest label with its key', () => {
+    const labels = [label('city', 105, 100), label('city', 102, 99)];
+    const survivors = [survivor(1, 'city', 100, 100)];
+    assert.deepEqual(assign(labels, survivors), [100, 1]);
+    assert.strictEqual(survivors[0].index, 1);
   });
 
-  it('matches the nearest symbol across grid cell boundaries', () => {
-    const index = new SymbolIdentityIndex();
-    const first = index.update(
-      [label('icon', 31, -1), label('icon', 60, 0)],
-      [0, 0],
-      1,
-    );
-    const second = index.update([label('icon', 33, 1)], [0], 1);
-    assert.deepEqual(second, [first[0]]);
+  it('matches one label per survivor', () => {
+    const labels = [label('road', 19, 0), label('road', 1, 0)];
+    const survivors = [survivor(1, 'road', 0, 0), survivor(2, 'road', 20, 0)];
+    assert.deepEqual(assign(labels, survivors), [2, 1]);
   });
 
-  it('keeps nearby equal text instances one-to-one', () => {
-    const index = new SymbolIdentityIndex();
-    const first = index.update(
-      [label('road', 0, 0), label('road', 20, 0)],
-      [0, 0],
-      1,
-    );
-    const second = index.update(
-      [label('road', 19, 0), label('road', 1, 0)],
-      [0, 0],
-      1,
-    );
-    assert.deepEqual(second, [first[1], first[0]]);
+  it('does not match other keys or labels beyond the tolerance', () => {
+    const labels = [label('a', 0, 0), label('b', 30, 0)];
+    const survivors = [survivor(1, 'b', 0, 0), survivor(2, 'b', 0, 0)];
+    assert.deepEqual(assign(labels, survivors), [100, 101]);
   });
 
-  it('retains known batch identities while matching new labels', () => {
-    const index = new SymbolIdentityIndex();
-    const first = index.update(
-      [label('west', 0, 0), label('east', 100, 0)],
-      [0, 0],
-      1,
-    );
-    const updated = index.update(
-      [label('west', 0, 0), label('east', 102, 0)],
-      [0, 0],
-      1,
-      undefined,
-      [first[0], undefined],
-    );
-    assert.deepEqual(updated, first);
+  it('keeps identities and shares them with nearby copies', () => {
+    const labels = [label('road', 0, 0), label('road', 0.5, 0)];
+    const survivors = [survivor(1, 'road', 0.5, 0)];
+    const ids = assign(labels, survivors, {identities: [1, undefined]});
+    assert.deepEqual(ids, [1, 1]);
+    assert.strictEqual(survivors[0].index, -1);
   });
 
-  it('shares a retained id with a new nearby copy of the same style', () => {
-    const index = new SymbolIdentityIndex();
-    const [id] = index.update([label('road', 0, 0)], [0], 1);
-    const updated = index.update(
-      [label('road', 0, 0), label('road', 0.5, 0)],
-      [0, 0],
-      1,
-      undefined,
-      [id, undefined],
-    );
-    assert.deepEqual(updated, [id, id]);
+  it('gives survivor identities only to labels in the mask', () => {
+    const labels = [label('city', 0, 0), label('city', 1, 0)];
+    const ids = assign(labels, [survivor(1, 'city', 0, 0)], {
+      mask: new Uint8Array([0, 1]),
+      merge: 0,
+    });
+    assert.deepEqual(ids, [100, 1]);
   });
 
-  it('matches new labels only against entries with the same style key', () => {
-    const index = new SymbolIdentityIndex();
-    const first = index.update(
-      [label('style-a', 0, 0), label('style-b', 0, 0)],
-      [0, 0],
-      1,
-    );
-    const updated = index.update(
-      [label('style-a', 0, 0), label('style-b', 0.5, 0)],
-      [0, 0],
-      1,
-      undefined,
-      [first[0], undefined],
-    );
-    assert.deepEqual(updated, first);
+  it('gives both halves of a pair one identity', () => {
+    const labels = [label('icon', 0, 0, 1), label('text', 0, 0, 1)];
+    assert.deepEqual(assign(labels, [survivor(1, 'text', 0, 0)]), [1, 1]);
   });
 
-  it('deduplicates exact parent and child copies', () => {
-    const index = new SymbolIdentityIndex();
-    const ids = index.update(
-      [label('place', 10, 10), label('place', 10, 10)],
-      [0, 0],
-      1,
+  it('matches across a wrapped-world jump, preferring the same world', () => {
+    const labels = [label('place', 2, 0), label('place', 2, 0)];
+    const ids = assign(labels, [survivor(1, 'place', 2, 0)], {
+      worldOffsets: [-100, 0],
+      worldWidth: 100,
+    });
+    assert.deepEqual(ids, [100, 1]);
+    const wrapped = assign(
+      [label('place', 2, 0)],
+      [survivor(1, 'place', 2, 0)],
+      {
+        worldOffsets: [100],
+        worldWidth: 100,
+      },
     );
-    assert.strictEqual(ids[0], ids[1]);
-  });
-
-  it('shares one id between nearly coincident parent and child copies', () => {
-    const index = new SymbolIdentityIndex();
-    const parent = index.update([label('ocean', 100, 100)], [0], 1);
-    const both = index.update(
-      [label('ocean', 100.5, 100), label('ocean', 100, 100)],
-      [0, 0],
-      1,
-    );
-    assert.deepEqual(both, [parent[0], parent[0]]);
-  });
-
-  it('matches across a wrapped-world jump', () => {
-    const index = new SymbolIdentityIndex();
-    const first = index.update([label('place', 2, 0)], [0], 1, 100);
-    const wrapped = index.update([label('place', 2, 0)], [100], 1, 100);
-    assert.deepEqual(wrapped, first);
-  });
-
-  it('keeps the id with the copy in the same world when a wrapped copy appears', () => {
-    const index = new SymbolIdentityIndex();
-    const [id] = index.update([label('country', 2, 0)], [0], 1, 100);
-    const ids = index.update(
-      [label('country', 2, 0), label('country', 2, 0)],
-      [-100, 0],
-      1,
-      100,
-    );
-    assert.strictEqual(ids[1], id);
-    assert.notStrictEqual(ids[0], id);
-  });
-
-  it('does not merge different style keys at the same anchor', () => {
-    const index = new SymbolIdentityIndex();
-    const ids = index.update(
-      [label('place|style-1', 0, 0), label('place|style-2', 0, 0)],
-      [0, 0],
-      1,
-    );
-    assert.notStrictEqual(ids[0], ids[1]);
+    assert.deepEqual(wrapped, [1]);
   });
 });

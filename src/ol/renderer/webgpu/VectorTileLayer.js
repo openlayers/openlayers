@@ -32,16 +32,12 @@ import {
   GLYPH_INSTANCE_STRIDE,
 } from '../../render/webgpu/glyphLayout.js';
 import {
-  activeLabelIndices,
   LABEL_FADE_DURATION,
-  LABEL_FADE_MATCH_PIXELS,
-  LabelFade,
-  opacityIndicesToWrite,
   writeGpuTransition,
 } from '../../render/webgpu/labelFade.js';
 import {PlacementScheduler} from '../../render/webgpu/placement.js';
 import {compileStyle} from '../../render/webgpu/style.js';
-import {SymbolIdentityIndex} from '../../render/webgpu/symbolIdentity.js';
+import {SYMBOL_IDENTITY_MERGE_PIXELS} from '../../render/webgpu/symbolIdentity.js';
 import {getWorkerPool} from '../../render/webgpu/workerPool.js';
 import LRUCache from '../../structs/LRUCache.js';
 import {
@@ -57,6 +53,7 @@ import FontAtlas from '../../webgpu/FontAtlas.js';
 import ImageAtlas from '../../webgpu/ImageAtlas.js';
 import {commandsToHit, hitModeForTile, queryHits} from './hitQuery.js';
 import {hitFeatures} from './hitTest.js';
+import LabelFades from './LabelFades.js';
 import LabelRenderer from './LabelRenderer.js';
 import LabelView from './LabelView.js';
 import WebGPULayerRenderer from './Layer.js';
@@ -273,6 +270,12 @@ class TileBatch extends Disposable {
     this.labelIdentities = null;
 
     /**
+     * Labels drawn, i.e. shown or fading out, when the label view last changed.
+     * @type {Uint8Array|null}
+     */
+    this.labelDrawn = null;
+
+    /**
      * Regions in this batch where fallback labels may be drawn. `null` means
      * that the batch itself is a current render tile.
      * @type {Array<import("../../extent.js").Extent>|null}
@@ -355,6 +358,7 @@ class TileBatch extends Disposable {
     this.atlasPages = [];
     this.labelVisibility = null;
     this.labelIdentities = null;
+    this.labelDrawn = null;
     this.labels_?.dispose();
     this.labels_ = null;
   }
@@ -635,42 +639,20 @@ class WebGPUVectorTileLayerRenderer extends WebGPULayerRenderer {
     this.labelKey_ = '';
 
     /**
-     * Per-label opacity, shared by every tile's label renderer.
+     * Identities and opacities of the labels, shared by every tile's label
+     * renderer.
      * @private
-     * @type {Float32Array}
+     * @type {LabelFades}
      */
-    this.opacities_ = new Float32Array(0);
+    this.fades_ = new LabelFades(true);
 
     /**
-     * Labels with a non-zero transition in the previous opacity update.
-     * @private
-     * @type {Set<number>}
-     */
-    this.activeOpacityIndices_ = new Set();
-
-    /**
-     * Labels whose transition was rewritten by the last opacity update.
-     * Null means that update rewrote every label.
-     * @private
-     * @type {Array<number>|null}
-     */
-    this.dirtyOpacityIndices_ = null;
-
-    /**
-     * `dirtyOpacityIndices_` split into one list of local indices per label-view
-     * source. Rebuilt on the first tile that asks.
+     * The dirty labels of `fades_` split into one list of local indices per
+     * label-view source. Rebuilt on the first tile that asks.
      * @private
      * @type {Array<Array<number>>|null}
      */
     this.opacityBuckets_ = null;
-
-    /**
-     * The label view has not been uploaded yet, so the next opacity update
-     * rewrites every label instead of the ones that changed.
-     * @private
-     * @type {boolean}
-     */
-    this.reuploadOpacities_ = true;
 
     /**
      * @private
@@ -679,16 +661,11 @@ class WebGPUVectorTileLayerRenderer extends WebGPULayerRenderer {
     this.labelVersion_ = 0;
 
     /**
+     * Batches of the label view.
      * @private
-     * @type {number}
+     * @type {Array<TileBatch>}
      */
-    this.identityVersion_ = -1;
-
-    /**
-     * @private
-     * @type {SymbolIdentityIndex}
-     */
-    this.symbolIdentities_ = new SymbolIdentityIndex();
+    this.labelBatches_ = [];
 
     /**
      * @private
@@ -721,12 +698,6 @@ class WebGPUVectorTileLayerRenderer extends WebGPULayerRenderer {
      * @type {Set<number>}
      */
     this.declutterStickyIds_ = new Set();
-
-    /**
-     * @private
-     * @type {LabelFade}
-     */
-    this.labelFade_ = new LabelFade();
 
     /**
      * @private
@@ -1850,12 +1821,9 @@ class WebGPUVectorTileLayerRenderer extends WebGPULayerRenderer {
       // Without a declutter group nothing hides labels, so every one is drawn
       // at full opacity and only fades apply. Alt tiles only label the holes they fill.
       if (this.cornerBuffer_) {
-        const view = this.updateLabelView_(batches);
-        this.updateIdentities_(frameState);
+        const view = this.updateLabelView_(batches, frameState);
         this.visibility_ = this.clipAltTileLabels_(view);
-        if (this.updateOpacities_(frameState)) {
-          frameState.animate = true;
-        }
+        this.updateFades_(frameState, null);
       }
     }
     // Every WebGPU layer on this canvas, including tile layers, paints in
@@ -1914,7 +1882,7 @@ class WebGPUVectorTileLayerRenderer extends WebGPULayerRenderer {
       }
       const gpu = batch.getGpuBuffers(helper);
       const labels = this.cornerBuffer_ ? batch.getLabelRenderer(helper) : null;
-      if (labels && this.opacities_ && !hit) {
+      if (labels && !hit) {
         this.applyOpacities_(labels, i);
       }
       const worldOffset = batch.worldOffset;
@@ -1965,7 +1933,7 @@ class WebGPUVectorTileLayerRenderer extends WebGPULayerRenderer {
           continue;
         }
         const labels = batch.getLabelRenderer(helper);
-        if (this.opacities_ && !hit) {
+        if (!hit) {
           this.applyOpacities_(labels, i);
         }
         entries.push({
@@ -1997,7 +1965,8 @@ class WebGPUVectorTileLayerRenderer extends WebGPULayerRenderer {
           continue;
         }
         const identities = batch.labelIdentities;
-        if (!identities) {
+        const drawn = batch.labelDrawn;
+        if (!identities || !drawn) {
           continue;
         }
         const entry = this.retiredBatches_[r];
@@ -2013,12 +1982,13 @@ class WebGPUVectorTileLayerRenderer extends WebGPULayerRenderer {
           const before0 = transitions[offset];
           const before1 = transitions[offset + 1];
           const before2 = transitions[offset + 2];
+          const id = identities[i];
           writeGpuTransition(
             transitions,
             offset,
-            currentIds.has(identities[i]) || batch.labelVisibility?.[i] !== true
-              ? [0, 0, 0]
-              : this.labelFade_.transition(identities[i]),
+            drawn[i] && this.fades_.isFadingOut(id) && !currentIds.has(id)
+              ? this.fades_.transition(id)
+              : [0, 0, 0],
           );
           if (
             transitions[offset] !== before0 ||
@@ -2162,10 +2132,11 @@ class WebGPUVectorTileLayerRenderer extends WebGPULayerRenderer {
    * rather than a rebuild of their geometry.
    *
    * @param {Array<TileBatch>} batches Batches.
+   * @param {import("../../Map.js").FrameState} frameState Frame.
    * @return {LabelView} View.
    * @private
    */
-  updateLabelView_(batches) {
+  updateLabelView_(batches, frameState) {
     let key = '';
     for (const batch of batches) {
       key += batch.key + '@' + batch.worldOffset + ';';
@@ -2175,32 +2146,76 @@ class WebGPUVectorTileLayerRenderer extends WebGPULayerRenderer {
         }
       }
     }
-    if (key !== this.labelKey_) {
-      this.labelView_.update(
-        batches.map((batch) => ({
-          buffers: batch.buffers,
-          worldOffset: batch.worldOffset,
-          labelClipExtents: batch.labelClipExtents,
-        })),
-      );
-      this.labelKey_ = key;
-      ++this.labelVersion_;
-      this.opacities_ = new Float32Array(this.labelView_.getCount() * 3);
-      this.activeOpacityIndices_.clear();
-      this.reuploadOpacities_ = true;
-      // Tiles that were already on screen keep their placement. New labels
-      // stay hidden until a complete pass accepts them.
-      const visibility = [];
-      for (const batch of batches) {
-        const count = batch.buffers.labels.length;
-        const previous = batch.labelVisibility;
-        for (let i = 0; i < count; ++i) {
-          visibility.push(previous ? previous[i] === true : false);
-        }
-      }
-      this.visibility_ = visibility;
+    if (key === this.labelKey_) {
+      return this.labelView_;
     }
-    return this.labelView_;
+    const now = frameState.time || 0;
+    const view = this.labelView_;
+    const fades = this.fades_;
+    const survivors = fades.collectSurvivors(view, this.visibility_, now);
+    // Which labels of each batch are drawn, for fading out the ones of
+    // batches that leave, and continuing the fades of the ones that stay.
+    if (fades.drawn.length === view.getCount()) {
+      for (let b = 0; b < this.labelBatches_.length; ++b) {
+        this.labelBatches_[b].labelDrawn = fades.drawn.slice(
+          view.starts[b],
+          view.starts[b + 1] ?? fades.drawn.length,
+        );
+      }
+    }
+    view.update(
+      batches.map((batch) => ({
+        buffers: batch.buffers,
+        worldOffset: batch.worldOffset,
+        labelClipExtents: batch.labelClipExtents,
+      })),
+    );
+    this.labelKey_ = key;
+    this.labelBatches_ = batches;
+    ++this.labelVersion_;
+    this.opacityBuckets_ = null;
+    // Tiles that were already on screen keep their identities, placement and
+    // fades. New labels stay hidden until a complete pass accepts them,
+    // unless they took the identity of a shown label.
+    const count = view.getCount();
+    /** @type {import("./LabelFades.js").Carried} */
+    const carried = {
+      identities: new Array(count),
+      visibility: new Array(count).fill(false),
+      drawn: new Uint8Array(count),
+    };
+    for (let b = 0; b < batches.length; ++b) {
+      const batch = batches[b];
+      const start = view.starts[b];
+      const length = batch.buffers.labels.length;
+      const {labelIdentities, labelVisibility, labelDrawn} = batch;
+      for (let j = 0; j < length; ++j) {
+        carried.identities[start + j] =
+          labelIdentities?.length === length ? labelIdentities[j] : undefined;
+        carried.visibility[start + j] = labelVisibility?.[j] === true;
+        carried.drawn[start + j] =
+          labelDrawn?.length === length ? labelDrawn[j] : 0;
+      }
+    }
+    const resolution = frameState.viewState.resolution;
+    const extent = frameState.viewState.projection.getExtent();
+    this.visibility_ = fades.assign(
+      view,
+      survivors,
+      carried,
+      resolution,
+      resolution * SYMBOL_IDENTITY_MERGE_PIXELS,
+      extent ? getWidth(extent) : undefined,
+      now,
+    );
+    for (let b = 0; b < batches.length; ++b) {
+      const start = view.starts[b];
+      batches[b].labelIdentities = view.identities.slice(
+        start,
+        start + batches[b].buffers.labels.length,
+      );
+    }
+    return view;
   }
 
   /**
@@ -2284,61 +2299,25 @@ class WebGPUVectorTileLayerRenderer extends WebGPULayerRenderer {
   }
 
   /**
-   * Turn visibility and fades into a per-label opacity, and tell the tiles to
-   * re-upload only when the result actually changed.
-   *
+   * Turn visibility changes into fades, and tell the tiles which opacities to
+   * upload again.
    * @param {import("../../Map.js").FrameState} frameState Frame.
-   * @param {Array<boolean>|null} [previousVisibility] Previous placement.
-   * @return {boolean} A fade is still running.
+   * @param {Array<boolean>|null} previousVisibility Visibility of the last
+   * frame, if it may have changed.
    * @private
    */
-  updateOpacities_(frameState, previousVisibility) {
-    const labels = this.labelView_.labels;
-    const visibility = this.visibility_;
-    if (!visibility) {
-      return false;
-    }
+  updateFades_(frameState, previousVisibility) {
     const now = frameState.time || 0;
-    const fading = this.labelFade_.update(
-      labels,
-      visibility,
-      now,
-      frameState.viewState.resolution * LABEL_FADE_MATCH_PIXELS,
-      this.labelView_.identities,
-    );
-    // Tiles compare only these indices against what they last uploaded, so a
-    // pan that fades a few labels does not scan the rest.
-    const opacities = this.opacities_;
-    const active = activeLabelIndices(
-      labels,
-      visibility,
+    this.fades_.update(
+      this.labelView_,
+      /** @type {Array<boolean>} */ (this.visibility_),
       previousVisibility,
-      this.labelView_.identities,
+      now,
     );
-    const dirty = this.reuploadOpacities_
-      ? null
-      : opacityIndicesToWrite(this.activeOpacityIndices_, active);
-    this.reuploadOpacities_ = false;
-    const count = dirty ? dirty.length : labels.length;
-    for (let n = 0; n < count; ++n) {
-      const i = dirty ? dirty[n] : n;
-      if (i >= labels.length) {
-        continue;
-      }
-      writeGpuTransition(
-        opacities,
-        i * 3,
-        active.has(i)
-          ? this.labelFade_.transition(
-              this.labelView_.identities[i] ?? labels[i].id,
-            )
-          : [0, 0, 0],
-      );
-    }
-    this.activeOpacityIndices_ = active;
-    this.dirtyOpacityIndices_ = dirty;
     this.opacityBuckets_ = null;
-    return fading;
+    if (now < this.fades_.fadeUntil) {
+      frameState.animate = true;
+    }
   }
 
   /**
@@ -2349,21 +2328,21 @@ class WebGPUVectorTileLayerRenderer extends WebGPULayerRenderer {
    */
   applyOpacities_(labels, batchIndex) {
     const offset = this.labelView_.starts[batchIndex] ?? 0;
-    const dirty = this.dirtyOpacityIndices_;
+    const dirty = this.fades_.dirty;
     // A batch past the end of the view is not in the shared opacity array.
     // Reading the whole set preserves the previous upload for that batch.
     if (!dirty || batchIndex >= this.labelView_.starts.length) {
-      labels.setOpacities(this.opacities_, offset);
+      labels.setOpacities(this.fades_.opacities, offset);
       return;
     }
     const local = this.opacityBucket_(batchIndex);
     if (local.length) {
-      labels.setOpacities(this.opacities_, offset, local);
+      labels.setOpacities(this.fades_.opacities, offset, local);
     }
   }
 
   /**
-   * Local indices of `dirtyOpacityIndices_` that fall in one tile.
+   * Local indices of the dirty labels that fall in one tile.
    * @param {number} batchIndex Index in the label view.
    * @return {Array<number>} Indices.
    * @private
@@ -2377,7 +2356,7 @@ class WebGPUVectorTileLayerRenderer extends WebGPULayerRenderer {
       for (let i = 0; i < sources.length; ++i) {
         buckets[i] = [];
       }
-      const dirty = this.dirtyOpacityIndices_ || [];
+      const dirty = this.fades_.dirty || [];
       for (let n = 0; n < dirty.length; ++n) {
         const index = dirty[n];
         let lo = 0;
@@ -2486,7 +2465,7 @@ class WebGPUVectorTileLayerRenderer extends WebGPULayerRenderer {
     if (!this.helper || !this.uniforms_ || !this.cornerBuffer_) {
       return false;
     }
-    this.updateLabelView_(this.declutterBatches_);
+    this.updateLabelView_(this.declutterBatches_, frameState);
     const key = placementKey(this.labelVersion_, frameState);
     return this.placement_.shouldRun(key, frameState.time || 0, frameState);
   }
@@ -2501,8 +2480,7 @@ class WebGPUVectorTileLayerRenderer extends WebGPULayerRenderer {
     if (!helper || !uniforms || !this.declutterGroup_ || !this.cornerBuffer_) {
       return;
     }
-    const view = this.updateLabelView_(this.declutterBatches_);
-    this.updateIdentities_(frameState);
+    const view = this.updateLabelView_(this.declutterBatches_, frameState);
     const previousVisibility = this.visibility_;
     const count = view.getCount();
     const now = frameState.time || 0;
@@ -2529,7 +2507,9 @@ class WebGPUVectorTileLayerRenderer extends WebGPULayerRenderer {
       // Keep rendering so the deferred pass happens once the budget allows.
       frameState.animate = true;
     }
-    if (!runPlacement && this.visibility_) {
+    if (!runPlacement && this.visibility_ && this.declutterStickyIds_.size) {
+      // A copy, so the fades see what changed.
+      this.visibility_ = this.visibility_.slice();
       retainVisibleIdentities(
         this.visibility_,
         this.labelView_.identities,
@@ -2548,52 +2528,7 @@ class WebGPUVectorTileLayerRenderer extends WebGPULayerRenderer {
       }
       this.visibility_ = visibility;
     }
-    const fading = this.updateOpacities_(frameState, previousVisibility);
-    if (fading) {
-      frameState.animate = true;
-    }
-  }
-
-  /**
-   * Assign identities only when the tile label set changes.
-   * @param {import("../../Map.js").FrameState} frameState Frame.
-   * @private
-   */
-  updateIdentities_(frameState) {
-    if (this.identityVersion_ === this.labelVersion_) {
-      return;
-    }
-    const extent = frameState.viewState.projection.getExtent();
-    const existing = new Array(this.labelView_.getCount()).fill(undefined);
-    for (let i = 0; i < this.declutterBatches_.length; ++i) {
-      const identities = this.declutterBatches_[i].labelIdentities;
-      const start = this.labelView_.starts[i] || 0;
-      if (
-        !identities ||
-        identities.length !== this.declutterBatches_[i].buffers.labels.length
-      ) {
-        continue;
-      }
-      for (let j = 0; j < identities.length; ++j) {
-        existing[start + j] = identities[j];
-      }
-    }
-    this.labelView_.setIdentities(
-      this.symbolIdentities_.update(
-        this.labelView_.labels,
-        this.labelView_.worldOffsets,
-        frameState.viewState.resolution,
-        extent ? getWidth(extent) : undefined,
-        existing,
-      ),
-    );
-    for (let i = 0; i < this.declutterBatches_.length; ++i) {
-      const start = this.labelView_.starts[i] || 0;
-      const count = this.declutterBatches_[i].buffers.labels.length;
-      this.declutterBatches_[i].labelIdentities =
-        this.labelView_.identities.slice(start, start + count);
-    }
-    this.identityVersion_ = this.labelVersion_;
+    this.updateFades_(frameState, previousVisibility);
   }
 
   /**

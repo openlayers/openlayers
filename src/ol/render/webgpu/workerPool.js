@@ -18,10 +18,76 @@ const POOL_SIZE = 2;
 
 /**
  * @typedef {Object} PendingRequest
- * @property {function(import("./geometryBuffers.js").GeometryBuffers): void} resolve Resolve.
+ * @property {function(*): void} resolve Resolve.
  * @property {function(Error): void} reject Reject.
  * @property {PoolWorker} worker Worker the request was sent to.
+ * @property {function(*): *} decode Turns the reply into the result.
  */
+
+/**
+ * Declutter candidates found on a worker.
+ * @typedef {Object} CandidatesResult
+ * @property {Array<Uint8Array>} masks Candidates for each resolution.
+ * @property {import("./collision.js").CollisionRecords} records The records,
+ * which went to the worker and back.
+ */
+
+/**
+ * @param {import("./collision.js").CollisionRecords} records Records.
+ * @return {Array<ArrayBuffer>} Their arrays.
+ */
+function recordArrays(records) {
+  return /** @type {Array<ArrayBuffer>} */ ([
+    records.points.buffer,
+    records.starts.buffer,
+    records.priorities.buffer,
+    records.sequences.buffer,
+    records.pairs.buffer,
+    records.flags.buffer,
+  ]);
+}
+
+/**
+ * @param {*} data Geometry reply.
+ * @return {import("./geometryBuffers.js").GeometryBuffers} Geometry.
+ */
+function decodeGeometry(data) {
+  const buffers = data.buffers;
+  return {
+    fillPositions: new Int16Array(buffers.fillPositions),
+    fillStyles: new Uint32Array(buffers.fillStyles),
+    fillIndices: new Uint32Array(buffers.fillIndices),
+    fillExtrusions: new Float32Array(buffers.fillExtrusions),
+    strokePositions: new Int16Array(buffers.strokePositions),
+    strokeAttributes: new Float32Array(buffers.strokeAttributes),
+    strokeStyles: new Uint32Array(buffers.strokeStyles),
+    strokeIndices: new Uint32Array(buffers.strokeIndices),
+    styles: new Float32Array(buffers.styles),
+    grid: buffers.grid,
+    ranges: buffers.ranges || [],
+  };
+}
+
+/**
+ * @param {*} data Candidates reply.
+ * @return {CandidatesResult} Candidates.
+ */
+function decodeCandidates(data) {
+  const arrays = data.records;
+  return {
+    masks: data.masks.map(
+      (/** @type {ArrayBuffer} */ mask) => new Uint8Array(mask),
+    ),
+    records: {
+      points: new Float64Array(arrays[0]),
+      starts: new Uint32Array(arrays[1]),
+      priorities: new Float64Array(arrays[2]),
+      sequences: new Float64Array(arrays[3]),
+      pairs: new Float64Array(arrays[4]),
+      flags: new Uint8Array(arrays[5]),
+    },
+  };
+}
 
 /**
  * @classdesc
@@ -104,20 +170,7 @@ class WorkerPool {
     }
     this.pending_.delete(data.id);
     --request.worker.load;
-    const buffers = /** @type {any} */ (data.buffers);
-    request.resolve({
-      fillPositions: new Int16Array(buffers.fillPositions),
-      fillStyles: new Uint32Array(buffers.fillStyles),
-      fillIndices: new Uint32Array(buffers.fillIndices),
-      fillExtrusions: new Float32Array(buffers.fillExtrusions),
-      strokePositions: new Int16Array(buffers.strokePositions),
-      strokeAttributes: new Float32Array(buffers.strokeAttributes),
-      strokeStyles: new Uint32Array(buffers.strokeStyles),
-      strokeIndices: new Uint32Array(buffers.strokeIndices),
-      styles: new Float32Array(buffers.styles),
-      grid: buffers.grid,
-      ranges: buffers.ranges || [],
-    });
+    request.resolve(request.decode(data));
   }
 
   /**
@@ -160,15 +213,9 @@ class WorkerPool {
     if (request.projectToTarget) {
       return null;
     }
-    this.start_();
-    if (!this.workers_.length) {
+    const target = this.leastLoaded_();
+    if (!target) {
       return null;
-    }
-    let target = this.workers_[0];
-    for (const entry of this.workers_) {
-      if (entry.load < target.load) {
-        target = entry;
-      }
     }
     const id = this.nextId_++;
     const coordinates = request.coordinates;
@@ -202,8 +249,66 @@ class WorkerPool {
     }
     ++target.load;
     return new Promise((resolve, reject) => {
-      this.pending_.set(id, {resolve, reject, worker: target});
+      this.pending_.set(id, {
+        resolve,
+        reject,
+        worker: target,
+        decode: decodeGeometry,
+      });
     });
+  }
+
+  /**
+   * Find the declutter candidates of labels at some resolutions off the main
+   * thread, see `collisionCandidates()`. The records are transferred, and
+   * come back with the result.
+   *
+   * @param {import("./collision.js").CollisionRecords} records Records.
+   * @param {Array<number>} resolutions Resolutions.
+   * @return {Promise<CandidatesResult>|null} Result, or null when unavailable.
+   */
+  candidates(records, resolutions) {
+    const target = this.leastLoaded_();
+    if (!target) {
+      return null;
+    }
+    const id = this.nextId_++;
+    const arrays = recordArrays(records);
+    try {
+      target.worker.postMessage(
+        {id, candidates: {records: arrays, resolutions}},
+        arrays,
+      );
+    } catch {
+      return null;
+    }
+    ++target.load;
+    return new Promise((resolve, reject) => {
+      this.pending_.set(id, {
+        resolve,
+        reject,
+        worker: target,
+        decode: decodeCandidates,
+      });
+    });
+  }
+
+  /**
+   * @return {PoolWorker|null} The worker with the fewest requests, if any.
+   * @private
+   */
+  leastLoaded_() {
+    this.start_();
+    if (!this.workers_.length) {
+      return null;
+    }
+    let target = this.workers_[0];
+    for (const entry of this.workers_) {
+      if (entry.load < target.load) {
+        target = entry;
+      }
+    }
+    return target;
   }
 }
 
