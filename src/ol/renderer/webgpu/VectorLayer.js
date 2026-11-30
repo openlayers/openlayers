@@ -20,6 +20,10 @@ import {
   VectorRequestBuilder,
 } from '../../render/webgpu/buffers.js';
 import {
+  collisionCandidates,
+  CollisionRecorder,
+} from '../../render/webgpu/collision.js';
+import {
   collectStickyIds,
   getDeclutterOccupancy,
   groupPlaces,
@@ -28,11 +32,9 @@ import {
 } from '../../render/webgpu/declutter.js';
 import {buildGeometryBuffers} from '../../render/webgpu/geometryBuffers.js';
 import {clearWidthCaches} from '../../render/webgpu/glyphLayout.js';
-import {LabelFade, writeGpuTransition} from '../../render/webgpu/labelFade.js';
 import {LOCAL_EXTENT} from '../../render/webgpu/localGrid.js';
 import {PlacementScheduler} from '../../render/webgpu/placement.js';
 import {compileStyle} from '../../render/webgpu/style.js';
-import {SYMBOL_IDENTITY_MATCH_PIXELS} from '../../render/webgpu/symbolIdentity.js';
 import {buildWarpGrid, warpGridKey} from '../../render/webgpu/warpGrid.js';
 import {getWorkerPool} from '../../render/webgpu/workerPool.js';
 import {getUid} from '../../util.js';
@@ -50,6 +52,7 @@ import {
 import {getSquaredTolerance as getSquaredRenderTolerance} from '../vector.js';
 import {commandsToHit, HIT_MODE_FEATURE, queryHits} from './hitQuery.js';
 import {hitFeatures} from './hitTest.js';
+import LabelFades from './LabelFades.js';
 import LabelRenderer from './LabelRenderer.js';
 import LabelView from './LabelView.js';
 import WebGPULayerRenderer from './Layer.js';
@@ -60,6 +63,7 @@ import {
   createVectorPipelines,
   FrameUniformPool,
   hasUnusedAtlasPages,
+  LABEL_COLLISION_MARGIN,
   labelUniforms,
   layerExtentClip,
   paintBatches,
@@ -92,6 +96,8 @@ import {
  * @property {import("../../extent.js").Extent} buildExtent Build extent.
  * @property {string} poles Poles in view, as `polesInView()` reports them.
  * @property {number} resolution Resolution.
+ * @property {number} candidateResolution Resolution to find declutter
+ * candidates for, see `candidateResolution()`.
  * @property {WarpSetup|null} warp Warp setup.
  */
 
@@ -426,22 +432,41 @@ function getBuildPlan(source, frameState, viewExtent, onScreen) {
  */
 
 /**
- * A label that was shown or still fades out when a new label set arrives.
- * @typedef {Object} Survivor
- * @property {number} id Identity.
- * @property {string|undefined} key Content key.
- * @property {number} x World x, including the world offset.
- * @property {number} y World y.
- * @property {number} priority Priority.
- * @property {number} sequence Render sequence.
- */
-
-/**
  * @typedef {Object} DeclutterCandidates
  * @property {Uint8Array} mask Set for the candidates, by label index.
  * @property {Array<number>} indices Label indices of the candidates.
  * @property {Array<import("../../render/webgpu/declutter.js").Label>|null} boxes
  * Their screen boxes, once projected.
+ */
+
+/**
+ * @param {number} resolution Resolution.
+ * @return {number} Power of two level of the resolution.
+ */
+function resolutionLevel(resolution) {
+  return Math.floor(Math.log2(resolution) + 1e-9);
+}
+
+/**
+ * The resolution to find declutter candidates for. While the view zooms out to
+ * a known resolution, labels that will not fit there are left out already.
+ * @param {import("../../View.js").State} viewState View state.
+ * @return {number} Resolution.
+ */
+function candidateResolution(viewState) {
+  return Math.max(viewState.resolution, viewState.nextResolution || 0);
+}
+
+/**
+ * The collision records of a label set, and the declutter candidates found
+ * with them, by power of two level.
+ * @typedef {Object} Collisions
+ * @property {Array<import("../../render/webgpu/declutter.js").Label>} labels Labels.
+ * @property {import("../../render/webgpu/collision.js").CollisionRecords|null} records
+ * Records, null while they are on a worker.
+ * @property {Map<number, Uint8Array>} masks Candidates by level.
+ * @property {Map<Uint8Array, DeclutterCandidates>} candidates Candidates by
+ * mask, so placement reuses their boxes and order when a level comes back.
  */
 
 /**
@@ -581,47 +606,11 @@ class WebGPUVectorLayerRenderer extends WebGPULayerRenderer {
     this.labelVersion_ = 0;
 
     /**
-     * The next new identity.
-     * @private
-     * @type {number}
-     */
-    this.nextIdentity_ = 1;
-
-    /**
-     * Identities fading out, with the time their fade ends.
-     * @private
-     * @type {Map<number, number>}
-     */
-    this.fadingOut_ = new Map();
-
-    /**
      * Without a declutter group, the label version written at full opacity.
      * @private
      * @type {number}
      */
     this.opaqueLabelVersion_ = -1;
-
-    /**
-     * With a declutter group, the label version whose fades are set up. Later
-     * placements of the same labels only update the labels that changed.
-     * @private
-     * @type {number}
-     */
-    this.fadeLabelVersion_ = -1;
-
-    /**
-     * Time the last fade started ends.
-     * @private
-     * @type {number}
-     */
-    this.fadeUntil_ = 0;
-
-    /**
-     * Label indices by identity, for the label version whose fades are set up.
-     * @private
-     * @type {Map<number, Array<number>>}
-     */
-    this.indicesByIdentity_ = new Map();
 
     /**
      * @private
@@ -766,10 +755,11 @@ class WebGPUVectorLayerRenderer extends WebGPULayerRenderer {
     this.declutterStickyIds_ = new Set();
 
     /**
+     * Identities and opacities of the labels.
      * @private
-     * @type {LabelFade}
+     * @type {LabelFades}
      */
-    this.labelFade_ = new LabelFade();
+    this.fades_ = new LabelFades(false);
 
     /**
      * @private
@@ -784,12 +774,11 @@ class WebGPUVectorLayerRenderer extends WebGPULayerRenderer {
     this.labelView_ = new LabelView();
 
     /**
-     * Projects the labels for the declutter pass at the candidates resolution.
+     * Collision records and declutter candidates of the latest labels.
      * @private
-     * @type {LabelView}
+     * @type {Collisions|null}
      */
-    this.candidateView_ = new LabelView();
-
+    this.collisions_ = null;
     /**
      * Label version and resolution level of the declutter candidates.
      * @private
@@ -816,20 +805,6 @@ class WebGPUVectorLayerRenderer extends WebGPULayerRenderer {
      * @type {import("../../render/webgpu/buffers.js").VectorBuffers|null}
      */
     this.deferredForBuffers_ = null;
-
-    /**
-     * @private
-     * @type {Float32Array}
-     */
-    this.opacities_ = new Float32Array(0);
-
-    /**
-     * Labels whose transition was rewritten by the last opacity update.
-     * Null means that update rewrote every label.
-     * @private
-     * @type {Array<number>|null}
-     */
-    this.dirtyOpacityIndices_ = null;
 
     /**
      * @private
@@ -1225,34 +1200,38 @@ class WebGPUVectorLayerRenderer extends WebGPULayerRenderer {
     if (!plan) {
       return null;
     }
+    const builder = new VectorRequestBuilder(
+      features,
+      this.styleFunction_,
+      resolution,
+      this.atlas_,
+      // Anchors still need real coordinates, so labels are projected here; it
+      // is a handful of points, not a vertex-by-vertex cost.
+      plan.warp
+        ? {
+            ...plan.tessellate,
+            projectAnchorsToTarget: plan.warp.projectToTarget,
+            warpGrid: this.warpGridFor_(plan.warp),
+            warpExtent: plan.warp.extent,
+            maxTargetError: frameState.viewState.resolution,
+          }
+        : {
+            ...plan.tessellate,
+            squaredTolerance: getSquaredRenderTolerance(
+              resolution,
+              frameState.pixelRatio,
+            ),
+          },
+      frameState.pixelRatio,
+      frameState.viewState.zoom,
+      this.renderOrder_(),
+      this.imageAtlas_,
+    );
+    if (this.declutterGroup_) {
+      builder.recordCollisions(LABEL_COLLISION_MARGIN);
+    }
     return {
-      builder: new VectorRequestBuilder(
-        features,
-        this.styleFunction_,
-        resolution,
-        this.atlas_,
-        // Anchors still need real coordinates, so labels are projected here; it
-        // is a handful of points, not a vertex-by-vertex cost.
-        plan.warp
-          ? {
-              ...plan.tessellate,
-              projectAnchorsToTarget: plan.warp.projectToTarget,
-              warpGrid: this.warpGridFor_(plan.warp),
-              warpExtent: plan.warp.extent,
-              maxTargetError: frameState.viewState.resolution,
-            }
-          : {
-              ...plan.tessellate,
-              squaredTolerance: getSquaredRenderTolerance(
-                resolution,
-                frameState.pixelRatio,
-              ),
-            },
-        frameState.pixelRatio,
-        frameState.viewState.zoom,
-        this.renderOrder_(),
-        this.imageAtlas_,
-      ),
+      builder,
       fontAtlasGeneration: this.atlas_.getGeneration(),
       imageAtlasGeneration: this.imageAtlas_.getGeneration(),
       source,
@@ -1266,6 +1245,7 @@ class WebGPUVectorLayerRenderer extends WebGPULayerRenderer {
       buildExtent,
       poles: polesInView(extent, frameState.viewState.projection),
       resolution,
+      candidateResolution: candidateResolution(frameState.viewState),
       warp: plan.warp,
     };
   }
@@ -1285,12 +1265,25 @@ class WebGPUVectorLayerRenderer extends WebGPULayerRenderer {
 
     const pending = sync ? null : getWorkerPool().build(request);
     if (pending) {
-      // Keep drawing what is on hand until the worker answers.
+      // Keep drawing what is on hand until the worker answers. Meanwhile,
+      // another worker finds the declutter candidates of the new labels at
+      // their level, and at a coarser one for a zoom out.
       const generation = ++this.buildGeneration_;
       this.buildPending_ = true;
       this.updateReady();
-      pending.then(
-        (geometry) => {
+      const level = resolutionLevel(pendingBuild.candidateResolution);
+      const levels = [level, level + 1];
+      const records = labelData.collisions;
+      const candidates = records
+        ? getWorkerPool()
+            .candidates(
+              records,
+              levels.map((l) => 2 ** l),
+            )
+            ?.catch(() => null)
+        : null;
+      Promise.all([pending, candidates]).then(
+        ([geometry, found]) => {
           if (generation !== this.buildGeneration_) {
             return;
           }
@@ -1304,6 +1297,16 @@ class WebGPUVectorLayerRenderer extends WebGPULayerRenderer {
           this.buffersResolution_ = pendingBuild.resolution;
           this.imageAtlasGeneration_ = imageAtlasGeneration;
           this.fontAtlasGeneration_ = fontAtlasGeneration;
+          this.collisions_ = records
+            ? {
+                labels: labelData.labels,
+                records: found?.records ?? (candidates ? null : records),
+                masks: new Map(
+                  found ? levels.map((l, i) => [l, found.masks[i]]) : [],
+                ),
+                candidates: new Map(),
+              }
+            : null;
           // Request a frame without counting it as a style change, which
           // would rebuild the buffers again.
           const layer = this.getLayer();
@@ -1341,6 +1344,14 @@ class WebGPUVectorLayerRenderer extends WebGPULayerRenderer {
       this.buffersResolution_ = pendingBuild.resolution;
       this.imageAtlasGeneration_ = imageAtlasGeneration;
       this.fontAtlasGeneration_ = fontAtlasGeneration;
+      this.collisions_ = labelData.collisions
+        ? {
+            labels: labelData.labels,
+            records: labelData.collisions,
+            masks: new Map(),
+            candidates: new Map(),
+          }
+        : null;
     }
     this.renderedSource_ = pendingBuild.source;
     this.sourceRevision_ = pendingBuild.sourceRevision;
@@ -1353,7 +1364,6 @@ class WebGPUVectorLayerRenderer extends WebGPULayerRenderer {
     this.renderedVariablesKey_ = pendingBuild.variablesKey;
     this.renderedLayerRevision_ = pendingBuild.layerRevision;
   }
-
   /**
    * @param {import("../../Map.js").FrameState} frameState Frame.
    * @param {HTMLElement|null} target Target.
@@ -1415,15 +1425,13 @@ class WebGPUVectorLayerRenderer extends WebGPULayerRenderer {
     if (!this.declutterGroup_ && buffers && this.cornerBuffer_) {
       // Without a declutter group nothing hides labels, so like their
       // geometries they are drawn at full opacity, without fades.
-      this.updateLabelView_(buffers);
+      this.updateLabelView_(buffers, frameState);
       this.labels_.setLabels(helper, buffers);
       if (this.opaqueLabelVersion_ === this.labelVersion_) {
-        this.dirtyOpacityIndices_ = [];
+        this.fades_.dirty = [];
       } else {
         this.visibility_ = new Array(buffers.labels.length).fill(true);
-        // A transition from 1 to 1.
-        this.opacities_.fill(1);
-        this.dirtyOpacityIndices_ = null;
+        this.fades_.showAll(buffers.labels.length);
         this.opaqueLabelVersion_ = this.labelVersion_;
       }
     }
@@ -1494,11 +1502,13 @@ class WebGPUVectorLayerRenderer extends WebGPULayerRenderer {
     if (gpu && buffers) {
       if (this.cornerBuffer_ && !hit) {
         this.labels_.setLabels(helper, buffers);
-        if (this.opacities_) {
-          const dirty = this.dirtyOpacityIndices_;
-          if (!dirty || dirty.length) {
-            this.labels_.setOpacities(this.opacities_, 0, dirty || undefined);
-          }
+        const dirty = this.fades_.dirty;
+        if (!dirty || dirty.length) {
+          this.labels_.setOpacities(
+            this.fades_.opacities,
+            0,
+            dirty || undefined,
+          );
         }
       }
       const excluded = hit?.excluded;
@@ -1629,7 +1639,7 @@ class WebGPUVectorLayerRenderer extends WebGPULayerRenderer {
     if (!this.helper || !buffers || !this.uniforms_ || !this.cornerBuffer_) {
       return false;
     }
-    this.updateLabelView_(buffers);
+    this.updateLabelView_(buffers, frameState);
     const key = this.labelPlacementKey_(frameState);
     return this.placement_.shouldRun(key, frameState.time || 0, frameState);
   }
@@ -1652,12 +1662,7 @@ class WebGPUVectorLayerRenderer extends WebGPULayerRenderer {
       return;
     }
     const now = frameState.time || 0;
-    const survivors =
-      this.labelBuffers_ !== buffers ? this.collectSurvivors_(now) : null;
-    const view = this.updateLabelView_(buffers);
-    if (survivors) {
-      this.matchIdentities_(frameState, survivors);
-    }
+    const view = this.updateLabelView_(buffers, frameState);
     this.labels_.setLabels(helper, buffers);
     const previousVisibility = this.visibility_;
     const key = this.labelPlacementKey_(frameState);
@@ -1697,147 +1702,10 @@ class WebGPUVectorLayerRenderer extends WebGPULayerRenderer {
       this.visibility_ = new Array(buffers.labels.length).fill(false);
     }
 
-    if (
-      this.fadeLabelVersion_ !== this.labelVersion_ ||
-      !previousVisibility ||
-      previousVisibility.length !== this.visibility_.length
-    ) {
-      this.installFades_(now);
-    } else {
-      this.updateChangedOpacities_(now, previousVisibility);
-    }
-    if (now < this.fadeUntil_) {
+    this.fades_.update(view, this.visibility_, previousVisibility, now);
+    if (now < this.fades_.fadeUntil) {
       frameState.animate = true;
     }
-  }
-
-  /**
-   * Set up the fades of a new label set. Its transitions start out empty, so
-   * the visible labels and the identities still fading out get theirs here.
-   * @param {number} now Frame time.
-   * @private
-   */
-  installFades_(now) {
-    this.fadeLabelVersion_ = this.labelVersion_;
-    this.indexIdentities_();
-    const byIdentity = this.indicesByIdentity_;
-    this.labelFade_.prune(byIdentity);
-    const opacities = this.opacities_;
-    for (const [id, end] of this.fadingOut_) {
-      const indices = byIdentity.get(id);
-      if (!indices || end <= now) {
-        this.fadingOut_.delete(id);
-        continue;
-      }
-      const transition = this.labelFade_.transition(id);
-      for (const i of indices) {
-        writeGpuTransition(opacities, i * 3, transition);
-      }
-    }
-    this.updateChangedOpacities_(
-      now,
-      new Array(this.visibility_.length).fill(false),
-    );
-    this.dirtyOpacityIndices_ = null;
-  }
-
-  /**
-   * @private
-   */
-  indexIdentities_() {
-    const byIdentity = this.indicesByIdentity_;
-    byIdentity.clear();
-    const labels = this.labelView_.labels;
-    const identities = this.labelView_.identities;
-    for (let i = 0; i < labels.length; ++i) {
-      const id = identities[i] ?? labels[i].id;
-      if (id === undefined) {
-        continue;
-      }
-      const indices = byIdentity.get(id);
-      if (indices) {
-        indices.push(i);
-      } else {
-        byIdentity.set(id, [i]);
-      }
-    }
-  }
-
-  /**
-   * Fade the labels of the identities whose visibility changed. As in a full
-   * update, the visible copy of an identity gets its transition and the other
-   * copies stay transparent, and without a visible copy the one shown before
-   * fades out.
-   * @param {number} now Frame time.
-   * @param {Array<boolean>} previousVisibility Previous placement.
-   * @private
-   */
-  updateChangedOpacities_(now, previousVisibility) {
-    const labels = this.labelView_.labels;
-    const identities = this.labelView_.identities;
-    const visibility = this.visibility_;
-    const opacities = this.opacities_;
-    /** @type {Array<number>} */
-    const dirty = [];
-    /** @type {Set<number>} */
-    const changed = new Set();
-    for (let i = 0; i < labels.length; ++i) {
-      if (!visibility[i] === !previousVisibility[i]) {
-        continue;
-      }
-      const id = identities[i] ?? labels[i].id;
-      if (id === undefined) {
-        writeGpuTransition(
-          opacities,
-          i * 3,
-          visibility[i] ? [1, 1, 0] : [0, 0, 0],
-        );
-        dirty.push(i);
-        continue;
-      }
-      changed.add(id);
-    }
-    for (const id of changed) {
-      const indices = /** @type {Array<number>} */ (
-        this.indicesByIdentity_.get(id)
-      );
-      let shown = false;
-      for (const i of indices) {
-        if (visibility[i]) {
-          shown = true;
-          break;
-        }
-      }
-      // The visible labels, e.g. both halves of a pair, or else the ones
-      // shown before, while they fade out.
-      const activeVisibility = shown ? visibility : previousVisibility;
-      let first = indices[0];
-      for (const i of indices) {
-        if (activeVisibility[i]) {
-          first = i;
-          break;
-        }
-      }
-      this.labelFade_.setTarget(id, labels[first], shown ? 1 : 0, now);
-      if (shown) {
-        this.fadingOut_.delete(id);
-      } else {
-        this.fadingOut_.set(id, now + this.labelFade_.getDuration());
-      }
-      const transition = this.labelFade_.transition(id);
-      for (const i of indices) {
-        writeGpuTransition(
-          opacities,
-          i * 3,
-          activeVisibility[i] ? transition : [0, 0, 0],
-        );
-        dirty.push(i);
-      }
-    }
-    if (changed.size) {
-      this.fadeUntil_ = now + this.labelFade_.getDuration();
-    }
-    this.dirtyOpacityIndices_ = dirty;
   }
 
   /**
@@ -1851,61 +1719,81 @@ class WebGPUVectorLayerRenderer extends WebGPULayerRenderer {
    * @private
    */
   declutterCandidates_(frameState, buffers) {
-    const level = Math.floor(Math.log2(frameState.viewState.resolution) + 1e-9);
+    const level = resolutionLevel(candidateResolution(frameState.viewState));
     const key = this.labelVersion_ + '/' + level;
     if (this.candidates_ && this.candidatesKey_ === key) {
       return this.candidates_;
     }
-    const resolution = Math.pow(2, level);
-    const view = this.candidateView_;
-    view.update([{buffers, worldOffset: 0}]);
-    // A copy: the next update() clears the view's identities in place.
-    view.setIdentities(this.labelView_.identities.slice());
-    const boxes = view.toScreen(
-      /** @type {import("../../Map.js").FrameState} */ (
-        /** @type {unknown} */ ({
-          // Far from the origin, so no label is left of or above the
-          // viewport the pass would otherwise cull.
-          coordinateToPixelTransform: [
-            1 / resolution,
-            0,
-            0,
-            -1 / resolution,
-            2 ** 40,
-            2 ** 40,
-          ],
-          viewState: {rotation: 0},
-        })
-      ),
-    );
-    const shown = resolveDeclutter(boxes, Infinity, Infinity);
-    const mask = new Uint8Array(shown.length);
-    /** @type {Array<number>} */
-    const indices = [];
-    for (let i = 0; i < shown.length; ++i) {
-      if (shown[i]) {
-        mask[i] = 1;
-        indices.push(i);
-      }
+    let collisions = this.collisions_;
+    if (collisions?.labels !== buffers.labels) {
+      collisions = {
+        labels: buffers.labels,
+        records: null,
+        masks: new Map(),
+        candidates: new Map(),
+      };
+      this.collisions_ = collisions;
     }
-    this.candidates_ = {mask, indices, boxes: null};
+    // Usually found on a worker with the build. A finer level only adds
+    // candidates.
+    let mask = collisions.masks.get(level) ?? collisions.masks.get(level - 1);
+    if (!mask) {
+      if (!collisions.records) {
+        const recorder = new CollisionRecorder(LABEL_COLLISION_MARGIN);
+        recorder.add(buffers.labels, buffers.glyphs);
+        collisions.records = recorder.finish();
+      }
+      mask = collisionCandidates(collisions.records, 2 ** level);
+      collisions.masks.set(level, mask);
+    }
+    let candidates = collisions.candidates.get(mask);
+    if (!candidates) {
+      /** @type {Array<number>} */
+      const indices = [];
+      for (let i = 0; i < mask.length; ++i) {
+        if (mask[i]) {
+          indices.push(i);
+        }
+      }
+      candidates = {mask, indices, boxes: null};
+      collisions.candidates.set(mask, candidates);
+    }
+    this.candidates_ = candidates;
     this.candidatesKey_ = key;
-    return this.candidates_;
+    return candidates;
   }
 
   /**
+   * Labels shown or fading out keep their identities in a new label set.
    * @param {import("../../render/webgpu/buffers.js").VectorBuffers} buffers Buffers.
+   * @param {import("../../Map.js").FrameState} frameState Frame.
    * @return {LabelView} View over this layer's labels.
    * @private
    */
-  updateLabelView_(buffers) {
+  updateLabelView_(buffers, frameState) {
     if (this.labelBuffers_ !== buffers) {
-      this.labelView_.update([{buffers, worldOffset: 0}]);
+      const view = this.labelView_;
+      const now = frameState.time || 0;
+      const survivors = this.declutterGroup_
+        ? this.fades_.collectSurvivors(view, this.visibility_, now)
+        : null;
+      view.update([{buffers, worldOffset: 0}]);
       this.labelBuffers_ = buffers;
-      this.opacities_ = new Float32Array(buffers.labels.length * 3);
-      this.visibility_ = new Array(buffers.labels.length).fill(false);
-      this.labels_.setOpacityDirty();
       ++this.labelVersion_;
+      // Survivors only look for labels that can be shown at this resolution.
+      this.visibility_ = survivors
+        ? this.fades_.assign(
+            view,
+            survivors,
+            null,
+            frameState.viewState.resolution,
+            0,
+            undefined,
+            now,
+            this.declutterCandidates_(frameState, buffers).mask,
+          )
+        : new Array(buffers.labels.length).fill(false);
+      this.labels_.setOpacityDirty();
       // The pass that already ran was for the previous labels. A zoom that
       // ends on a settled view will not move again, so the new set has to be
       // placed even if a frame budget is still pending.
@@ -1924,153 +1812,6 @@ class WebGPUVectorLayerRenderer extends WebGPULayerRenderer {
    */
   labelPlacementKey_(frameState) {
     return placementKey(this.labelVersion_, frameState);
-  }
-
-  /**
-   * The labels of the installed set that are shown or still fading out, with
-   * their identities and world positions.
-   * @param {number} now Frame time.
-   * @return {Array<Survivor>} Survivors, in priority order.
-   * @private
-   */
-  collectSurvivors_(now) {
-    const labels = this.labelView_.labels;
-    const identities = this.labelView_.identities;
-    const worldOffsets = this.labelView_.worldOffsets;
-    const visibility = this.visibility_;
-    /** @type {Array<Survivor>} */
-    const survivors = [];
-    if (!visibility || visibility.length !== labels.length) {
-      return survivors;
-    }
-    for (let i = 0; i < labels.length; ++i) {
-      const id = identities[i];
-      const label = labels[i];
-      const anchor = label.anchor;
-      if (
-        id === undefined ||
-        !anchor ||
-        !(visibility[i] || (this.fadingOut_.get(id) ?? 0) > now)
-      ) {
-        continue;
-      }
-      survivors.push({
-        id,
-        key: label.identityKey,
-        x: anchor[0] + (worldOffsets[i] || 0),
-        y: anchor[1],
-        priority: label.priority,
-        sequence: label.sequence ?? i,
-      });
-    }
-    return survivors.sort(
-      (a, b) => a.priority - b.priority || a.sequence - b.sequence,
-    );
-  }
-
-  /**
-   * Give the labels of a new set the identities of the survivors of the
-   * previous one. Labels have fixed world anchors, so a survivor's label is at
-   * its old position, or near it where the build placed it anew, like a line
-   * label. The nearest unclaimed label with the same content key takes the
-   * identity. The other labels get new identities, shared by the halves of
-   * a pair.
-   * @param {import("../../Map.js").FrameState} frameState Frame.
-   * @param {Array<Survivor>} survivors Survivors of the previous set.
-   * @private
-   */
-  matchIdentities_(frameState, survivors) {
-    const labels = this.labelView_.labels;
-    const worldOffsets = this.labelView_.worldOffsets;
-    /** @type {Array<number>} */
-    const identities = new Array(labels.length);
-    if (survivors.length) {
-      const tolerance =
-        frameState.viewState.resolution * SYMBOL_IDENTITY_MATCH_PIXELS;
-      const toleranceSq = tolerance * tolerance;
-      // Cells of the tolerance size, so a survivor only looks at the 3x3
-      // cells around its position.
-      /** @type {Map<number, Array<number>>} */
-      const grid = new Map();
-      const cellKey = (/** @type {number} */ cx, /** @type {number} */ cy) =>
-        cx * 0x4000000 + cy;
-      for (let i = 0; i < labels.length; ++i) {
-        const anchor = labels[i].anchor;
-        if (!anchor) {
-          continue;
-        }
-        const key = cellKey(
-          Math.floor((anchor[0] + (worldOffsets[i] || 0)) / tolerance),
-          Math.floor(anchor[1] / tolerance),
-        );
-        const cell = grid.get(key);
-        if (cell) {
-          cell.push(i);
-        } else {
-          grid.set(key, [i]);
-        }
-      }
-      for (const survivor of survivors) {
-        const cx = Math.floor(survivor.x / tolerance);
-        const cy = Math.floor(survivor.y / tolerance);
-        let best = -1;
-        let bestDistance = toleranceSq;
-        for (let x = cx - 1; x <= cx + 1; ++x) {
-          for (let y = cy - 1; y <= cy + 1; ++y) {
-            const cell = grid.get(cellKey(x, y));
-            if (!cell) {
-              continue;
-            }
-            for (const i of cell) {
-              const label = labels[i];
-              if (
-                identities[i] !== undefined ||
-                label.identityKey !== survivor.key
-              ) {
-                continue;
-              }
-              const anchor = /** @type {Array<number>} */ (label.anchor);
-              const dx = anchor[0] + (worldOffsets[i] || 0) - survivor.x;
-              const dy = anchor[1] - survivor.y;
-              const distance = dx * dx + dy * dy;
-              if (
-                distance < bestDistance ||
-                (distance === bestDistance && (best < 0 || i < best))
-              ) {
-                best = i;
-                bestDistance = distance;
-              }
-            }
-          }
-        }
-        if (best >= 0) {
-          identities[best] = survivor.id;
-        }
-      }
-    }
-    /** @type {Map<number, number>} */
-    const pairIdentities = new Map();
-    for (let i = 0; i < labels.length; ++i) {
-      const pairId = labels[i].pairId;
-      if (pairId !== undefined && identities[i] !== undefined) {
-        pairIdentities.set(pairId, identities[i]);
-      }
-    }
-    for (let i = 0; i < labels.length; ++i) {
-      if (identities[i] !== undefined) {
-        continue;
-      }
-      const pairId = labels[i].pairId;
-      let id = pairId === undefined ? undefined : pairIdentities.get(pairId);
-      if (id === undefined) {
-        id = this.nextIdentity_++;
-        if (pairId !== undefined) {
-          pairIdentities.set(pairId, id);
-        }
-      }
-      identities[i] = id;
-    }
-    this.labelView_.setIdentities(identities);
   }
 
   /**
@@ -2166,6 +1907,8 @@ class WebGPUVectorLayerRenderer extends WebGPULayerRenderer {
     if (declutterGroup !== this.declutterGroup_) {
       this.declutterGroup_ = declutterGroup;
       this.placement_.reset();
+      // Installs the labels again, with or without identities and fades.
+      this.labelBuffers_ = null;
     }
   }
 

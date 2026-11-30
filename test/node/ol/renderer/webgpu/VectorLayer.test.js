@@ -83,6 +83,7 @@ afterAll(() => setDefaultRenderer('canvas'));
 function settledFrame() {
   return /** @type {import('../../../../../src/ol/Map.js').FrameState} */ ({
     coordinateToPixelTransform: [0.001, 0, 0, -0.001, 400, 300],
+    viewState: {resolution: 1000, rotation: 0},
     viewHints: [0, 0],
     time: 5000,
   });
@@ -113,7 +114,7 @@ describe('ol/renderer/webgpu/VectorLayer placement', () => {
 
     // The labels built at the previous zoom are already placed, and the view
     // has stopped on the final resolution.
-    renderer.updateLabelView_(labelBuffers(2));
+    renderer.updateLabelView_(labelBuffers(2), frame);
     const placed = renderer.labelPlacementKey_(frame);
     renderer.placement_.commit(placed, frame.time, 0, frame);
     assert.strictEqual(
@@ -138,7 +139,7 @@ describe('ol/renderer/webgpu/VectorLayer placement', () => {
     // A slow pass would defer the next one. The labels that then arrive still
     // have to be placed, or every one of them stays visible.
     renderer.placement_.commit(placed, frame.time + 1, 50, frame);
-    renderer.updateLabelView_(labelBuffers(8));
+    renderer.updateLabelView_(labelBuffers(8), frame);
     const installed = renderer.labelPlacementKey_(frame);
     assert.notStrictEqual(installed, placed);
     assert.strictEqual(
@@ -155,7 +156,7 @@ describe('ol/renderer/webgpu/VectorLayer placement', () => {
       declutter: true,
     });
     const renderer = await loadRenderer(layer);
-    renderer.updateLabelView_(labelBuffers(3));
+    renderer.updateLabelView_(labelBuffers(3), settledFrame());
     assert.deepEqual(renderer.visibility_, [false, false, false]);
     layer.dispose();
   });

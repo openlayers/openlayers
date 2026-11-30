@@ -1,13 +1,6 @@
 /**
  * @module ol/render/webgpu/symbolIdentity
  */
-/**
- * @typedef {Object} IdentityEntry
- * @property {number} id Persistent identity.
- * @property {number} x World x.
- * @property {number} y World y.
- * @property {number} generation Last generation in which this entry appeared.
- */
 
 /**
  * Distance in CSS pixels within which a replacement symbol can inherit an id.
@@ -24,371 +17,308 @@ export const SYMBOL_IDENTITY_MATCH_PIXELS = 32;
 export const SYMBOL_IDENTITY_MERGE_PIXELS = 4;
 
 /**
- * @param {number} dx X distance.
- * @param {number|undefined} worldWidth Projection world width.
- * @return {number} Shortest wrapped distance.
- */
-function wrappedDistance(dx, worldWidth) {
-  if (!worldWidth || !isFinite(worldWidth) || worldWidth <= 0) {
-    return Math.abs(dx);
-  }
-  const distance = Math.abs(dx);
-  return Math.min(
-    distance,
-    Math.abs(distance - worldWidth),
-    Math.abs(distance + worldWidth),
-  );
-}
-
-/**
- * @typedef {Object} PendingSymbol
- * @property {number} index Label index.
- * @property {string} key Content/style key.
+ * A label that was shown or still fades out when a new label set arrives.
+ * @typedef {Object} Survivor
+ * @property {number} id Identity.
+ * @property {string|undefined} key Content key.
  * @property {number} x World x, including the world offset.
  * @property {number} y World y.
+ * @property {number} priority Priority.
+ * @property {number} sequence Render sequence.
+ * @property {boolean} visible Shown, not only fading out.
+ * @property {number} [index] Label of the new set that took the identity.
  */
 
 /**
- * @classdesc
- * Points bucketed by content key and grid cell. A search within the cell size
- * only visits the 3x3 cells around a point, instead of every point with the
- * same key — thousands of identical icons, e.g. one-way arrows, share a key.
- * @template T
+ * Label indices in square cells, so a search within the cell size only visits
+ * the 3x3 cells around a point. Keys of far apart cells can collide, which
+ * only adds candidates.
  */
-class SpatialHash {
+class PointGrid {
   /**
    * @param {number} cellSize Cell size, at least the search distance.
    */
   constructor(cellSize) {
     /**
-     * A zero search distance only matches points in the same cell.
-     * @private
      * @type {number}
      */
-    this.cellSize_ = cellSize > 0 ? cellSize : 1;
+    this.cellSize = cellSize;
 
     /**
-     * Cells by content key, then by cell column and row. Numbers as keys keep
-     * a lookup from building a string for every cell it visits.
-     * @private
-     * @type {Map<string, Map<number, Map<number, Array<number>>>>}
+     * @type {Map<number, Array<number>>}
      */
-    this.cells_ = new Map();
-
-    /**
-     * @private
-     * @type {Array<T>}
-     */
-    this.items_ = [];
-
-    /**
-     * @private
-     * @type {Array<number>}
-     */
-    this.coordinates_ = [];
+    this.cells = new Map();
   }
 
   /**
-   * @param {string} key Content key.
    * @param {number} x X.
    * @param {number} y Y.
-   * @param {T} item Item.
+   * @param {number} index Label index.
    */
-  add(key, x, y, item) {
-    const cx = Math.floor(x / this.cellSize_);
-    const cy = Math.floor(y / this.cellSize_);
-    const order = this.items_.length;
-    this.items_.push(item);
-    this.coordinates_.push(x, y);
-    let columns = this.cells_.get(key);
-    if (!columns) {
-      columns = new Map();
-      this.cells_.set(key, columns);
-    }
-    let column = columns.get(cx);
-    if (!column) {
-      column = new Map();
-      columns.set(cx, column);
-    }
-    const cell = column.get(cy);
+  add(x, y, index) {
+    const key =
+      Math.floor(x / this.cellSize) * 0x4000000 + Math.floor(y / this.cellSize);
+    const cell = this.cells.get(key);
     if (cell) {
-      cell.push(order);
+      cell.push(index);
     } else {
-      column.set(cy, [order]);
+      this.cells.set(key, [index]);
     }
   }
 
   /**
-   * Visit the items with this key that may be within the cell size of a point.
-   * @param {string} key Content key.
+   * The nearest label with the given key and without an identity.
+   * @param {Array<import("./declutter.js").Label>} labels Labels.
+   * @param {Float64Array} xs World x of the labels.
+   * @param {Float64Array} ys World y of the labels.
+   * @param {Array<number|undefined>} identities Identities.
    * @param {number} x X.
    * @param {number} y Y.
-   * @param {function(T, number, number, number): void} callback Called with
-   * the item, its x and y, and its insertion order.
+   * @param {string|undefined} key Content key.
+   * @param {number} maxDistanceSq Squared search distance.
+   * @return {number} Label index, -1 for none.
    */
-  forEachNear(key, x, y, callback) {
-    const columns = this.cells_.get(key);
-    if (!columns) {
-      return;
-    }
-    const cx = Math.floor(x / this.cellSize_);
-    const cy = Math.floor(y / this.cellSize_);
-    const coordinates = this.coordinates_;
+  nearest(labels, xs, ys, identities, x, y, key, maxDistanceSq) {
+    const cx = Math.floor(x / this.cellSize);
+    const cy = Math.floor(y / this.cellSize);
+    let best = -1;
+    let bestDistance = maxDistanceSq;
     for (let i = cx - 1; i <= cx + 1; ++i) {
-      const column = columns.get(i);
-      if (!column) {
-        continue;
-      }
       for (let j = cy - 1; j <= cy + 1; ++j) {
-        const cell = column.get(j);
+        const cell = this.cells.get(i * 0x4000000 + j);
         if (!cell) {
           continue;
         }
-        for (const order of cell) {
-          callback(
-            this.items_[order],
-            coordinates[order * 2],
-            coordinates[order * 2 + 1],
-            order,
-          );
+        for (let n = 0; n < cell.length; ++n) {
+          const index = cell[n];
+          if (
+            identities[index] !== undefined ||
+            labels[index].identityKey !== key
+          ) {
+            continue;
+          }
+          const dx = xs[index] - x;
+          const dy = ys[index] - y;
+          const distance = dx * dx + dy * dy;
+          if (
+            distance < bestDistance ||
+            (distance === bestDistance && (best < 0 || index < best))
+          ) {
+            best = index;
+            bestDistance = distance;
+          }
         }
       }
     }
+    return best;
+  }
+
+  /**
+   * The first label with the given key within the search distance.
+   * @param {Array<import("./declutter.js").Label>} labels Labels.
+   * @param {Float64Array} xs World x of the labels.
+   * @param {Float64Array} ys World y of the labels.
+   * @param {number} x X.
+   * @param {number} y Y.
+   * @param {string|undefined} key Content key.
+   * @param {number} maxDistanceSq Squared search distance.
+   * @return {number} Label index, -1 for none.
+   */
+  first(labels, xs, ys, x, y, key, maxDistanceSq) {
+    const cx = Math.floor(x / this.cellSize);
+    const cy = Math.floor(y / this.cellSize);
+    let first = -1;
+    for (let i = cx - 1; i <= cx + 1; ++i) {
+      for (let j = cy - 1; j <= cy + 1; ++j) {
+        const cell = this.cells.get(i * 0x4000000 + j);
+        if (!cell) {
+          continue;
+        }
+        for (let n = 0; n < cell.length; ++n) {
+          const index = cell[n];
+          if (
+            (first >= 0 && index > first) ||
+            labels[index].identityKey !== key
+          ) {
+            continue;
+          }
+          const dx = xs[index] - x;
+          const dy = ys[index] - y;
+          if (dx * dx + dy * dy <= maxDistanceSq) {
+            first = index;
+          }
+        }
+      }
+    }
+    return first;
   }
 }
 
 /**
- * @classdesc
- * Assigns symbol-instance ids that survive vector-tile and zoom replacement.
+ * Give the labels of a new set their identities. Labels that have one keep
+ * it. Labels have fixed world anchors, so a survivor's label is at its old
+ * position, or near it where it was placed anew, like a line label. In
+ * priority order, each survivor whose identity is not taken gives it to the
+ * nearest label without one with the same content key, within `tolerance`.
+ * The other labels share the identity of a copy within `mergeDistance`, then
+ * of their pair, or get a new one.
  *
- * Content/style keys narrow the candidates, then world anchors provide a
- * one-to-one nearest match. Copies in the same world are matched before any
- * copy may match across the antimeridian, so the off-screen copy from a
- * wrapped world cannot take the id of the copy on screen. Entries live for two
- * generations so a parent tile can disappear one frame before its child
- * arrives without breaking opacity continuity.
+ * @param {Array<import("./declutter.js").Label>} labels Labels.
+ * @param {Array<number>} worldOffsets World x offsets aligned with labels.
+ * @param {Array<number>|null} pairOffsets Added to the pair ids, aligned with
+ * labels.
+ * @param {Array<Survivor>} survivors Survivors of the previous set, in
+ * priority order. Their `index` is set.
+ * @param {number} tolerance Match distance in world units.
+ * @param {number} mergeDistance Copy distance in world units, 0 for none.
+ * @param {number|undefined} worldWidth Width of a wrapped world.
+ * @param {Array<number|undefined>} identities Kept identities, filled in.
+ * @param {function(): number} nextId Creates a new identity.
+ * @param {Uint8Array|null} [mask] Only the labels set here can take the
+ * identity of a survivor, e.g. because only they can be shown.
  */
-export class SymbolIdentityIndex {
-  constructor() {
-    /**
-     * @private
-     * @type {Map<string, Array<IdentityEntry>>}
-     */
-    this.entries_ = new Map();
-
-    /**
-     * @private
-     * @type {number}
-     */
-    this.nextId_ = 1;
-
-    /**
-     * @private
-     * @type {number}
-     */
-    this.generation_ = 0;
+export function assignIdentities(
+  labels,
+  worldOffsets,
+  pairOffsets,
+  survivors,
+  tolerance,
+  mergeDistance,
+  worldWidth,
+  identities,
+  nextId,
+  mask = null,
+) {
+  const count = labels.length;
+  const xs = new Float64Array(count);
+  const ys = new Float64Array(count);
+  /** @type {Set<number|undefined>} */
+  const taken = new Set();
+  const grid = new PointGrid(tolerance);
+  let pending = 0;
+  for (let i = 0; i < count; ++i) {
+    const anchor = labels[i].anchor;
+    xs[i] = anchor ? anchor[0] + (worldOffsets[i] || 0) : NaN;
+    ys[i] = anchor ? anchor[1] : NaN;
+    if (identities[i] !== undefined) {
+      taken.add(identities[i]);
+      continue;
+    }
+    ++pending;
+    if (anchor && (!mask || mask[i])) {
+      grid.add(xs[i], ys[i], i);
+    }
   }
+  for (const survivor of survivors) {
+    survivor.index = -1;
+  }
+  if (!pending) {
+    return;
+  }
+  const kept = count - pending;
 
-  /**
-   * @param {Array<import("./declutter.js").Label>} labels Labels.
-   * @param {Array<number>} worldOffsets World x offsets aligned with labels.
-   * @param {number} resolution View resolution.
-   * @param {number} [worldWidth] Projection world width.
-   * @param {Array<number|undefined>} [existingIdentities] Identities retained by unchanged label batches.
-   * @return {Array<number>} Identity aligned with labels.
-   */
-  update(labels, worldOffsets, resolution, worldWidth, existingIdentities) {
-    ++this.generation_;
-    const generation = this.generation_;
-    const maxDistance = Math.max(0, resolution * SYMBOL_IDENTITY_MATCH_PIXELS);
-    const maxDistanceSq = maxDistance * maxDistance;
-    const mergeDistance = resolution * SYMBOL_IDENTITY_MERGE_PIXELS;
-    const mergeDistanceSq = mergeDistance * mergeDistance;
-    const used = new Set();
-    /** @type {SpatialHash<number>} */
-    const currentUnits = new SpatialHash(mergeDistance);
-    const identities = new Array(labels.length);
-    const pendingKeys = new Array(labels.length);
-    const requestedKeys = new Set();
-    for (let i = 0; i < labels.length; ++i) {
-      if (existingIdentities?.[i] !== undefined) {
-        continue;
-      }
-      const label = labels[i];
-      const key =
-        label.identityKey ||
-        `${label.text || ''}|${label.glyphCount ? 'text' : 'symbol'}`;
-      pendingKeys[i] = key;
-      requestedKeys.add(key);
+  const toleranceSq = tolerance * tolerance;
+  const shifts = worldWidth ? [0, worldWidth, -worldWidth] : [0];
+  for (const survivor of survivors) {
+    if (taken.has(survivor.id)) {
+      continue;
     }
-
-    // Entries added during this update get ids that are already used, so the
-    // previous entries are all that nearestEntry() can ever match. When every
-    // label keeps its identity, nearestEntry() is not called at all. Only keys
-    // used by new labels need a spatial index.
-    /** @type {SpatialHash<IdentityEntry>} */
-    const previous = new SpatialHash(maxDistance);
-    if (requestedKeys.size) {
-      for (const [key, entries] of this.entries_) {
-        if (!requestedKeys.has(key)) {
-          continue;
-        }
-        for (const entry of entries) {
-          previous.add(key, entry.x, entry.y, entry);
-        }
-      }
-    }
-
-    /**
-     * @param {PendingSymbol} symbol Symbol.
-     * @return {boolean} The symbol coincides with one already identified.
-     */
-    const mergeCopy = (symbol) => {
-      // The first copy added wins, as with a linear search.
-      let copyId;
-      let copyOrder = Infinity;
-      currentUnits.forEachNear(
-        symbol.key,
-        symbol.x,
-        symbol.y,
-        (id, x, y, order) => {
-          if (
-            order < copyOrder &&
-            (x - symbol.x) * (x - symbol.x) + (y - symbol.y) * (y - symbol.y) <=
-              mergeDistanceSq
-          ) {
-            copyId = id;
-            copyOrder = order;
-          }
-        },
+    let best = -1;
+    for (let s = 0; s < shifts.length && best < 0; ++s) {
+      best = grid.nearest(
+        labels,
+        xs,
+        ys,
+        identities,
+        survivor.x + shifts[s],
+        survivor.y,
+        survivor.key,
+        toleranceSq,
       );
-      if (copyId !== undefined) {
-        identities[symbol.index] = copyId;
-      }
-      return copyId !== undefined;
-    };
-
-    /**
-     * @param {PendingSymbol} symbol Symbol.
-     * @param {number|undefined} wrapWidth World width to wrap across, if any.
-     * @return {IdentityEntry|undefined} Nearest unused previous entry.
-     */
-    const nearestEntry = (symbol, wrapWidth) => {
-      let best;
-      let bestDistance = Infinity;
-      let bestOrder = Infinity;
-      /**
-       * @param {IdentityEntry} entry Entry.
-       * @param {number} x Entry x.
-       * @param {number} y Entry y.
-       * @param {number} order Insertion order, the tie breaker.
-       */
-      const visit = (entry, x, y, order) => {
-        const rawDx = x - symbol.x;
-        const dy = y - symbol.y;
-        // A used id can still be shared by a copy of its symbol, e.g. one
-        // retained by an unchanged batch.
-        if (used.has(entry.id) && rawDx * rawDx + dy * dy > mergeDistanceSq) {
-          return;
-        }
-        const dx = wrappedDistance(rawDx, wrapWidth);
-        const distance = dx * dx + dy * dy;
-        if (
-          distance <= maxDistanceSq &&
-          (distance < bestDistance ||
-            (distance === bestDistance && order < bestOrder))
-        ) {
-          best = entry;
-          bestDistance = distance;
-          bestOrder = order;
-        }
-      };
-      previous.forEachNear(symbol.key, symbol.x, symbol.y, visit);
-      if (wrapWidth && isFinite(wrapWidth) && wrapWidth > 0) {
-        // Within the match distance across the antimeridian means near the
-        // symbol shifted by one world.
-        previous.forEachNear(symbol.key, symbol.x + wrapWidth, symbol.y, visit);
-        previous.forEachNear(symbol.key, symbol.x - wrapWidth, symbol.y, visit);
-      }
-      return best;
-    };
-
-    /**
-     * @param {PendingSymbol} symbol Symbol.
-     * @param {number} id Identity.
-     */
-    const assign = (symbol, id) => {
-      used.add(id);
-      currentUnits.add(symbol.key, symbol.x, symbol.y, id);
-      identities[symbol.index] = id;
-      const candidates = this.entries_.get(symbol.key) || [];
-      candidates.push({id, x: symbol.x, y: symbol.y, generation});
-      this.entries_.set(symbol.key, candidates);
-    };
-
-    /** @type {Array<PendingSymbol>} */
-    const unmatched = [];
-    for (let i = 0; i < labels.length; ++i) {
-      const existingId = existingIdentities?.[i];
-      if (existingId !== undefined) {
-        identities[i] = existingId;
-        used.add(existingId);
-        continue;
-      }
-      const label = labels[i];
-      const anchor = label.anchor;
-      const symbol = {
-        index: i,
-        key: pendingKeys[i],
-        x: (anchor?.[0] || 0) + (worldOffsets[i] || 0),
-        y: anchor?.[1] || 0,
-      };
-      if (mergeCopy(symbol)) {
-        continue;
-      }
-      const entry = nearestEntry(symbol, undefined);
-      if (!entry) {
-        unmatched.push(symbol);
-        continue;
-      }
-      assign(symbol, entry.id);
     }
-
-    for (const symbol of unmatched) {
-      if (mergeCopy(symbol)) {
-        continue;
-      }
-      const entry = nearestEntry(symbol, worldWidth);
-      assign(symbol, entry ? entry.id : this.nextId_++);
+    if (best >= 0) {
+      identities[best] = survivor.id;
+      taken.add(survivor.id);
+      survivor.index = best;
     }
-
-    for (const [key, entries] of this.entries_) {
-      const newest = new Map();
-      for (const entry of entries) {
-        if (used.has(entry.id)) {
-          entry.generation = generation;
-        }
-        if (entry.generation < generation - 2) {
-          continue;
-        }
-        const replacement = newest.get(entry.id);
-        if (!replacement || replacement.generation < entry.generation) {
-          newest.set(entry.id, entry);
-        }
-      }
-      if (newest.size) {
-        this.entries_.set(key, Array.from(newest.values()));
-      } else {
-        this.entries_.delete(key);
-      }
-    }
-    return identities;
   }
 
-  /**
-   * Forget all previous symbols.
-   */
-  clear() {
-    this.entries_.clear();
+  // With kept identities, e.g. of tiles that stay, only those of the copies
+  // and pairs of the labels still without one matter.
+  /** @type {Set<string|undefined>|null} */
+  const pendingKeys = kept && mergeDistance > 0 ? new Set() : null;
+  /** @type {Set<number>|null} */
+  const pendingPairs = kept ? new Set() : null;
+  if (kept) {
+    for (let i = 0; i < count; ++i) {
+      if (identities[i] !== undefined) {
+        continue;
+      }
+      pendingKeys?.add(labels[i].identityKey);
+      const pairId = labels[i].pairId;
+      if (pairId !== undefined) {
+        pendingPairs?.add(pairId + (pairOffsets?.[i] || 0));
+      }
+    }
+  }
+  const copies = mergeDistance > 0 ? new PointGrid(mergeDistance) : null;
+  const mergeDistanceSq = mergeDistance * mergeDistance;
+  /** @type {Map<number, number>} */
+  const pairs = new Map();
+  for (let i = 0; i < count; ++i) {
+    const id = identities[i];
+    if (id === undefined) {
+      continue;
+    }
+    if (
+      copies &&
+      !isNaN(xs[i]) &&
+      (!pendingKeys || pendingKeys.has(labels[i].identityKey))
+    ) {
+      copies.add(xs[i], ys[i], i);
+    }
+    const pairId = labels[i].pairId;
+    if (pairId === undefined) {
+      continue;
+    }
+    const pair = pairId + (pairOffsets?.[i] || 0);
+    if (!pendingPairs || pendingPairs.has(pair)) {
+      pairs.set(pair, id);
+    }
+  }
+  for (let i = 0; i < count; ++i) {
+    if (identities[i] !== undefined) {
+      continue;
+    }
+    const label = labels[i];
+    let id;
+    if (copies && !isNaN(xs[i])) {
+      const copy = copies.first(
+        labels,
+        xs,
+        ys,
+        xs[i],
+        ys[i],
+        label.identityKey,
+        mergeDistanceSq,
+      );
+      id = copy >= 0 ? identities[copy] : undefined;
+    }
+    const pairId = label.pairId;
+    const pair =
+      pairId === undefined ? undefined : pairId + (pairOffsets?.[i] || 0);
+    if (id === undefined && pair !== undefined) {
+      id = pairs.get(pair);
+    }
+    if (id === undefined) {
+      id = nextId();
+    }
+    identities[i] = id;
+    if (pair !== undefined && !pairs.has(pair)) {
+      pairs.set(pair, id);
+    }
+    if (copies && !isNaN(xs[i])) {
+      copies.add(xs[i], ys[i], i);
+    }
   }
 }

@@ -26,6 +26,7 @@ import RenderFeature from '../../render/Feature.js';
 import {getImageStyleData} from '../../render/ImageStyle.js';
 import CircleStyle from '../../style/Circle.js';
 import {getUid} from '../../util.js';
+import {CollisionRecorder} from './collision.js';
 import {
   CLASS_CIRCLE,
   CLASS_IMAGE,
@@ -438,6 +439,8 @@ function boundsOf(features) {
  * @property {Object<number, import("../../Feature.js").FeatureLike>} featuresByRef Hit refs.
  * @property {Array<import("../../style/Image.js").default|import("../../style/Fill.js").default>} pendingImageStyles Images and pattern fills being loaded.
  * @property {Array<import("../../webgpu/ImageAtlas.js").ImageAtlasEntry>} imageEntries Image atlas entries the icons and pattern fills are drawn from.
+ * @property {import("./collision.js").CollisionRecords} [collisions] Collision
+ * records of the labels, if requested.
  */
 
 /**
@@ -579,6 +582,12 @@ export class VectorRequestBuilder {
     this.sorted_ = renderOrder
       ? features.slice().sort(renderOrder)
       : inUidOrder(features);
+
+    /**
+     * @private
+     * @type {CollisionRecorder|null}
+     */
+    this.collisions_ = null;
   }
 
   /**
@@ -633,7 +642,18 @@ export class VectorRequestBuilder {
         break;
       }
     }
+    this.collisions_?.add(state.labels, state.glyphs);
     return this.position_ >= sorted.length;
+  }
+
+  /**
+   * Record the collision boxes of the labels while they are built, see
+   * `CollisionRecorder`.
+   * @param {number} margin Margin around text and images, in pixels.
+   */
+  recordCollisions(margin) {
+    this.collisions_ = new CollisionRecorder(margin);
+    this.collisions_.add(this.state_.labels, this.state_.glyphs);
   }
 
   /**
@@ -651,6 +671,9 @@ export class VectorRequestBuilder {
       imageEntries,
     } = this.state_;
     const reproj = this.reproj_;
+    // Before packing, which moves the glyphs of the labels.
+    this.collisions_?.add(labels, glyphs);
+    const collisions = this.collisions_?.finish();
 
     // The GPU stores anchors as float32. An absolute web mercator coordinate is
     // only good to about a metre there, which is several pixels once the view is
@@ -698,6 +721,7 @@ export class VectorRequestBuilder {
         featuresByRef: this.featuresByRef_,
         pendingImageStyles: Array.from(pendingImageStyles),
         imageEntries: Array.from(imageEntries),
+        collisions,
       },
     };
   }
