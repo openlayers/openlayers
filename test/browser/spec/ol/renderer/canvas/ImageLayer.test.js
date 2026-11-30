@@ -67,6 +67,61 @@ describe('ol/renderer/canvas/ImageLayer', function () {
     });
   });
 
+  describe('#getData with wrapX', function () {
+    let map, target, source;
+    /** @type {ImageLayer} */
+    let layer;
+    beforeEach(
+      () =>
+        new Promise((resolve) => {
+          const projection = new Projection({
+            code: 'custom-image-global',
+            units: 'pixels',
+            extent: [0, 0, 200, 200],
+            global: true,
+          });
+          target = document.createElement('div');
+          target.style.width = '100px';
+          target.style.height = '100px';
+          document.body.appendChild(target);
+          source = new Static({
+            url: 'spec/ol/data/dot.png',
+            projection: projection,
+            imageExtent: [0, 0, 20, 20],
+            wrapX: true,
+          });
+          layer = new ImageLayer({
+            source: source,
+          });
+          map = new Map({
+            pixelRatio: 1,
+            target: target,
+            layers: [layer],
+            view: new View({
+              projection: projection,
+              center: [210, 10],
+              zoom: 2,
+              maxZoom: 8,
+            }),
+          });
+          source.on('imageloadend', function () {
+            resolve();
+          });
+        }),
+    );
+
+    afterEach(function () {
+      disposeMap(map);
+    });
+
+    it('detects pixels of the image in another world', function () {
+      map.renderSync();
+
+      assert.notEqual(layer.getData([20, 80])[3], 0);
+      assert.strictEqual(layer.getData([10, 90])[3], 0);
+    });
+  });
+
   describe('#getData Image CORS', function () {
     let map,
       target,

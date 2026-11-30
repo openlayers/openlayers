@@ -4,7 +4,8 @@
 
 import ImageWrapper, {decode} from '../Image.js';
 import EventType from '../events/EventType.js';
-import {intersects} from '../extent.js';
+import {getCenter, intersects} from '../extent.js';
+import {equivalent, transformExtent} from '../proj.js';
 import ImageSource, {defaultImageLoadFunction} from './Image.js';
 import {createLoader} from './static.js';
 
@@ -22,6 +23,7 @@ import {createLoader} from './static.js';
  * linear interpolation is used when resampling.  Set to false to use the nearest neighbor instead.
  * @property {import("../proj.js").ProjectionLike} [projection] Projection. Default is the view projection.
  * @property {string} url Image URL.
+ * @property {boolean} [wrapX=false] Whether to wrap the world horizontally.
  */
 
 /**
@@ -46,6 +48,7 @@ class Static extends ImageSource {
       attributions: options.attributions,
       interpolate: options.interpolate,
       projection: options.projection,
+      wrapX: options.wrapX,
     });
 
     /**
@@ -103,6 +106,20 @@ class Static extends ImageSource {
    */
   getImageExtent() {
     return this.imageExtent_;
+  }
+
+  /**
+   * @param {import("../proj/Projection.js").default} projection Projection.
+   * @return {number} The x coordinate.
+   * @override
+   */
+  getWrapCenterX(projection) {
+    const sourceProjection = this.getProjection();
+    const extent =
+      sourceProjection && !equivalent(sourceProjection, projection)
+        ? transformExtent(this.imageExtent_, sourceProjection, projection)
+        : this.imageExtent_;
+    return getCenter(extent)[0];
   }
 
   /**
