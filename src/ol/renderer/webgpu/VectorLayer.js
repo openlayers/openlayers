@@ -1936,13 +1936,15 @@ class WebGPUVectorLayerRenderer extends WebGPULayerRenderer {
     this.uniforms_ = null;
     this.cornerBuffer_?.destroy();
     this.cornerBuffer_ = null;
+    this.imageAtlas_.clear();
+    this.atlas_.clear();
     super.removeHelper();
   }
 
   /**
-   * Releases the buffers, atlases and labels. A build still running on a
-   * worker is dropped when it finishes, and the next frame builds everything
-   * again.
+   * Releases the buffers and labels. A build still running on a worker is
+   * dropped when it finishes, and the next frame builds everything again. The
+   * atlases are kept for that build, and released with the helper.
    * @override
    */
   clearCache() {
@@ -1953,8 +1955,6 @@ class WebGPUVectorLayerRenderer extends WebGPULayerRenderer {
     this.releaseBuffers_();
     this.renderedSource_ = null;
     this.paintCache_ = {};
-    this.imageAtlas_.clear();
-    this.atlas_.clear();
     this.labels_.clear();
     this.labelBuffers_ = null;
     this.placement_.reset();
