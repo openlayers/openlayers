@@ -16,6 +16,7 @@ import {
   createForProjection,
   createXYZ,
   getForProjection as getTileGridForProjection,
+  isWorldAligned,
 } from '../../../../src/ol/tilegrid.js';
 
 describe('ol/tilegrid/TileGrid.js', function () {
@@ -1357,5 +1358,22 @@ describe('ol/tilegrid/TileGrid.js', function () {
         });
       },
     );
+  });
+
+  describe('isWorldAligned()', function () {
+    const projection = getProjection('EPSG:3857');
+
+    it('is true if the world width is a whole number of tiles', function () {
+      assert.isTrue(isWorldAligned(createXYZ(), 2, projection));
+    });
+
+    it('is false otherwise', function () {
+      const tileGrid = new TileGrid({
+        origin: [-HALF_SIZE, HALF_SIZE],
+        resolutions: [(2 * HALF_SIZE) / 3.5],
+        tileSize: 1,
+      });
+      assert.isFalse(isWorldAligned(tileGrid, 0, projection));
+    });
   });
 });

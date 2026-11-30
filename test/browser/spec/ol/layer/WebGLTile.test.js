@@ -2,13 +2,15 @@ import {assert} from 'chai';
 import Map from '../../../../../src/ol/Map.js';
 import View from '../../../../../src/ol/View.js';
 import {createCanvasContext2D} from '../../../../../src/ol/dom.js';
-import {getForViewAndSize} from '../../../../../src/ol/extent.js';
+import {getForViewAndSize, getWidth} from '../../../../../src/ol/extent.js';
 import WebGLTileLayer from '../../../../../src/ol/layer/WebGLTile.js';
+import {get as getProjection} from '../../../../../src/ol/proj.js';
 import {getRenderPixel} from '../../../../../src/ol/render.js';
 import {sourcesFromTileGrid} from '../../../../../src/ol/source.js';
 import DataTileSource from '../../../../../src/ol/source/DataTile.js';
 import TileWMS from '../../../../../src/ol/source/TileWMS.js';
 import {createXYZ} from '../../../../../src/ol/tilegrid.js';
+import TileGrid from '../../../../../src/ol/tilegrid/TileGrid.js';
 import WebGLHelper from '../../../../../src/ol/webgl/Helper.js';
 
 describe('ol/layer/WebGLTile', function () {
@@ -162,6 +164,42 @@ describe('ol/layer/WebGLTile', function () {
           assert.strictEqual(data[1], 1);
           assert.strictEqual(data[2], 0);
           assert.strictEqual(data[3], 0);
+          resolve();
+        });
+      }));
+
+    it('retrieves pixel data from another world for tile grids not aligned with the world', () =>
+      new Promise((resolve) => {
+        const worldWidth = getWidth(getProjection('EPSG:3857').getExtent());
+        const tileWidth = worldWidth / 3.5;
+        const layer = new WebGLTileLayer({
+          source: new DataTileSource({
+            wrapX: true,
+            tileSize: 1,
+            tileGrid: new TileGrid({
+              origin: [-worldWidth / 2, worldWidth / 2],
+              extent: [
+                -worldWidth / 2,
+                -worldWidth / 2,
+                worldWidth / 2,
+                worldWidth / 2,
+              ],
+              resolutions: [tileWidth],
+              tileSize: 1,
+            }),
+            loader(z, x, y) {
+              return new Uint8Array([x + 1, 0, 0, 255]);
+            },
+          }),
+        });
+
+        // 4.25 tiles from the origin are 0.75 tiles into the next world
+        map.getView().setResolution(tileWidth / 100);
+        map.getView().setCenter([-worldWidth / 2 + 4.25 * tileWidth, 0]);
+        map.addLayer(layer);
+
+        map.once('rendercomplete', () => {
+          assert.strictEqual(layer.getData([50, 50])[0], 1);
           resolve();
         });
       }));

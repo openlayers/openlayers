@@ -9,7 +9,7 @@ import {toPromise} from '../functions.js';
 import {equivalent, get as getProjection} from '../proj.js';
 import ReprojDataTile from '../reproj/DataTile.js';
 import {toSize} from '../size.js';
-import {getCacheKey} from '../tilecoord.js';
+import {getCacheKey, withinExtentAndZ} from '../tilecoord.js';
 import {
   createForProjection,
   createXYZ,
@@ -354,7 +354,13 @@ class DataTileSource extends TileSource {
       referrerPolicy: this.referrerPolicy_,
     };
 
-    const tileCoord = this.getTileCoordForTileUrlFunction([z, x, y]);
+    // Tiles within the tile grid extent are not wrapped, so that the right data
+    // is used for tile grids that are not aligned with or extend beyond the world
+    const tileGrid = this.getTileGrid();
+    const tileCoord =
+      tileGrid?.getExtent() && withinExtentAndZ([z, x, y], tileGrid)
+        ? [z, x, y]
+        : this.getTileCoordForTileUrlFunction([z, x, y]);
     if (!tileCoord) {
       return null;
     }
