@@ -1030,6 +1030,8 @@ function appendStyledGeometry(
       padding: text.getPadding() || [0, 0, 0, 0],
       glyphStart: start,
       glyphCount: glyphs.length - start,
+      layout: glyphs[start] ? undefined : box.layout,
+      hitColor: hit,
       text: textKey,
       anchor: textAnchors[a],
       // collides with its text box, not with the glyph quads
