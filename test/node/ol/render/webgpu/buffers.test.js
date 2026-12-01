@@ -3,6 +3,7 @@ import Feature from '../../../../../src/ol/Feature.js';
 import Circle from '../../../../../src/ol/geom/Circle.js';
 import GeometryCollection from '../../../../../src/ol/geom/GeometryCollection.js';
 import LineString from '../../../../../src/ol/geom/LineString.js';
+import MultiLineString from '../../../../../src/ol/geom/MultiLineString.js';
 import Point from '../../../../../src/ol/geom/Point.js';
 import Polygon from '../../../../../src/ol/geom/Polygon.js';
 import ImageState from '../../../../../src/ol/ImageState.js';
@@ -1373,6 +1374,80 @@ describe('ol/render/webgpu/buffers', () => {
       full.strokePositions.length,
     );
     assert.isBelow(simplified.fillPositions.length, full.fillPositions.length);
+  });
+
+  it('shifts offset strokes to the right, along the miter at joins, and lengthens their dashes', () => {
+    const feature = new Feature(
+      new MultiLineString([
+        [
+          [0, 0],
+          [10, 0],
+          [10, 10],
+        ],
+      ]),
+    );
+    const style = new Style({
+      stroke: new Stroke({
+        color: '#000',
+        width: 2,
+        offset: 8,
+        lineJoin: 'miter',
+        lineCap: 'butt',
+      }),
+    });
+    const buffers = buildVectorBuffers(
+      [feature],
+      () => style,
+      1,
+      /** @type {any} */ ({}),
+    );
+    const shifts = [];
+    for (let i = 0; i < buffers.strokeOffsets.length; i += 3) {
+      const shift = Array.from(buffers.strokeOffsets.slice(i, i + 3)).join();
+      if (shifts[shifts.length - 1] !== shift) {
+        shifts.push(shift);
+      }
+    }
+    assert.deepEqual(shifts, ['0,-8,0', '8,-8,8', '8,0,16']);
+
+    style.getStroke().setOffset(undefined);
+    const plain = buildVectorBuffers(
+      [feature],
+      () => style,
+      1,
+      /** @type {any} */ ({}),
+    );
+    assert.strictEqual(plain.strokeOffsets.length, 0);
+  });
+
+  it('removes the loops of offset lines', () => {
+    const feature = new Feature(
+      new LineString([
+        [0, 0],
+        [20, 0],
+        [20, 2],
+        [18, 2],
+        [18, -20],
+      ]),
+    );
+    const style = new Style({
+      stroke: new Stroke({color: '#000', width: 2, offset: 6}),
+    });
+    const buffers = buildVectorBuffers(
+      [feature],
+      () => style,
+      1,
+      /** @type {any} */ ({}),
+    );
+    const shifts = [];
+    for (let i = 0; i < buffers.strokeOffsets.length; i += 3) {
+      const shift = Array.from(buffers.strokeOffsets.slice(i, i + 2)).join();
+      if (shifts[shifts.length - 1] !== shift) {
+        shifts.push(shift);
+      }
+    }
+    // The offset line turns once, where its first and last segments cross.
+    assert.deepEqual(shifts, ['0,-6', '-6,0']);
   });
 
   it('passes explicit and default cap and join settings to stroke jobs', () => {

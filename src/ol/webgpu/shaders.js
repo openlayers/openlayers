@@ -675,6 +675,18 @@ struct VertexOut {
 ${STROKE_EDGE_FUNCTIONS}
 
 ${DASH_COVERAGE_FUNCTION}
+
+// A vector along map directions, turned like the view, keeping its length in
+// pixels.
+fn screenDirection(vector: vec2<f32>) -> vec2<f32> {
+  let length2 = dot(vector, vector);
+  if (length2 == 0.0) {
+    return vector;
+  }
+  let clip = uniforms.projectionMatrix * vec4(vector, 0.0, 0.0);
+  let px = clip.xy * uniforms.viewportSizePx;
+  return px / max(length(px), 1e-12) * sqrt(length2);
+}
 // Coverage for a stroke of the given width in device pixels.
 //
 // A ribbon thinner than a pixel lands only on the pixel centres it happens to
@@ -691,6 +703,27 @@ fn vs_main(
   @location(1) normalWidth: vec4<f32>,
   @location(2) styleIndex: u32,
   @location(3) endAttr: f32,
+) -> VertexOut {
+  return strokeVertex(warped, normalWidth, styleIndex, endAttr, vec3(0.0));
+}
+
+@vertex
+fn vs_offset(
+  @location(0) warped: vec3<f32>,
+  @location(1) normalWidth: vec4<f32>,
+  @location(2) styleIndex: u32,
+  @location(3) endAttr: f32,
+  @location(4) lineOffset: vec3<f32>,
+) -> VertexOut {
+  return strokeVertex(warped, normalWidth, styleIndex, endAttr, lineOffset);
+}
+
+fn strokeVertex(
+  warped: vec3<f32>,
+  normalWidth: vec4<f32>,
+  styleIndex: u32,
+  endAttr: f32,
+  lineOffset: vec3<f32>,
 ) -> VertexOut {
   var out: VertexOut;
   if (warped.z < 0.5) {
@@ -728,6 +761,7 @@ fn vs_main(
       offset += tangent / tangentLen * EDGE_FADE * sign(endAttr);
     }
   }
+  offset += screenDirection(lineOffset.xy);
   clip = vec4(
     clip.xy + offset / (uniforms.viewportSizePx * 0.5) * clip.w,
     clip.z,
@@ -743,7 +777,8 @@ fn vs_main(
   out.halfWidth = halfWidth;
   out.end = endAttr;
   out.hitColor = style.hitColor;
-  out.distance = normalWidth.w;
+  // Dashes follow the offset line, which is longer or shorter at joins.
+  out.distance = normalWidth.w + lineOffset.z / uniforms.pixelsPerUnit;
   out.styleIndex = styleIndex;
   out.localPosition = warped.xy;
   return out;
@@ -829,6 +864,18 @@ struct VertexOut {
 ${STROKE_EDGE_FUNCTIONS}
 
 ${DASH_COVERAGE_FUNCTION}
+
+// A vector along map directions, turned like the view, keeping its length in
+// pixels.
+fn screenDirection(vector: vec2<f32>) -> vec2<f32> {
+  let length2 = dot(vector, vector);
+  if (length2 == 0.0) {
+    return vector;
+  }
+  let clip = uniforms.projectionMatrix * vec4(vector, 0.0, 0.0);
+  let px = clip.xy * uniforms.viewportSizePx;
+  return px / max(length(px), 1e-12) * sqrt(length2);
+}
 // Coverage for a stroke of the given width in device pixels.
 //
 // A ribbon thinner than a pixel lands only on the pixel centres it happens to
@@ -845,6 +892,27 @@ fn vs_main(
   @location(1) normalWidth: vec4<f32>,
   @location(2) styleIndex: u32,
   @location(3) endAttr: f32,
+) -> VertexOut {
+  return strokeVertex(position, normalWidth, styleIndex, endAttr, vec3(0.0));
+}
+
+@vertex
+fn vs_offset(
+  @location(0) position: vec2<i32>,
+  @location(1) normalWidth: vec4<f32>,
+  @location(2) styleIndex: u32,
+  @location(3) endAttr: f32,
+  @location(4) lineOffset: vec3<f32>,
+) -> VertexOut {
+  return strokeVertex(position, normalWidth, styleIndex, endAttr, lineOffset);
+}
+
+fn strokeVertex(
+  position: vec2<i32>,
+  normalWidth: vec4<f32>,
+  styleIndex: u32,
+  endAttr: f32,
+  lineOffset: vec3<f32>,
 ) -> VertexOut {
   var out: VertexOut;
   var clip = uniforms.projectionMatrix * vec4(vec2<f32>(position), 0.0, 1.0);
@@ -870,6 +938,7 @@ fn vs_main(
       offset += tangent / tangentLen * EDGE_FADE * sign(endAttr);
     }
   }
+  offset += screenDirection(lineOffset.xy);
   clip = vec4(
     clip.xy + offset / (uniforms.viewportSizePx * 0.5) * clip.w,
     clip.z,
@@ -885,7 +954,8 @@ fn vs_main(
   out.halfWidth = halfWidth;
   out.end = endAttr;
   out.hitColor = style.hitColor;
-  out.distance = normalWidth.w;
+  // Dashes follow the offset line, which is longer or shorter at joins.
+  out.distance = normalWidth.w + lineOffset.z / uniforms.pixelsPerUnit;
   out.styleIndex = styleIndex;
   out.localPosition = vec2<f32>(position);
   return out;
