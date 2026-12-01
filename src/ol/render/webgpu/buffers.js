@@ -218,6 +218,8 @@ function toRgba(color) {
  * @property {Float32Array} strokeAttributes Normal x, normal y, width signed
  *     by the side of the line, distance along the line in drawn map units, and
  *     cap end, per stroke vertex.
+ * @property {Float32Array} strokeOffsets Line offset per stroke vertex. See
+ *     `geometryBuffers.js`.
  * @property {Uint32Array} strokeStyles Style index per stroke vertex.
  * @property {Uint32Array} strokeIndices Stroke indices.
  * @property {Float32Array} styles Styles, `STYLE_STRIDE` floats each.
@@ -724,6 +726,7 @@ export class VectorRequestBuilder {
         maxTargetEdge: reproj?.maxTargetEdge,
         projectToTarget: reproj?.projectToTarget,
         squaredTolerance: reproj?.squaredTolerance,
+        offsetResolution: this.resolution_,
       },
       labelData: {
         symbolInstances: new Float32Array(symbolInstances),
@@ -919,6 +922,10 @@ function appendStyledGeometry(
       stamp,
       !stroke,
     );
+  }
+  if (stroke?.getOffset()) {
+    // Loops of the offset line are removed at the build resolution.
+    state.viewDependent = true;
   }
   if (
     stroke &&
@@ -1375,6 +1382,7 @@ export function combineVectorBuffers(geometry, labelData) {
     fillExtrusions: geometry.fillExtrusions,
     strokePositions: geometry.strokePositions,
     strokeAttributes: geometry.strokeAttributes,
+    strokeOffsets: geometry.strokeOffsets,
     strokeStyles: geometry.strokeStyles,
     strokeIndices: geometry.strokeIndices,
     styles: geometry.styles,
@@ -1904,6 +1912,7 @@ function appendStrokes(
   );
   const lineJoin = stroke.getLineJoin() || defaultLineJoin;
   const miterLimit = stroke.getMiterLimit() ?? defaultMiterLimit;
+  const lineOffset = stroke.getOffset?.() || 0;
   const type = geometry.getType();
   if (type === 'LineString' || type === 'LinearRing') {
     addLineJob(
@@ -1916,6 +1925,7 @@ function appendStrokes(
       lineCap,
       lineJoin,
       miterLimit,
+      lineOffset,
       type === 'LinearRing',
       false,
       jobs,
@@ -1941,6 +1951,7 @@ function appendStrokes(
         lineCap,
         lineJoin,
         miterLimit,
+        lineOffset,
         false,
         false,
         jobs,
@@ -1972,6 +1983,7 @@ function appendStrokes(
           lineCap,
           lineJoin,
           miterLimit,
+          lineOffset,
           true,
           true,
           jobs,
@@ -1994,6 +2006,7 @@ function appendStrokes(
  * @param {CanvasLineCap} lineCap Line cap.
  * @param {CanvasLineJoin} lineJoin Line join.
  * @param {number} miterLimit Miter limit.
+ * @param {number} offset Offset in pixels, positive to the right.
  * @param {boolean} closed Whether the line is a closed ring.
  * @param {boolean} skipClipEdges Drop segments lying on the clip extent.
  * @param {Array<import("./geometryBuffers.js").GeometryJob>} jobs Jobs.
@@ -2010,6 +2023,7 @@ function addLineJob(
   lineCap,
   lineJoin,
   miterLimit,
+  offset,
   closed,
   skipClipEdges,
   jobs,
@@ -2025,23 +2039,23 @@ function addLineJob(
     coordinates.length = start * 2;
     return;
   }
-  jobs.push(
-    withStamp(
-      {
-        kind: 'stroke',
-        start,
-        count,
-        styleIndex,
-        width,
-        lineCap,
-        lineJoin,
-        miterLimit,
-        closed,
-        skipClipEdges,
-      },
-      stamp,
-    ),
-  );
+  /** @type {import("./geometryBuffers.js").GeometryJob} */
+  const job = {
+    kind: 'stroke',
+    start,
+    count,
+    styleIndex,
+    width,
+    lineCap,
+    lineJoin,
+    miterLimit,
+    closed,
+    skipClipEdges,
+  };
+  if (offset) {
+    job.offset = offset;
+  }
+  jobs.push(withStamp(job, stamp));
 }
 
 /**

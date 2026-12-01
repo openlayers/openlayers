@@ -137,6 +137,7 @@ function getByteLength(buffers) {
     buffers.fillExtrusions.byteLength +
     buffers.strokePositions.byteLength +
     buffers.strokeAttributes.byteLength +
+    buffers.strokeOffsets.byteLength +
     buffers.strokeStyles.byteLength +
     buffers.strokeIndices.byteLength +
     buffers.styles.byteLength +
@@ -315,6 +316,7 @@ class TileBatch extends Disposable {
       buffers.fillExtrusions = released;
       buffers.strokePositions = released;
       buffers.strokeAttributes = released;
+      buffers.strokeOffsets = released;
       buffers.strokeStyles = released;
       buffers.strokeIndices = released;
       buffers.styles = released;
