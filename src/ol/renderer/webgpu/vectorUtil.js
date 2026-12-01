@@ -1328,6 +1328,18 @@ export function drawStrokes(helper, gpu, start = 0, count, encoder, state) {
  * @property {number} [fontRevision] Font atlas revision. Changes when a page
  *     texture object is replaced, not when new texels are copied into it.
  * @property {GPURenderBundle} [bundle] Recorded draw commands.
+ * @property {Array<number>} [labelVersions] Draw version of each batch's labels.
+ * @property {Array<PaintRun>} [runs] The draws of the batches, in paint order.
+ */
+
+/**
+ * Adjacent commands of a batch that are one draw.
+ *
+ * @typedef {Object} PaintRun
+ * @property {number} batch Batch index.
+ * @property {import("../../render/webgpu/drawOrder.js").DrawCommand["pipeline"]} pipeline Pipeline.
+ * @property {number} start First index or instance.
+ * @property {number} count Index or instance count.
  */
 
 /**
@@ -1337,13 +1349,30 @@ export function drawStrokes(helper, gpu, start = 0, count, encoder, state) {
  * @param {number} fontRevision Font atlas revision.
  * @return {boolean} The bundle can be reused.
  */
-function paintCacheMatches(cache, batches, patternTexture, fontRevision) {
+function paintBundleMatches(cache, batches, patternTexture, fontRevision) {
   if (
     !cache.bundle ||
     cache.patternTexture !== patternTexture ||
-    cache.fontRevision !== fontRevision ||
-    cache.batches?.length !== batches.length
+    cache.fontRevision !== fontRevision
   ) {
+    return false;
+  }
+  const versions = /** @type {Array<number>} */ (cache.labelVersions);
+  for (let i = 0; i < batches.length; ++i) {
+    if (versions[i] !== (batches[i].labels?.getDrawVersion() ?? 0)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * @param {PaintCache} cache Cache.
+ * @param {Array<PaintBatch>} batches Current batches.
+ * @return {boolean} The runs can be reused.
+ */
+function paintRunsMatch(cache, batches) {
+  if (!cache.runs || cache.batches?.length !== batches.length) {
     return false;
   }
   for (let i = 0; i < batches.length; ++i) {
@@ -1379,8 +1408,62 @@ function imageTextureFor(imageAtlas, generation, current) {
 }
 
 /**
- * Draw every batch in one painter's order. Adjacent ranges that share a
- * pipeline and sit next to each other in the same batch become one draw.
+ * The draws of the batches in one painter's order. Adjacent ranges that share
+ * a pipeline and sit next to each other in the same batch become one draw.
+ * @param {Array<PaintBatch>} batches Batches.
+ * @return {Array<PaintRun>} Runs.
+ */
+function paintRuns(batches) {
+  /** @type {Array<{batch: number, tileOrder: number, command: import("../../render/webgpu/drawOrder.js").DrawCommand}>} */
+  const items = [];
+  for (let i = 0; i < batches.length; ++i) {
+    const batch = batches[i];
+    const commands = batch.commands || [];
+    for (let c = 0; c < commands.length; ++c) {
+      const command = commands[c];
+      if (
+        batch.labelsOnly &&
+        (command.pipeline === 'fill' || command.pipeline === 'stroke')
+      ) {
+        continue;
+      }
+      items.push({batch: i, tileOrder: batch.tileOrder, command});
+    }
+  }
+  items.sort((a, b) =>
+    comparePaint(a.command, a.tileOrder, b.command, b.tileOrder),
+  );
+  /** @type {Array<PaintRun>} */
+  const runs = [];
+  for (let i = 0; i < items.length;) {
+    const first = items[i];
+    let count = first.command.count;
+    let j = i + 1;
+    while (j < items.length) {
+      const next = items[j];
+      if (
+        next.batch !== first.batch ||
+        next.command.pipeline !== first.command.pipeline ||
+        next.command.start !== first.command.start + count
+      ) {
+        break;
+      }
+      count += next.command.count;
+      ++j;
+    }
+    runs.push({
+      batch: first.batch,
+      pipeline: first.command.pipeline,
+      start: first.command.start,
+      count,
+    });
+    i = j;
+  }
+  return runs;
+}
+
+/**
+ * Draw every batch in one painter's order.
  *
  * @param {import("../../webgpu/Helper.js").default} helper Helper.
  * @param {Array<PaintBatch>} batches Batches.
@@ -1414,35 +1497,21 @@ export function paintBatches(
     batch.prepare();
     batch.labels?.prepareDraw(helper);
   }
+  const cachedRuns = cache && !retainedAtlas && paintRunsMatch(cache, batches);
   if (
     cache &&
-    !retainedAtlas &&
-    paintCacheMatches(cache, batches, patternTexture, fontRevision)
+    cachedRuns &&
+    paintBundleMatches(cache, batches, patternTexture, fontRevision)
   ) {
     helper
       .getRenderPass()
       .executeBundles([/** @type {GPURenderBundle} */ (cache.bundle)]);
     return;
   }
-  /** @type {Array<{batch: PaintBatch, command: import("../../render/webgpu/drawOrder.js").DrawCommand}>} */
-  const items = [];
-  for (let i = 0; i < batches.length; ++i) {
-    const batch = batches[i];
-    const commands = batch.commands || [];
-    for (let c = 0; c < commands.length; ++c) {
-      const command = commands[c];
-      if (
-        batch.labelsOnly &&
-        (command.pipeline === 'fill' || command.pipeline === 'stroke')
-      ) {
-        continue;
-      }
-      items.push({batch, command});
-    }
-  }
-  items.sort((a, b) =>
-    comparePaint(a.command, a.batch.tileOrder, b.command, b.batch.tileOrder),
-  );
+  const runs =
+    cache && cachedRuns
+      ? /** @type {Array<PaintRun>} */ (cache.runs)
+      : paintRuns(batches);
   const encoder =
     cache && !retainedAtlas
       ? helper.getDevice().createRenderBundleEncoder({
@@ -1451,22 +1520,9 @@ export function paintBatches(
       : undefined;
   /** @type {PaintEncoderState} */
   const state = {pipeline: null};
-  for (let i = 0; i < items.length;) {
-    const first = items[i];
-    let count = first.command.count;
-    let j = i + 1;
-    while (j < items.length) {
-      const next = items[j];
-      if (
-        next.batch !== first.batch ||
-        next.command.pipeline !== first.command.pipeline ||
-        next.command.start !== first.command.start + count
-      ) {
-        break;
-      }
-      count += next.command.count;
-      ++j;
-    }
+  for (const run of runs) {
+    const first = {batch: batches[run.batch], command: run};
+    const count = run.count;
     const pipeline = first.command.pipeline;
     if (pipeline === 'fill' && first.batch.gpu) {
       drawFills(
@@ -1512,9 +1568,12 @@ export function paintBatches(
         first.batch.imageGeneration,
       );
     }
-    i = j;
   }
   if (cache && encoder) {
+    cache.runs = runs;
+    cache.labelVersions = batches.map(
+      (batch) => batch.labels?.getDrawVersion() ?? 0,
+    );
     cache.batches = batches.map((batch) => ({...batch}));
     cache.patternTexture = patternTexture;
     cache.fontRevision = fontRevision;
