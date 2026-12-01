@@ -175,6 +175,33 @@ describe('ol.interaction.DblClickDragZoom', function () {
       assert.isFalse(view.getInteracting());
     });
 
+    it('zooms again when the next gesture starts within the double tap delay', function () {
+      const view = map.getView();
+      const viewport = map.getViewport();
+      const tap = {clientX: 20, clientY: 100};
+      function dragZoomIn() {
+        viewport.dispatchEvent(new PointerEvent('pointerdown', tap));
+        document.dispatchEvent(new PointerEvent('pointerup', tap));
+        viewport.dispatchEvent(new PointerEvent('pointerdown', tap));
+        document.dispatchEvent(
+          new PointerEvent('pointermove', {...tap, clientY: 80}),
+        );
+        document.dispatchEvent(
+          new PointerEvent('pointermove', {...tap, clientY: 60}),
+        );
+        document.dispatchEvent(
+          new PointerEvent('pointerup', {...tap, clientY: 50}),
+        );
+      }
+
+      dragZoomIn();
+      const zoomAfterFirst = view.getZoom();
+      assert.isAbove(zoomAfterFirst, 3);
+      // the second gesture starts well within 250 ms of the first tap
+      dragZoomIn();
+      assert.isAbove(view.getZoom(), zoomAfterFirst);
+    });
+
     it('does zoom out', function () {
       const down1 = new PointerEvent('pointerdown', {
         clientX: 20,
