@@ -72,7 +72,6 @@ describe('test/performance/shared/report', () => {
       displayMs: 17,
       longTasks: 0,
       blockingMs: 0,
-      settleMs: 0,
       phases: {
         zoom: {
           missedFramePercent: 8.142857142857142,
@@ -82,12 +81,35 @@ describe('test/performance/shared/report', () => {
           displayMs: 17,
           longTasks: 0,
           blockingMs: 0,
-          settleMs: 0,
         },
       },
       viewport: [1024, 768],
       devicePixelRatio: 2,
     });
+  });
+
+  it('averages render and settle times where every run has them', () => {
+    const run = (renderMs, settleMs) => ({
+      experience: {
+        frames: 10,
+        displayMs: 16,
+        droppedFrames: 0,
+        lateFrames: 0,
+        stalls: 0,
+        worstGapMs: 16,
+        renderMs,
+        renderP95Ms: renderMs * 2,
+      },
+      settleMs,
+      phases: [],
+    });
+
+    assert.include(summarizeRuns([run(2, 100), run(4, 300)]), {
+      renderMs: 3,
+      renderP95Ms: 6,
+      settleMs: 200,
+    });
+    assert.notProperty(summarizeRuns([run(2), run(4)]), 'settleMs');
   });
 
   it('keeps the worst GPU memory and averages GPU work', () => {

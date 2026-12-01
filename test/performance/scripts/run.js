@@ -216,15 +216,16 @@ function compareSummaries(title, base, head) {
     ) {
       continue;
     }
-    const a = base[metric.key] ?? 0;
-    const b = head[metric.key] ?? 0;
-    const change = percentChange(a, b);
-    const sign = change > 0 ? '+' : '';
-    log(
-      `${metric.label.padEnd(width)}  ${a.toFixed(3).padStart(12)}  ${b
-        .toFixed(3)
-        .padStart(12)}  ${sign}${change.toFixed(1)}%`,
-    );
+    const a = base[metric.key];
+    const b = head[metric.key];
+    const text = (value) =>
+      (typeof value === 'number' ? value.toFixed(3) : '—').padStart(12);
+    let changeText = '—';
+    if (typeof a === 'number' && typeof b === 'number') {
+      const change = percentChange(a, b);
+      changeText = `${change > 0 ? '+' : ''}${change.toFixed(1)}%`;
+    }
+    log(`${metric.label.padEnd(width)}  ${text(a)}  ${text(b)}  ${changeText}`);
   }
   if (Math.abs(base.displayMs - head.displayMs) > 0.5) {
     log(

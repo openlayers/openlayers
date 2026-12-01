@@ -309,20 +309,56 @@ async function fly(options) {
   } catch {
     observer = undefined; // Long tasks are not reported by this browser.
   }
+  const renders = measureRenders(options.map);
   try {
-    return await flyPhases(options, longTaskMs, observer);
+    return await flyPhases(options, longTaskMs, observer, renders.take);
   } finally {
+    renders.stop();
     observer?.disconnect();
   }
+}
+
+/**
+ * Times the map's render frames, from `precompose` to `postrender`.
+ * @param {import("../../../src/ol/Map.js").default} map Map.
+ * @return {{take: function(): number, stop: function(): void}} `take()` returns
+ * the time spent rendering since the previous call.
+ */
+function measureRenders(map) {
+  let start = 0;
+  let total = 0;
+  const onStart = () => {
+    start = performance.now();
+  };
+  const onEnd = () => {
+    if (start) {
+      total += performance.now() - start;
+      start = 0;
+    }
+  };
+  map.on('precompose', onStart);
+  map.on('postrender', onEnd);
+  return {
+    take() {
+      const taken = total;
+      total = 0;
+      return taken;
+    },
+    stop() {
+      map.un('precompose', onStart);
+      map.un('postrender', onEnd);
+    },
+  };
 }
 
 /**
  * @param {FlightOptions} options Options.
  * @param {Array<number>} longTaskMs Receives the long task durations.
  * @param {PerformanceObserver|undefined} observer Long task observer.
+ * @param {function(): number} takeRenderMs Render time since the previous call.
  * @return {Promise<Object>} Benchmark result.
  */
-async function flyPhases(options, longTaskMs, observer) {
+async function flyPhases(options, longTaskMs, observer, takeRenderMs) {
   const {
     map,
     layer,
@@ -372,6 +408,8 @@ async function flyPhases(options, longTaskMs, observer) {
   const allFrameMs = [];
   /** @type {Array<number>} */
   const allLongTaskMs = [];
+  /** @type {Array<number>} */
+  const allRenderMs = [];
 
   let previous = await nextFrame();
   for (const phase of phases) {
@@ -390,6 +428,15 @@ async function flyPhases(options, longTaskMs, observer) {
     }
     /** @type {Array<number>} */
     const frameMs = [];
+    /** @type {Array<number>} */
+    const renderMs = [];
+    takeRenderMs();
+    /** @param {number} now Time the frame was presented. */
+    const addFrame = (now) => {
+      frameMs.push(now - previous);
+      renderMs.push(takeRenderMs());
+      previous = now;
+    };
     let settleMs = 0;
     const settleStart = performance.now();
     const settleListener = phase.settle
@@ -408,9 +455,7 @@ async function flyPhases(options, longTaskMs, observer) {
         const completed = await new Promise((resolve) => {
           let settled = false;
           function onRender() {
-            const now = performance.now();
-            frameMs.push(now - previous);
-            previous = now;
+            addFrame(performance.now());
           }
           function finish(finished) {
             if (settled) {
@@ -461,15 +506,11 @@ async function flyPhases(options, longTaskMs, observer) {
               cancelled = true;
               break;
             }
-            const now = /** @type {number} */ (rendered);
-            frameMs.push(now - previous);
-            previous = now;
+            addFrame(/** @type {number} */ (rendered));
           } else {
             phase.apply(i / Math.max(1, framesPerPhase - 1));
             map.renderSync();
-            const now = await nextFrame();
-            frameMs.push(now - previous);
-            previous = now;
+            addFrame(await nextFrame());
           }
         }
       }
@@ -494,12 +535,13 @@ async function flyPhases(options, longTaskMs, observer) {
     phaseResults.push({
       name: phase.name,
       frames: frameMs.length,
-      experience: frameExperience(frameMs, targetFrameMs, longTaskMs),
-      settleMs,
+      experience: frameExperience(frameMs, targetFrameMs, longTaskMs, renderMs),
+      settleMs: phase.settle ? settleMs : undefined,
       gpu: gpuUsage(gpuStart, readGpuCounters()),
     });
     allFrameMs.push(...frameMs);
     allLongTaskMs.push(...longTaskMs);
+    allRenderMs.push(...renderMs);
   }
 
   const gpu = combineGpuUsage(phaseResults.map((phase) => phase.gpu));
@@ -510,17 +552,23 @@ async function flyPhases(options, longTaskMs, observer) {
     }
   }
 
+  const settleTimes = phaseResults
+    .map((phase) => phase.settleMs)
+    .filter((settleMs) => settleMs !== undefined);
+
   return {
     config,
     devicePixelRatio: window.devicePixelRatio,
     size: map.getSize(),
     frames: allFrameMs.length,
     targetFrameMs,
-    experience: frameExperience(allFrameMs, targetFrameMs, allLongTaskMs),
-    settleMs: Math.max(
-      0,
-      ...phaseResults.map((phase) => /** @type {number} */ (phase.settleMs)),
+    experience: frameExperience(
+      allFrameMs,
+      targetFrameMs,
+      allLongTaskMs,
+      allRenderMs,
     ),
+    settleMs: settleTimes.length ? Math.max(...settleTimes) : undefined,
     gpu: gpu.submits ? gpu : undefined,
     phases: phaseResults,
   };
