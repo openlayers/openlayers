@@ -66,22 +66,38 @@ const MAX_POINT_LAYOUTS = 20000;
  * @typedef {Object} PointLayout
  * @property {Array<GlyphInstance>} glyphs Glyphs of the first label laid out,
  * whose anchor and hit color are not used.
- * @property {{minX: number, minY: number, maxX: number, maxY: number, textBox: Array<number>}} box
- * Box, see `layoutPointLabel()`.
+ * @property {PointLayoutBox} box Box, see `layoutPointLabel()`.
  */
 
 /**
- * Add the glyphs of a cached layout at another anchor, for another feature.
- * @param {Array<GlyphInstance>} out Instances.
- * @param {PointLayout} layout Layout.
- * @param {import("../../coordinate.js").Coordinate} anchor Anchor.
- * @param {Array<number>} hitColor Hit color.
+ * @typedef {Object} PointLayoutBox
+ * @property {number} minX Min x of the glyph quads around the anchor.
+ * @property {number} minY Min y.
+ * @property {number} maxX Max x.
+ * @property {number} maxY Max y.
+ * @property {Array<number>} textBox The unrotated text box
+ * `[minX, minY, maxX, maxY]` without halo and padding.
+ * @property {PointLayout} [layout] The layout this box is shared with.
  */
-function placeLayout(out, layout, anchor, hitColor) {
-  const glyphs = layout.glyphs;
-  for (let i = 0; i < glyphs.length; ++i) {
-    const glyph = glyphs[i];
-    out.push({
+
+/**
+ * Create the glyphs of a label that reuses a layout, unless it has them.
+ * @param {Array<GlyphInstance>} glyphs Glyphs the label indexes into.
+ * @param {import("./declutter.js").Label} label Label.
+ */
+export function placeLabelGlyphs(glyphs, label) {
+  const layout = label.layout;
+  const start = label.glyphStart || 0;
+  if (!layout || glyphs[start]) {
+    return;
+  }
+  const anchor = /** @type {import("../../coordinate.js").Coordinate} */ (
+    label.anchor
+  );
+  const hitColor = /** @type {Array<number>} */ (label.hitColor);
+  for (let i = 0; i < layout.glyphs.length; ++i) {
+    const glyph = layout.glyphs[i];
+    glyphs[start + i] = {
       x: anchor[0],
       y: anchor[1],
       offsetX: glyph.offsetX,
@@ -108,7 +124,7 @@ function placeLayout(out, layout, anchor, hitColor) {
       hitA: hitColor[3],
       angle: glyph.angle,
       rotateWithView: glyph.rotateWithView,
-    });
+    };
   }
 }
 
@@ -576,10 +592,9 @@ function layoutBackground(textStyle, atlas, glyph, box) {
  * @param {import("../../webgpu/FontAtlas.js").default} atlas Atlas.
  * @param {Array<number>} hitColor Hit color 0-1.
  * @param {number} [pixelRatio] Device pixel ratio for glyph rasterization.
- * @return {{minX: number, minY: number, maxX: number, maxY: number, textBox: Array<number>}|null}
- *     Pixel AABB of the glyph quads around the anchor, and the unrotated text
- *     box `[minX, minY, maxX, maxY]` without halo and padding, or null. Shared
- *     by the labels with the same layout, so not to be changed.
+ * @return {PointLayoutBox|null} Box, or null. Shared by the labels with the
+ *     same layout, so not to be changed. A label that reuses a layout only
+ *     gets room in `out`, see `placeLabelGlyphs()`.
  */
 export function layoutPointLabel(
   out,
@@ -621,7 +636,7 @@ export function layoutPointLabel(
     : '';
   const cached = cacheable ? atlas.layouts.get(key) : undefined;
   if (cached) {
-    placeLayout(out, cached, anchor, hitColor);
+    out.length += cached.glyphs.length;
     return cached.box;
   }
   const lines = wrapText(text, font, maxWidth, scaleX);
@@ -727,6 +742,7 @@ export function layoutPointLabel(
     );
     out.splice(start, 0, ...background);
   }
+  /** @type {PointLayoutBox} */
   const box = {
     minX: minX - padding[3],
     minY: minY - padding[0],
@@ -738,7 +754,8 @@ export function layoutPointLabel(
     if (atlas.layouts.size >= MAX_POINT_LAYOUTS) {
       atlas.layouts.clear();
     }
-    atlas.layouts.set(key, {glyphs: out.slice(start), box});
+    box.layout = {glyphs: out.slice(start), box};
+    atlas.layouts.set(key, box.layout);
   }
   return box;
 }

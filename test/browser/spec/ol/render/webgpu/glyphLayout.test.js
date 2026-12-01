@@ -11,6 +11,7 @@ import {
   layoutLineLabel,
   layoutPointLabel,
   packGlyphInstances,
+  placeLabelGlyphs,
 } from '../../../../../../src/ol/render/webgpu/glyphLayout.js';
 import Fill from '../../../../../../src/ol/style/Fill.js';
 import Stroke from '../../../../../../src/ol/style/Stroke.js';
@@ -26,6 +27,13 @@ describe('ol/render/webgpu/glyphLayout', () => {
     const box = layoutPointLabel(first, style, [0, 0], atlas, [0, 0, 0, 1]);
     const reused = layoutPointLabel(second, style, [5, 7], atlas, [1, 0, 0, 1]);
     assert.strictEqual(reused, box);
+    assert.lengthOf(second, first.length);
+    assert.isUndefined(second[0]);
+    placeLabelGlyphs(second, {
+      layout: reused.layout,
+      anchor: [5, 7],
+      hitColor: [1, 0, 0, 1],
+    });
     assert.deepEqual(
       second.map((glyph) => [glyph.offsetX, glyph.texX0, glyph.x, glyph.y]),
       first.map((glyph) => [glyph.offsetX, glyph.texX0, 5, 7]),
@@ -51,13 +59,18 @@ describe('ol/render/webgpu/glyphLayout', () => {
       atlas,
       hit,
     );
-    layoutPointLabel(
+    const reused = layoutPointLabel(
       high,
       new Text({text: 'A', font: '12.4px sans-serif'}),
       [0, 0],
       atlas,
       hit,
     );
+    placeLabelGlyphs(high, {
+      layout: reused.layout,
+      anchor: [0, 0],
+      hitColor: hit,
+    });
     layoutPointLabel(
       other,
       new Text({text: 'A', font: '12.6px sans-serif'}),
@@ -94,7 +107,7 @@ describe('ol/render/webgpu/glyphLayout', () => {
       atlas,
       hit,
     );
-    layoutPointLabel(
+    const reusedThin = layoutPointLabel(
       thick,
       new Text({
         text: 'A',
@@ -105,6 +118,11 @@ describe('ol/render/webgpu/glyphLayout', () => {
       atlas,
       hit,
     );
+    placeLabelGlyphs(thick, {
+      layout: reusedThin.layout,
+      anchor: [0, 0],
+      hitColor: hit,
+    });
     layoutPointLabel(
       heavier,
       new Text({

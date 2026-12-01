@@ -888,7 +888,7 @@ class WebGPUVectorLayerRenderer extends WebGPULayerRenderer {
   prepareFrameInternal(frameState) {
     if (
       hasUnusedAtlasPages(this.atlas_, frameState, () =>
-        this.buffers_ ? [atlasPages(this.buffers_.glyphs)] : [],
+        this.buffers_ ? [atlasPages(this.buffers_)] : [],
       )
     ) {
       startFontAtlasOver(this.atlas_, this.getLayer());
