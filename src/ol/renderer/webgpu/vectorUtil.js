@@ -1669,11 +1669,30 @@ export function atlasPinningBatches(batches, generation) {
 }
 
 /**
- * @param {Array<import("../../render/webgpu/glyphLayout.js").GlyphInstance>} glyphs Glyphs.
+ * @param {import("../../render/webgpu/buffers.js").VectorBuffers} buffers Buffers.
  * @return {Array<number>} Font atlas pages the glyphs are drawn from.
  */
-export function atlasPages(glyphs) {
-  return Array.from(new Set(glyphs.map((glyph) => glyph.page)));
+export function atlasPages(buffers) {
+  /** @type {Set<number>} */
+  const pages = new Set();
+  for (const glyph of buffers.glyphs) {
+    if (glyph) {
+      pages.add(glyph.page);
+    }
+  }
+  /** @type {Set<import("../../render/webgpu/glyphLayout.js").PointLayout>} */
+  const layouts = new Set();
+  for (const label of buffers.labels) {
+    if (label.layout) {
+      layouts.add(label.layout);
+    }
+  }
+  for (const layout of layouts) {
+    for (const glyph of layout.glyphs) {
+      pages.add(glyph.page);
+    }
+  }
+  return Array.from(pages);
 }
 
 /**

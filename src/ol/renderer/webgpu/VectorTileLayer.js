@@ -215,7 +215,7 @@ class TileBatch extends Disposable {
      * Font atlas pages that this batch's labels are drawn from.
      * @type {Array<number>}
      */
-    this.atlasPages = atlasPages(buffers.glyphs);
+    this.atlasPages = atlasPages(buffers);
 
     /**
      * Bytes of this batch's GPU buffers, counted against the cache budget.

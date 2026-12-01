@@ -23,6 +23,9 @@ import {DECLUTTER_SHADER} from '../../webgpu/shaders.js';
  * @property {boolean} [optional] The other pair member may be shown when this one is decluttered.
  * @property {number} [glyphStart] Glyph instance start.
  * @property {number} [glyphCount] Glyph instance count.
+ * @property {import("./glyphLayout.js").PointLayout} [layout] Layout the glyphs
+ * are created from when needed, see `placeLabelGlyphs()`.
+ * @property {Array<number>} [hitColor] Hit color of those glyphs.
  * @property {number} [symbolIndex] Index into symbolInstances (stride `SYMBOL_STRIDE`).
  * @property {number} [iconIndex] Index into iconInstances (stride `ICON_STRIDE`).
  * @property {string} [text] Displayed text; used for fade continuity across tile zooms.

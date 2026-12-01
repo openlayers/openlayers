@@ -4,7 +4,10 @@
 import Geometry from '../../geom/Geometry.js';
 import {STYLE_STRIDE} from '../../render/webgpu/buffers.js';
 import {comparePaint} from '../../render/webgpu/drawOrder.js';
-import {extendGlyphBounds} from '../../render/webgpu/glyphLayout.js';
+import {
+  extendGlyphBounds,
+  placeLabelGlyphs,
+} from '../../render/webgpu/glyphLayout.js';
 import {imageBounds} from '../../render/webgpu/imageBounds.js';
 import {apply as applyTransform} from '../../transform.js';
 
@@ -189,6 +192,7 @@ function labelContainsPixel(
 ) {
   const pad = tolerance || 0;
   if (label.glyphCount) {
+    placeLabelGlyphs(glyphs, label);
     const bounds = [Infinity, Infinity, -Infinity, -Infinity];
     const start = label.glyphStart || 0;
     for (let g = 0; g < label.glyphCount; ++g) {
