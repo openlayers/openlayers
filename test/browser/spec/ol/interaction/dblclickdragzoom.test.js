@@ -102,6 +102,47 @@ describe('ol.interaction.DblClickDragZoom', function () {
       assert.strictEqual(view.getZoom(), 3.3219280948873626);
     });
 
+    it('still works after a pointerup arrived with a new pointerId', async function () {
+      // Some platforms assign a new pointerId when the target changes, so the
+      // pointerup of the first touch arrives with a different id. The map's
+      // event handler drops the stale pointer; the interaction must not keep it.
+      map.getViewport().dispatchEvent(
+        new PointerEvent('pointerdown', {
+          pointerId: 1,
+          clientX: 20,
+          clientY: 100,
+        }),
+      );
+      document.dispatchEvent(
+        new PointerEvent('pointerup', {
+          pointerId: 2,
+          clientX: 20,
+          clientY: 100,
+        }),
+      );
+
+      // let the double tap window of that touch pass
+      await new Promise((resolve) => setTimeout(resolve, 300));
+
+      const view = map.getView();
+      assert.strictEqual(view.getZoom(), 3);
+      const viewport = map.getViewport();
+      const tap = {pointerId: 3, clientX: 20, clientY: 100};
+      viewport.dispatchEvent(new PointerEvent('pointerdown', tap));
+      document.dispatchEvent(new PointerEvent('pointerup', tap));
+      viewport.dispatchEvent(new PointerEvent('pointerdown', tap));
+      document.dispatchEvent(
+        new PointerEvent('pointermove', {...tap, clientY: 80}),
+      );
+      document.dispatchEvent(
+        new PointerEvent('pointermove', {...tap, clientY: 60}),
+      );
+      document.dispatchEvent(
+        new PointerEvent('pointerup', {...tap, clientY: 50}),
+      );
+      assert.strictEqual(view.getZoom(), 3.3219280948873626);
+    });
+
     it('does zoom out', function () {
       const down1 = new PointerEvent('pointerdown', {
         clientX: 20,

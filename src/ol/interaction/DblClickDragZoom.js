@@ -83,12 +83,6 @@ class DblClickDragZoom extends Interaction {
     this.doubleTapTimeoutId_ = undefined;
 
     /**
-     * @type {!Object<string, PointerEvent>}
-     * @private
-     */
-    this.trackedPointers_ = {};
-
-    /**
      * @type {PointerEvent|null}
      * @private
      */
@@ -222,23 +216,17 @@ class DblClickDragZoom extends Interaction {
   }
 
   /**
+   * Adopt the pointer list maintained by the map's event handler, like
+   * `ol/interaction/Pointer` does. That list stays correct when a pointerup
+   * never reaches this interaction, e.g. when the platform assigns a new
+   * pointerId after the target changes. A local list would keep such a pointer
+   * forever, and the gesture could not start again.
    * @param {import("../MapBrowserEvent.js").default<PointerEvent>} mapBrowserEvent Event.
    * @private
    */
   updateTrackedPointers_(mapBrowserEvent) {
-    if (isPointerDraggingEvent(mapBrowserEvent)) {
-      const event = mapBrowserEvent.originalEvent;
-
-      const id = event.pointerId.toString();
-      if (mapBrowserEvent.type == MapBrowserEventType.POINTERUP) {
-        delete this.trackedPointers_[id];
-      } else if (mapBrowserEvent.type == MapBrowserEventType.POINTERDOWN) {
-        this.trackedPointers_[id] = event;
-      } else if (id in this.trackedPointers_) {
-        // update only when there was a pointerdown event for this pointer
-        this.trackedPointers_[id] = event;
-      }
-      this.targetPointers = Object.values(this.trackedPointers_);
+    if (mapBrowserEvent.activePointers) {
+      this.targetPointers = mapBrowserEvent.activePointers;
     }
   }
 
@@ -267,20 +255,6 @@ class DblClickDragZoom extends Interaction {
     this.handlingDoubleDownSequence_ = false;
     this.doubleTapTimeoutId_ = undefined;
   }
-}
-
-/**
- * @param {import("../MapBrowserEvent.js").default} mapBrowserEvent Event.
- * @return {boolean} Whether the event is a pointerdown, pointerdrag
- *     or pointerup event.
- */
-function isPointerDraggingEvent(mapBrowserEvent) {
-  const type = mapBrowserEvent.type;
-  return (
-    type === MapBrowserEventType.POINTERDOWN ||
-    type === MapBrowserEventType.POINTERDRAG ||
-    type === MapBrowserEventType.POINTERUP
-  );
 }
 
 export default DblClickDragZoom;
