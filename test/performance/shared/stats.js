@@ -17,6 +17,8 @@ export const STALL_MS = 100;
  * @property {number} worstGapMs Longest presented-frame interval.
  * @property {number} longTasks Main-thread tasks longer than {@link LONG_TASK_MS}.
  * @property {number} blockingMs Time those tasks ran beyond {@link LONG_TASK_MS}.
+ * @property {number} [renderMs] Mean render time per presented frame.
+ * @property {number} [renderP95Ms] 95th percentile of that time.
  */
 
 /**
@@ -37,16 +39,33 @@ export function median(samples) {
 }
 
 /**
+ * @param {Array<number>} samples Samples.
+ * @param {number} share Share of the samples at or below the result, 0 to 1.
+ * @return {number} Percentile, by nearest rank.
+ */
+function percentile(samples, share) {
+  const sorted = samples.slice().sort((a, b) => a - b);
+  return sorted[Math.max(0, Math.ceil(sorted.length * share) - 1)];
+}
+
+/**
  * Classifies presented-frame gaps relative to the measured display interval.
  * @param {Array<number>} gaps Milliseconds between presented frames.
  * @param {number} displayMs Measured display interval.
  * @param {Array<number>} [longTaskMs] Durations of the long main-thread tasks.
+ * @param {Array<number>} [renderMs] Render time of each presented frame.
  * @return {FrameExperience} Experience summary.
  */
-export function frameExperience(gaps, displayMs, longTaskMs = []) {
+export function frameExperience(
+  gaps,
+  displayMs,
+  longTaskMs = [],
+  renderMs = [],
+) {
   const interval = displayMs > 0 ? displayMs : DEFAULT_DISPLAY_MS;
   const stallGaps = gaps.filter((gap) => gap > STALL_MS);
-  return {
+  /** @type {FrameExperience} */
+  const experience = {
     frames: gaps.length,
     displayMs: interval,
     lateFrames: gaps.filter((gap) => gap > interval * 1.5).length,
@@ -59,4 +78,10 @@ export function frameExperience(gaps, displayMs, longTaskMs = []) {
     longTasks: longTaskMs.length,
     blockingMs: longTaskMs.reduce((sum, ms) => sum + (ms - LONG_TASK_MS), 0),
   };
+  if (renderMs.length) {
+    experience.renderMs =
+      renderMs.reduce((sum, ms) => sum + ms, 0) / renderMs.length;
+    experience.renderP95Ms = percentile(renderMs, 0.95);
+  }
+  return experience;
 }
