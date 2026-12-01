@@ -117,6 +117,7 @@ function createReply() {
     fillExtrusions: new ArrayBuffer(0),
     strokePositions: new ArrayBuffer(0),
     strokeAttributes: new ArrayBuffer(0),
+    strokeOffsets: new ArrayBuffer(0),
     strokeStyles: new ArrayBuffer(0),
     strokeIndices: new ArrayBuffer(0),
     styles: new ArrayBuffer(0),

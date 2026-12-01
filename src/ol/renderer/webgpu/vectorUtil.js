@@ -194,6 +194,11 @@ export class VectorGpuBuffers extends Disposable {
     /**
      * @type {GPUBuffer|null}
      */
+    this.strokeOffsetBuffer = null;
+
+    /**
+     * @type {GPUBuffer|null}
+     */
     this.strokeStyleBuffer = null;
 
     /**
@@ -237,6 +242,13 @@ export class VectorGpuBuffers extends Disposable {
         buffers.strokeAttributes,
         vertex,
       );
+      if (buffers.strokeOffsets.length) {
+        this.strokeOffsetBuffer = this.create_(
+          helper,
+          buffers.strokeOffsets,
+          vertex,
+        );
+      }
       this.strokeStyleBuffer = this.create_(
         helper,
         buffers.strokeStyles,
@@ -308,6 +320,11 @@ export class VectorGpuBuffers extends Disposable {
      * @type {GPUBuffer|null}
      */
     this.strokeWarpedAttributeBuffer = null;
+
+    /**
+     * @type {GPUBuffer|null}
+     */
+    this.strokeWarpedOffsetBuffer = null;
   }
 
   /**
@@ -449,6 +466,18 @@ export class VectorGpuBuffers extends Disposable {
       }
       if (this.strokeAttributeBuffer) {
         retire.push(this.strokeAttributeBuffer);
+      }
+      if (this.strokeOffsetBuffer) {
+        // Offsets turn with the line, as its normals do.
+        const offsets = dispatch(
+          this.strokeVertexCount,
+          this.strokePositionBuffer,
+          this.strokeOffsetBuffer,
+          true,
+          3,
+        );
+        this.strokeWarpedOffsetBuffer = offsets.outAttributes;
+        retire.push(offsets.outPositions, this.strokeOffsetBuffer);
       }
     }
 
@@ -662,12 +691,14 @@ export class VectorGpuBuffers extends Disposable {
     this.fillIndexBuffer = null;
     this.strokePositionBuffer = null;
     this.strokeAttributeBuffer = null;
+    this.strokeOffsetBuffer = null;
     this.strokeStyleBuffer = null;
     this.strokeIndexBuffer = null;
     this.styleBuffer = null;
     this.fillWarpedBuffer = null;
     this.strokeWarpedBuffer = null;
     this.strokeWarpedAttributeBuffer = null;
+    this.strokeWarpedOffsetBuffer = null;
   }
 }
 
@@ -979,6 +1010,53 @@ function createFillPipelines(helper, name, module, positions) {
 }
 
 /**
+ * Creates a stroke pipeline, and one suffixed `-offset` for batches with line
+ * offsets, which have an offset buffer.
+ * @param {import("../../webgpu/Helper.js").default} helper Helper.
+ * @param {string} name Pipeline name.
+ * @param {GPUShaderModule} module Stroke shader.
+ * @param {GPUVertexBufferLayout} positions Position buffer layout.
+ */
+function createStrokePipelines(helper, name, module, positions) {
+  /** @type {Array<GPUVertexBufferLayout>} */
+  const buffers = [
+    positions,
+    {
+      arrayStride: 20,
+      attributes: [
+        {shaderLocation: 1, offset: 0, format: 'float32x4'},
+        {shaderLocation: 3, offset: 16, format: 'float32'},
+      ],
+    },
+    {
+      arrayStride: 4,
+      attributes: [{shaderLocation: 2, offset: 0, format: 'uint32'}],
+    },
+  ];
+  /** @type {GPUVertexBufferLayout} */
+  const offsets = {
+    arrayStride: 12,
+    attributes: [{shaderLocation: 4, offset: 0, format: 'float32x3'}],
+  };
+  for (const offset of [false, true]) {
+    helper.getRenderPipeline(offset ? name + '-offset' : name, {
+      layout: 'auto',
+      vertex: {
+        module,
+        entryPoint: offset ? 'vs_offset' : 'vs_main',
+        buffers: offset ? [...buffers, offsets] : buffers,
+      },
+      fragment: {
+        module,
+        entryPoint: 'fs_main',
+        targets: [{format: helper.getFormat(), blend: BLEND}],
+      },
+      primitive: {topology: 'triangle-list'},
+    });
+  }
+}
+
+/**
  * @param {import("../../webgpu/Helper.js").default} helper Helper.
  */
 export function createVectorPipelines(helper) {
@@ -1009,71 +1087,24 @@ export function createVectorPipelines(helper) {
     },
   );
 
-  const strokeWarpedModule = helper.createShaderModule(
-    VECTOR_STROKE_WARPED_SHADER,
+  createStrokePipelines(
+    helper,
+    'vector-stroke-warped',
+    helper.createShaderModule(VECTOR_STROKE_WARPED_SHADER),
+    {
+      arrayStride: 16,
+      attributes: [{shaderLocation: 0, offset: 0, format: 'float32x3'}],
+    },
   );
-  helper.getRenderPipeline('vector-stroke-warped', {
-    layout: 'auto',
-    vertex: {
-      module: strokeWarpedModule,
-      entryPoint: 'vs_main',
-      buffers: [
-        {
-          arrayStride: 16,
-          attributes: [{shaderLocation: 0, offset: 0, format: 'float32x3'}],
-        },
-        {
-          arrayStride: 20,
-          attributes: [
-            {shaderLocation: 1, offset: 0, format: 'float32x4'},
-            {shaderLocation: 3, offset: 16, format: 'float32'},
-          ],
-        },
-        {
-          arrayStride: 4,
-          attributes: [{shaderLocation: 2, offset: 0, format: 'uint32'}],
-        },
-      ],
+  createStrokePipelines(
+    helper,
+    'vector-stroke',
+    helper.createShaderModule(VECTOR_STROKE_SHADER),
+    {
+      arrayStride: 4,
+      attributes: [{shaderLocation: 0, offset: 0, format: 'sint16x2'}],
     },
-    fragment: {
-      module: strokeWarpedModule,
-      entryPoint: 'fs_main',
-      targets: [{format, blend: BLEND}],
-    },
-    primitive: {topology: 'triangle-list'},
-  });
-
-  const strokeModule = helper.createShaderModule(VECTOR_STROKE_SHADER);
-  helper.getRenderPipeline('vector-stroke', {
-    layout: 'auto',
-    vertex: {
-      module: strokeModule,
-      entryPoint: 'vs_main',
-      buffers: [
-        {
-          arrayStride: 4,
-          attributes: [{shaderLocation: 0, offset: 0, format: 'sint16x2'}],
-        },
-        {
-          arrayStride: 20,
-          attributes: [
-            {shaderLocation: 1, offset: 0, format: 'float32x4'},
-            {shaderLocation: 3, offset: 16, format: 'float32'},
-          ],
-        },
-        {
-          arrayStride: 4,
-          attributes: [{shaderLocation: 2, offset: 0, format: 'uint32'}],
-        },
-      ],
-    },
-    fragment: {
-      module: strokeModule,
-      entryPoint: 'fs_main',
-      targets: [{format, blend: BLEND}],
-    },
-    primitive: {topology: 'triangle-list'},
-  });
+  );
 
   const symbolModule = helper.createShaderModule(SYMBOL_SHADER);
   helper.getRenderPipeline('vector-symbol', {
@@ -1273,7 +1304,12 @@ export function drawStrokes(helper, gpu, start = 0, count, encoder, state) {
     return;
   }
   const warped = gpu.warped && gpu.strokeWarpedBuffer;
-  const name = warped ? 'vector-stroke-warped' : 'vector-stroke';
+  const offsets = warped
+    ? gpu.strokeWarpedOffsetBuffer
+    : gpu.strokeOffsetBuffer;
+  const name =
+    (warped ? 'vector-stroke-warped' : 'vector-stroke') +
+    (offsets ? '-offset' : '');
   const pipeline = helper.getRenderPipeline(name, /** @type {any} */ ({}));
   const pass = encoder || helper.getRenderPass();
   if (!state || state.pipeline !== pipeline) {
@@ -1292,6 +1328,9 @@ export function drawStrokes(helper, gpu, start = 0, count, encoder, state) {
     warped ? gpu.strokeWarpedAttributeBuffer : gpu.strokeAttributeBuffer,
   );
   pass.setVertexBuffer(2, gpu.strokeStyleBuffer);
+  if (offsets) {
+    pass.setVertexBuffer(3, offsets);
+  }
   pass.setIndexBuffer(gpu.strokeIndexBuffer, 'uint32');
   pass.drawIndexed(indexCount, 1, start);
 }

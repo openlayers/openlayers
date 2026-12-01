@@ -423,6 +423,7 @@ function getBuildPlan(source, frameState, viewExtent, onScreen) {
       sourceProj,
       targetProj: viewProj,
       maxEdge: viewCut > 0 ? viewCut : 0,
+      resolution: sourceResolution,
       projectToTarget: (coord) => {
         const projected = transformFn(coord);
         if (!projected || !isFinite(projected[0]) || !isFinite(projected[1])) {
@@ -440,6 +441,7 @@ function getBuildPlan(source, frameState, viewExtent, onScreen) {
  * @property {import("../../proj/Projection.js").default} sourceProj Source projection.
  * @property {import("../../proj/Projection.js").default} targetProj Target projection.
  * @property {number} maxEdge Target distance treated as a projection cut.
+ * @property {number} resolution Source units per pixel.
  * @property {function(import("../../coordinate.js").Coordinate): (import("../../coordinate.js").Coordinate|null)} projectToTarget Source to target.
  */
 
@@ -1246,6 +1248,10 @@ class WebGPUVectorLayerRenderer extends WebGPULayerRenderer {
             warpGrid: this.warpGridFor_(plan.warp),
             warpExtent: plan.warp.extent,
             maxTargetError: frameState.viewState.resolution,
+            squaredTolerance: getSquaredRenderTolerance(
+              plan.warp.resolution,
+              frameState.pixelRatio,
+            ),
           }
         : {
             ...plan.tessellate,
