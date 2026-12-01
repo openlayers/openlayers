@@ -130,6 +130,12 @@ class DblClickDragZoom extends Interaction {
       if (mapBrowserEvent.type == MapBrowserEventType.POINTERDOWN) {
         if (this.handlingDoubleDownSequence_) {
           this.handlingDoubleDownSequence_ = false;
+          // The double tap is complete. A timer left pending would treat the
+          // first tap of the next gesture as the second tap of this one.
+          if (this.doubleTapTimeoutId_ !== undefined) {
+            clearTimeout(this.doubleTapTimeoutId_);
+            this.doubleTapTimeoutId_ = undefined;
+          }
           const handled = this.handleDownEvent(mapBrowserEvent);
           this.handlingDownUpSequence_ = handled;
           stopEvent = this.stopDown(handled);
