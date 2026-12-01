@@ -40,6 +40,14 @@ export async function setup(target, params) {
   let firstRun = true;
   return {
     run: (signal) => {
+      const phases = createNavigationPhases(
+        map.getView(),
+        versatilesCenter,
+        versatilesZoom,
+      );
+      // At the start position before clearing, so the tiles of the previous
+      // run's end position are not loaded and drawn again.
+      phases[0].apply(0);
       if (firstRun) {
         firstRun = false;
       } else {
@@ -49,11 +57,7 @@ export async function setup(target, params) {
       return runFlight({
         map,
         layer,
-        phases: createNavigationPhases(
-          map.getView(),
-          versatilesCenter,
-          versatilesZoom,
-        ),
+        phases,
         framesPerPhase: config.framesPerPhase,
         warmup: config.warmup,
         config,
