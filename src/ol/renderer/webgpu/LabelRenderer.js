@@ -2,8 +2,38 @@
  * @module ol/renderer/webgpu/LabelRenderer
  */
 import Disposable from '../../Disposable.js';
-import {packGlyphInstances} from '../../render/webgpu/glyphLayout.js';
+import {
+  GLYPH_INSTANCE_STRIDE,
+  packGlyphInstances,
+} from '../../render/webgpu/glyphLayout.js';
+import {fadeClock, LABEL_FADE_DURATION} from '../../render/webgpu/labelFade.js';
 import {ICON_STRIDE, SYMBOL_STRIDE} from './vectorUtil.js';
+
+/**
+ * Label sets with more glyphs only keep the glyphs of shown and fading labels
+ * on the GPU.
+ * @type {number}
+ */
+const MIN_COMPACT_GLYPHS = 8192;
+
+/**
+ * @param {Array<number>} values Ascending values.
+ * @param {number} value Value.
+ * @return {number} Index of the first value not below `value`.
+ */
+function lowerBound(values, value) {
+  let low = 0;
+  let high = values.length;
+  while (low < high) {
+    const mid = (low + high) >> 1;
+    if (values[mid] < value) {
+      low = mid + 1;
+    } else {
+      high = mid;
+    }
+  }
+  return low;
+}
 
 /**
  * @classdesc
@@ -12,7 +42,8 @@ import {ICON_STRIDE, SYMBOL_STRIDE} from './vectorUtil.js';
  * Instance data is uploaded once and then left alone. What a frame can change
  * cheaply is a transition triple per instance: start opacity, target opacity,
  * and transition start time. The shader interpolates it without per-frame
- * buffer uploads.
+ * buffer uploads. Of a large label set, only the glyphs of shown and fading
+ * labels are uploaded, again whenever those labels change.
  *
  * Keeping this per tile means a tile entering the view uploads only its own
  * glyphs instead of forcing every visible label to be repacked.
@@ -88,6 +119,56 @@ class LabelRenderer extends Disposable {
      * @type {Uint32Array}
      */
     this.glyphHaloPrefix_ = new Uint32Array(0);
+
+    /**
+     * Font atlas page of each uploaded glyph.
+     * @private
+     * @type {Uint16Array}
+     */
+    this.glyphPages_ = new Uint16Array(0);
+
+    /**
+     * Only the glyphs of shown and fading labels are uploaded.
+     * @private
+     * @type {boolean}
+     */
+    this.compact_ = false;
+
+    /**
+     * Labels with glyphs, in glyph order. Only when `compact_`.
+     * @private
+     * @type {Uint32Array}
+     */
+    this.glyphLabels_ = new Uint32Array(0);
+
+    /**
+     * First glyph of each uploaded label, ascending. Only when `compact_`.
+     * @private
+     * @type {Array<number>}
+     */
+    this.uploadedStarts_ = [];
+
+    /**
+     * Where the glyphs of each uploaded label are in the GPU buffer, and the
+     * uploaded glyph count at the end. Only when `compact_`.
+     * @private
+     * @type {Array<number>}
+     */
+    this.uploadedOffsets_ = [0];
+
+    /**
+     * Glyphs the GPU buffers have room for. Only when `compact_`.
+     * @private
+     * @type {number}
+     */
+    this.glyphCapacity_ = 0;
+
+    /**
+     * Changes when draws recorded for this set no longer apply.
+     * @private
+     * @type {number}
+     */
+    this.drawVersion_ = 0;
 
     /**
      * @private
@@ -166,24 +247,132 @@ class LabelRenderer extends Disposable {
       this.iconOpacity_ = new Float32Array(this.iconCount_ * 3);
       this.iconOpacityBuffer_ = helper.createBuffer(this.iconOpacity_, usage);
     }
-    if (this.glyphCount_) {
-      // Same origin as the symbol anchors and the geometry grid. The draw
-      // matrix adds it back; packing the absolute coordinate here is what
-      // makes labels shake at high zoom.
-      const originX = buffers.grid ? buffers.grid.originX : 0;
-      const originY = buffers.grid ? buffers.grid.originY : 0;
-      this.glyphBuffer_ = helper.createBuffer(
-        packGlyphInstances(buffers.glyphs, undefined, originX, originY),
-        usage,
-      );
-      this.glyphOpacity_ = new Float32Array(this.glyphCount_ * 3);
-      this.glyphOpacityBuffer_ = helper.createBuffer(this.glyphOpacity_, usage);
-      this.glyphHaloPrefix_ = new Uint32Array(this.glyphCount_ + 1);
-      for (let i = 0; i < this.glyphCount_; ++i) {
-        this.glyphHaloPrefix_[i + 1] =
-          this.glyphHaloPrefix_[i] + (buffers.glyphs[i].hasHalo ? 1 : 0);
+    this.compact_ = this.glyphCount_ > MIN_COMPACT_GLYPHS;
+    if (this.compact_) {
+      const labels = buffers.labels;
+      const glyphLabels = [];
+      for (let i = 0; i < labels.length; ++i) {
+        if (labels[i].glyphCount) {
+          glyphLabels.push(i);
+        }
       }
+      glyphLabels.sort(
+        (a, b) => (labels[a].glyphStart || 0) - (labels[b].glyphStart || 0),
+      );
+      this.glyphLabels_ = new Uint32Array(glyphLabels);
+      return;
     }
+    if (this.glyphCount_) {
+      this.glyphOpacity_ = new Float32Array(this.glyphCount_ * 3);
+      this.uploadGlyphs_(helper, buffers.glyphs, this.glyphOpacity_);
+    }
+  }
+
+  /**
+   * @param {import("../../webgpu/Helper.js").default} helper Helper.
+   * @param {Array<import("../../render/webgpu/glyphLayout.js").GlyphInstance>} glyphs Glyphs.
+   * @param {Float32Array} opacities Transition of each glyph.
+   * @private
+   */
+  uploadGlyphs_(helper, glyphs, opacities) {
+    const buffers =
+      /** @type {import("../../render/webgpu/buffers.js").VectorBuffers} */ (
+        this.buffers_
+      );
+    const count = glyphs.length;
+    // Same origin as the symbol anchors and the geometry grid. The draw
+    // matrix adds it back; packing the absolute coordinate here is what
+    // makes labels shake at high zoom.
+    const originX = buffers.grid ? buffers.grid.originX : 0;
+    const originY = buffers.grid ? buffers.grid.originY : 0;
+    const instances = packGlyphInstances(glyphs, undefined, originX, originY);
+    this.glyphPages_ = new Uint16Array(count);
+    this.glyphHaloPrefix_ = new Uint32Array(count + 1);
+    for (let i = 0; i < count; ++i) {
+      this.glyphPages_[i] = glyphs[i].page || 0;
+      this.glyphHaloPrefix_[i + 1] =
+        this.glyphHaloPrefix_[i] + (glyphs[i].hasHalo ? 1 : 0);
+    }
+    if (this.glyphBuffer_ && count <= this.glyphCapacity_) {
+      helper.writeBuffer(this.glyphBuffer_, instances);
+      helper.writeBuffer(
+        /** @type {GPUBuffer} */ (this.glyphOpacityBuffer_),
+        opacities,
+      );
+      return;
+    }
+    this.glyphBuffer_?.destroy();
+    this.glyphOpacityBuffer_?.destroy();
+    const usage = GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST;
+    if (!this.compact_) {
+      this.glyphBuffer_ = helper.createBuffer(instances, usage);
+      this.glyphOpacityBuffer_ = helper.createBuffer(opacities, usage);
+      return;
+    }
+    // Room to grow, so most changes only write.
+    const capacity = Math.max(1024, Math.ceil(count * 1.5));
+    const paddedInstances = new Float32Array(capacity * GLYPH_INSTANCE_STRIDE);
+    paddedInstances.set(instances);
+    const paddedOpacities = new Float32Array(capacity * 3);
+    paddedOpacities.set(opacities);
+    this.glyphBuffer_ = helper.createBuffer(paddedInstances, usage);
+    this.glyphOpacityBuffer_ = helper.createBuffer(paddedOpacities, usage);
+    this.glyphCapacity_ = capacity;
+  }
+
+  /**
+   * Upload the glyphs of the labels that are shown or still fading.
+   * @param {import("../../webgpu/Helper.js").default} helper Helper.
+   * @private
+   */
+  uploadShownGlyphs_(helper) {
+    const buffers =
+      /** @type {import("../../render/webgpu/buffers.js").VectorBuffers} */ (
+        this.buffers_
+      );
+    const labels = buffers.labels;
+    const transitions = this.labelOpacity_;
+    // A label that just finished fading out may be dropped a frame early.
+    const fadedBefore = fadeClock(Date.now()) - LABEL_FADE_DURATION - 100;
+    /** @type {Array<import("../../render/webgpu/glyphLayout.js").GlyphInstance>} */
+    const glyphs = [];
+    /** @type {Array<number>} */
+    const opacities = [];
+    const starts = [];
+    const offsets = [0];
+    for (const i of this.glyphLabels_) {
+      const startOpacity = transitions[i * 3];
+      const targetOpacity = transitions[i * 3 + 1];
+      const startTime = transitions[i * 3 + 2];
+      if (
+        targetOpacity <= 0 &&
+        (startOpacity <= 0 || startTime < fadedBefore)
+      ) {
+        continue;
+      }
+      const label = labels[i];
+      const start = label.glyphStart || 0;
+      const count = /** @type {number} */ (label.glyphCount);
+      for (let g = start; g < start + count; ++g) {
+        glyphs.push(buffers.glyphs[g]);
+        opacities.push(startOpacity, targetOpacity, startTime);
+      }
+      starts.push(start);
+      offsets.push(glyphs.length);
+    }
+    this.uploadedStarts_ = starts;
+    this.uploadedOffsets_ = offsets;
+    ++this.drawVersion_;
+    if (glyphs.length) {
+      this.uploadGlyphs_(helper, glyphs, new Float32Array(opacities));
+    }
+  }
+
+  /**
+   * @return {number} Changes when draws recorded for this set no longer apply.
+   */
+  getDrawVersion() {
+    return this.drawVersion_;
   }
 
   /**
@@ -252,13 +441,16 @@ class LabelRenderer extends Disposable {
     let iconMax = -1;
     let glyphMin = Infinity;
     let glyphMax = -1;
+    let glyphsChanged = false;
     for (const i of this.dirtyLabels_) {
       const transitionOffset = i * 3;
       const startOpacity = this.labelOpacity_[transitionOffset];
       const targetOpacity = this.labelOpacity_[transitionOffset + 1];
       const startTime = this.labelOpacity_[transitionOffset + 2];
       const label = buffers.labels[i];
-      if (label.glyphCount) {
+      if (label.glyphCount && this.compact_) {
+        glyphsChanged = true;
+      } else if (label.glyphCount) {
         const start = label.glyphStart || 0;
         for (let g = start; g < start + label.glyphCount; ++g) {
           const offset = g * 3;
@@ -296,6 +488,9 @@ class LabelRenderer extends Disposable {
         this.symbolOpacity_.subarray(symbolMin * 3, symbolMax * 3),
         symbolMin * 3 * 4,
       );
+    }
+    if (glyphsChanged) {
+      this.uploadShownGlyphs_(helper);
     }
     if (this.glyphOpacityBuffer_ && glyphMax > glyphMin) {
       helper.writeBuffer(
@@ -437,17 +632,24 @@ class LabelRenderer extends Disposable {
       pass.draw(4, instanceCount, 0, firstInstance);
       return;
     }
-    if (!this.glyphCount_ || !this.glyphBuffer_ || !this.buffers_) {
+    if (!this.glyphBuffer_) {
       return;
     }
-    const end = Math.min(firstInstance + instanceCount, this.glyphCount_);
-    atlas.upload(helper);
-    const glyphs = this.buffers_.glyphs;
     let start = firstInstance;
+    let end = Math.min(firstInstance + instanceCount, this.glyphCount_);
+    if (this.compact_) {
+      // The uploaded glyphs of the labels in the range.
+      const starts = this.uploadedStarts_;
+      const offsets = this.uploadedOffsets_;
+      start = offsets[lowerBound(starts, start)];
+      end = offsets[lowerBound(starts, end)];
+    }
+    atlas.upload(helper);
+    const pages = this.glyphPages_;
     while (start < end) {
-      const page = glyphs[start].page || 0;
+      const page = pages[start];
       let stop = start + 1;
-      while (stop < end && (glyphs[stop].page || 0) === page) {
+      while (stop < end && pages[stop] === page) {
         ++stop;
       }
       const atlasTexture = atlas.getTexture(page, fontGeneration);
@@ -563,6 +765,12 @@ class LabelRenderer extends Disposable {
     this.glyphBuffer_ = null;
     this.glyphOpacityBuffer_ = null;
     this.glyphHaloPrefix_ = new Uint32Array(0);
+    this.glyphPages_ = new Uint16Array(0);
+    this.glyphLabels_ = new Uint32Array(0);
+    this.uploadedStarts_ = [];
+    this.uploadedOffsets_ = [0];
+    this.glyphCapacity_ = 0;
+    ++this.drawVersion_;
     this.symbolCount_ = 0;
     this.iconCount_ = 0;
     this.glyphCount_ = 0;
