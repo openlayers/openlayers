@@ -33,6 +33,19 @@ export const REPORT_METRICS = [
     aggregate: 'mean',
   },
   {
+    key: 'renderMs',
+    label: 'Render time (ms)',
+    unit: 'ms',
+    aggregate: 'mean',
+  },
+  {
+    key: 'renderP95Ms',
+    label: 'Render time, 95th percentile (ms)',
+    unit: 'ms',
+    aggregate: 'mean',
+  },
+  // Cases with a settle phase only.
+  {
     key: 'settleMs',
     label: 'Settle time (ms)',
     unit: 'ms',
@@ -104,7 +117,7 @@ function percent(part, whole) {
 
 /**
  * @param {Array<Object>} results Flights or phases, each with an `experience`
- * and an optional `settleMs`.
+ * and, where it was measured, a `settleMs`.
  * @return {Object} Comparable metrics.
  */
 function summarizeExperiences(results) {
@@ -132,9 +145,24 @@ function summarizeExperiences(results) {
     blockingMs: mean(
       experiences.map((experience) => experience.blockingMs ?? 0),
     ),
-    settleMs: mean(results.map((result) => result.settleMs ?? 0)),
+    ...meanOfMeasured('renderMs', experiences),
+    ...meanOfMeasured('renderP95Ms', experiences),
+    ...meanOfMeasured('settleMs', results),
     ...summarizeGpuUsage(results),
   };
+}
+
+/**
+ * @param {string} key Metric key.
+ * @param {Array<Object>} results Objects that may have the metric.
+ * @return {Object<string, number>} Mean of the metric, or nothing unless every
+ * result has it.
+ */
+function meanOfMeasured(key, results) {
+  if (!results.every((result) => typeof result[key] === 'number')) {
+    return {};
+  }
+  return {[key]: mean(results.map((result) => result[key]))};
 }
 
 /**
