@@ -115,6 +115,7 @@ describe('ol/renderer/webgpu/VectorTileLayer', () => {
     const tileGrid = source.getTileGridForProjection(projection);
     return /** @type {any} */ ({
       extent: tileGrid.getTileCoordExtent([0, 0, 0]),
+      index: 0,
       pixelRatio: 1,
       wantedTiles: {},
       viewHints: [0, 0],
@@ -142,6 +143,7 @@ describe('ol/renderer/webgpu/VectorTileLayer', () => {
     let batches = renderer.collectBatches_(frameState);
     for (let i = 0; i < 200 && batches.length < expected; ++i) {
       await new Promise((resolve) => setTimeout(resolve, 10));
+      ++frameState.index;
       batches = renderer.collectBatches_(frameState);
     }
     return batches;
@@ -198,10 +200,7 @@ describe('ol/renderer/webgpu/VectorTileLayer', () => {
       getCacheKey(source, sourceKey, 0, 0, 0),
       loadedTile(0, 0, 0),
     );
-    const frameState = frameAtZ(1);
-    frameState.index = 1;
-
-    const batches = await collectBatches(frameState, 2);
+    const batches = await collectBatches(frameAtZ(1), 2);
 
     const tileGrid = source.getTileGridForProjection(projection);
     const current = batches.find((batch) => /^1\/0\/0\//.test(batch.key));
