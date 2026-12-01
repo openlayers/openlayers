@@ -5,6 +5,7 @@ import Disposable from '../../Disposable.js';
 import {
   GLYPH_INSTANCE_STRIDE,
   packGlyphInstances,
+  placeLabelGlyphs,
 } from '../../render/webgpu/glyphLayout.js';
 import {fadeClock, LABEL_FADE_DURATION} from '../../render/webgpu/labelFade.js';
 import {ICON_STRIDE, SYMBOL_STRIDE} from './vectorUtil.js';
@@ -263,6 +264,9 @@ class LabelRenderer extends Disposable {
       return;
     }
     if (this.glyphCount_) {
+      for (const label of buffers.labels) {
+        placeLabelGlyphs(buffers.glyphs, label);
+      }
       this.glyphOpacity_ = new Float32Array(this.glyphCount_ * 3);
       this.uploadGlyphs_(helper, buffers.glyphs, this.glyphOpacity_);
     }
@@ -351,6 +355,7 @@ class LabelRenderer extends Disposable {
         continue;
       }
       const label = labels[i];
+      placeLabelGlyphs(buffers.glyphs, label);
       const start = label.glyphStart || 0;
       const count = /** @type {number} */ (label.glyphCount);
       for (let g = start; g < start + count; ++g) {
