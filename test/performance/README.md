@@ -25,7 +25,9 @@ The report metrics are smaller-is-better:
 | Worst frame | Longest presented-frame gap | Maximum |
 | Long tasks | Main-thread tasks longer than 50 milliseconds, as the Long Tasks API reports them | Mean |
 | Blocking time (ms) | Time those tasks ran beyond 50 milliseconds | Mean |
-| Settle time (ms) | Time until the first `rendercomplete` after the last navigation, which includes tile detail catching up | Mean |
+| Render time (ms) | Main-thread time per presented frame that the map spends rendering, from `precompose` to `postrender` | Mean |
+| Render time, 95th percentile (ms) | Render time that 95% of the presented frames stay within | Mean |
+| Settle time (ms) | Time until the first `rendercomplete` after the last navigation; see below | Mean |
 | Peak GPU memory (MB) | Largest size of the live WebGPU buffers and textures during the flight | Maximum |
 | Retained GPU memory (MB) | Size of the live WebGPU buffers and textures when the flight ends | Maximum |
 | GPU allocations | Buffers and textures created during the flight | Mean |
@@ -34,6 +36,10 @@ The report metrics are smaller-is-better:
 | Texture uploads (MB) | Bytes written with `writeTexture` and `copyExternalImageToTexture` | Mean |
 
 The GPU metrics are reported only for cases that submit WebGPU work. `shared/gpu-counters.js` wraps the WebGPU methods to count them. Live memory is the size of buffers and textures that were created and not yet destroyed, so a resource dropped without `destroy()` stays counted. Texture sizes include every mip level and sample. The canvas context's own textures are not counted. Retained memory that grows from one run to the next points to a leak. These counts are much less noisy than the frame metrics, but style evaluation that is split up to fit the frame budget still depends on machine speed, so they can still vary a little between runs and machines.
+
+Render time is measured the same way for the Canvas 2D and WebGPU renderers. It leaves out main-thread work between render frames, such as handling loaded tiles and worker results, and the time the GPU takes to execute the submitted work.
+
+Settle time is only measured by cases with a `settle` phase. Other cases leave it out, and the page and the command-line comparison show `—`. It ends when the map stops changing, so it includes tile detail catching up and any animation still running. The WebGPU renderers fade labels in and out over 200 milliseconds, which counts towards it; the Canvas 2D renderer has no such fade. Keep this in mind when comparing the two.
 
 Frame classification uses the display interval measured at the start of a flight. Pass `--display-hz` when the page is busy loading while it measures, or the interval is too long and missed frames are undercounted.
 
