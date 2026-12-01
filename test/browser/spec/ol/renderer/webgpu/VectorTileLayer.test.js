@@ -239,6 +239,28 @@ describe('ol/renderer/webgpu/VectorTileLayer', () => {
     assert.deepEqual(coords, ['1/0/0', '1/0/1', '1/1/0', '1/1/1']);
   });
 
+  it('draws cached grandchild tiles when zooming out past a level', async () => {
+    source.getTile = function (z, x, y) {
+      return idleTile(z, x, y);
+    };
+    const sourceKey = source.getKey();
+    for (let x = 0; x <= 1; ++x) {
+      for (let y = 0; y <= 1; ++y) {
+        renderer.renderTiles_.set(
+          getCacheKey(source, sourceKey, 2, x, y),
+          loadedTile(2, x, y),
+        );
+      }
+    }
+
+    const batches = await collectBatches(frameAtZ(0), 4);
+
+    const coords = batches
+      .map((batch) => batch.key.split('/').slice(0, 3).join('/'))
+      .sort();
+    assert.deepEqual(coords, ['2/0/0', '2/0/1', '2/1/0', '2/1/1']);
+  });
+
   it('keeps drawing tiles with their labels while fonts change', async () => {
     source.getTile = function (z, x, y) {
       return loadedTile(z, x, y);
