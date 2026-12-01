@@ -41,7 +41,7 @@ describe('ol/layer/WebGPUTile', () => {
       texture: {},
       tile: {tileCoord: parentCoord},
     };
-    const cacheKey = `${getUid(source)},${source.getKey()},${getTileCoordKey(parentCoord)}`;
+    const cacheKey = `${getUid(source)},${source.getKey()}#0,${getTileCoordKey(parentCoord)}`;
     renderer.tileRepresentationCache.set(cacheKey, parentRep);
 
     const lookup = {tileIds: new Set(), representationsByZ: {}};
