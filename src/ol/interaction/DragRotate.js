@@ -21,11 +21,21 @@ import PointerInteraction from './Pointer.js';
 
 /**
  * @classdesc
- * Allows the user to rotate the map by clicking and dragging on the map,
- * normally combined with a {@link module:ol/events/condition} that limits
- * it to when the alt and shift keys are held down.
+ * Allows the user to rotate the map by clicking and dragging. The default
+ * {@link module:ol/events/condition.altShiftKeysOnly condition} requires
+ * Alt+Shift (Option+Shift on macOS).
  *
  * This interaction is only supported for mouse devices.
+ *
+ * To rotate with Alt alone (Option on macOS), use the
+ * {@link module:ol/events/condition.altKeyOnly} condition:
+ *
+ * ```js
+ * import {altKeyOnly} from 'ol/events/condition.js';
+ * import DragRotate from 'ol/interaction/DragRotate.js';
+ *
+ * const dragRotate = new DragRotate({condition: altKeyOnly});
+ * ```
  * @api
  */
 class DragRotate extends PointerInteraction {
