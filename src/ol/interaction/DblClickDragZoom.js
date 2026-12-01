@@ -206,6 +206,28 @@ class DblClickDragZoom extends Interaction {
   }
 
   /**
+   * Deactivating the interaction during a gesture ends the gesture. Otherwise
+   * the view would stay interacting, because the map does not pass the
+   * pointerup to an inactive interaction.
+   * @param {boolean} active Active.
+   * @override
+   */
+  setActive(active) {
+    if (!active) {
+      if (this.handlingDownUpSequence_) {
+        this.getMap()?.getView().endInteraction();
+      }
+      this.handlingDownUpSequence_ = false;
+      this.handlingDoubleDownSequence_ = false;
+      if (this.doubleTapTimeoutId_ !== undefined) {
+        clearTimeout(this.doubleTapTimeoutId_);
+        this.doubleTapTimeoutId_ = undefined;
+      }
+    }
+    super.setActive(active);
+  }
+
+  /**
    * This function is used to determine if "down" events should be propagated
    * to other interactions or should be stopped.
    * @param {boolean} handled Was the event handled by the interaction?

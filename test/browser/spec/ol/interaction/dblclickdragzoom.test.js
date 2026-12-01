@@ -143,6 +143,38 @@ describe('ol.interaction.DblClickDragZoom', function () {
       assert.strictEqual(view.getZoom(), 3.3219280948873626);
     });
 
+    it('ends the view interaction when deactivated during a gesture', function () {
+      const view = map.getView();
+      const viewport = map.getViewport();
+      const tap = {clientX: 20, clientY: 100};
+      viewport.dispatchEvent(new PointerEvent('pointerdown', tap));
+      document.dispatchEvent(new PointerEvent('pointerup', tap));
+      viewport.dispatchEvent(new PointerEvent('pointerdown', tap));
+      assert.isTrue(view.getInteracting());
+
+      interaction.setActive(false);
+      assert.isFalse(view.getInteracting());
+      document.dispatchEvent(new PointerEvent('pointerup', tap));
+      assert.isFalse(view.getInteracting());
+
+      // and the gesture works again once reactivated
+      interaction.setActive(true);
+      viewport.dispatchEvent(new PointerEvent('pointerdown', tap));
+      document.dispatchEvent(new PointerEvent('pointerup', tap));
+      viewport.dispatchEvent(new PointerEvent('pointerdown', tap));
+      document.dispatchEvent(
+        new PointerEvent('pointermove', {...tap, clientY: 80}),
+      );
+      document.dispatchEvent(
+        new PointerEvent('pointermove', {...tap, clientY: 60}),
+      );
+      document.dispatchEvent(
+        new PointerEvent('pointerup', {...tap, clientY: 50}),
+      );
+      assert.strictEqual(view.getZoom(), 3.3219280948873626);
+      assert.isFalse(view.getInteracting());
+    });
+
     it('does zoom out', function () {
       const down1 = new PointerEvent('pointerdown', {
         clientX: 20,
