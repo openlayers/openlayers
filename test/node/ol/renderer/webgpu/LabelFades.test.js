@@ -52,6 +52,31 @@ describe('ol/renderer/webgpu/LabelFades', () => {
     assert.strictEqual(fades.drawn[0], 1);
   });
 
+  it('shows a copy that kept the identity of a shown label that left', () => {
+    const fades = new LabelFades(true);
+    const before = showOne(fades);
+    const id = before.identities[0];
+    const survivors = fades.collectSurvivors(before, [true], 1000);
+    const view = viewOf([0, 0]);
+    const carried = {
+      identities: [id, undefined],
+      visibility: [false, false],
+      drawn: new Uint8Array(2),
+    };
+    const visibility = fades.assign(
+      view,
+      survivors,
+      carried,
+      1,
+      1,
+      undefined,
+      1000,
+    );
+    assert.deepEqual(view.identities, [id, id]);
+    assert.deepEqual(visibility, [true, false]);
+    assert.isFalse(fades.isFadingOut(id));
+  });
+
   it('fades out identities that leave the view only when asked to', () => {
     for (const keepDeparted of [true, false]) {
       const fades = new LabelFades(keepDeparted);

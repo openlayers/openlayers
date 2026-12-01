@@ -1,6 +1,7 @@
 /**
  * @module ol/renderer/webgpu/LabelFades
  */
+import {containsXY} from '../../extent.js';
 import {LabelFade, writeGpuTransition} from '../../render/webgpu/labelFade.js';
 import {
   assignIdentities,
@@ -238,6 +239,18 @@ class LabelFades {
         pairs.add(pairId + view.pairOffsets[index]);
       }
     }
+    for (const index of this.shownCopies_(
+      view,
+      survivors,
+      assigned,
+      visibility,
+    )) {
+      visibility[index] = true;
+      const pairId = view.labels[index].pairId;
+      if (pairId !== undefined) {
+        shownPairs.add(pairId + view.pairOffsets[index]);
+      }
+    }
     if (shownPairs.size || fadingPairs.size) {
       for (let i = 0; i < count; ++i) {
         const pairId = view.labels[i].pairId;
@@ -276,6 +289,65 @@ class LabelFades {
     this.continued_ = continued;
     this.installed_ = false;
     return visibility;
+  }
+
+  /**
+   * A shown survivor whose label left, but whose identity is kept by copies,
+   * e.g. of a tile that stays, is shown by the nearest copy.
+   * @param {import("./LabelView.js").default} view Label view.
+   * @param {Array<import("../../render/webgpu/symbolIdentity.js").Survivor>} survivors Survivors.
+   * @param {Array<number>} identities Identities.
+   * @param {Array<boolean>} visibility Visibility.
+   * @return {Iterable<number>} Copies to show.
+   * @private
+   */
+  shownCopies_(view, survivors, identities, visibility) {
+    /** @type {Map<number, import("../../render/webgpu/symbolIdentity.js").Survivor>} */
+    const wanted = new Map();
+    for (const survivor of survivors) {
+      if (survivor.visible && (survivor.index ?? -1) < 0) {
+        wanted.set(survivor.id, survivor);
+      }
+    }
+    /** @type {Map<number, number>} */
+    const copies = new Map();
+    if (!wanted.size) {
+      return copies.values();
+    }
+    /** @type {Map<number, number>} */
+    const distances = new Map();
+    for (let i = 0; i < identities.length; ++i) {
+      const id = identities[i];
+      const survivor = wanted.get(id);
+      if (!survivor) {
+        continue;
+      }
+      if (visibility[i]) {
+        wanted.delete(id);
+        copies.delete(id);
+        continue;
+      }
+      const label = view.labels[i];
+      const anchor = label.anchor;
+      if (!anchor || label.identityKey !== survivor.key) {
+        continue;
+      }
+      const clipExtents = view.clipExtents[i];
+      if (
+        clipExtents &&
+        !clipExtents.some((extent) => containsXY(extent, anchor[0], anchor[1]))
+      ) {
+        continue;
+      }
+      const dx = anchor[0] + (view.worldOffsets[i] || 0) - survivor.x;
+      const dy = anchor[1] - survivor.y;
+      const distance = dx * dx + dy * dy;
+      if (distance < (distances.get(id) ?? Infinity)) {
+        distances.set(id, distance);
+        copies.set(id, i);
+      }
+    }
+    return copies.values();
   }
 
   /**
