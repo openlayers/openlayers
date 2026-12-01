@@ -113,6 +113,7 @@ const MAX_TMP_COORDS_LENGTH = 65536;
  * @property {CanvasLineCap} [lineCap] Stroke cap.
  * @property {CanvasLineJoin} [lineJoin] Stroke join.
  * @property {number} [miterLimit] Stroke miter limit.
+ * @property {number} [offset] Stroke offset in pixels, positive to the right.
  * @property {boolean} [closed] Whether the stroke is a closed ring.
  * @property {boolean} [fringe] Fade the fill's outline. Set when the style has
  *     no stroke, which would otherwise cover the aliased edge.
@@ -139,6 +140,8 @@ const MAX_TMP_COORDS_LENGTH = 65536;
  * @property {number} [maxTargetError] Target distance a straight triangle edge may stray by.
  * @property {number} [squaredTolerance] Simplify geometries to this squared
  *     tolerance in map units, as Canvas does.
+ * @property {number} [offsetResolution] View units per pixel, for removing
+ *     the loops of offset lines, as Canvas does.
  * @property {function(import("../../coordinate.js").Coordinate): (import("../../coordinate.js").Coordinate|null)} [projectToTarget]
  *     Source to target transform. Main thread only; not transferable.
  */
@@ -159,6 +162,11 @@ const MAX_TMP_COORDS_LENGTH = 65536;
  *     vertex. The sign of the width tells the side of the line the vertex is
  *     on, so the shader can fade out the edges. Cap end is 0 on the body, ±1
  *     on a square cap's outer edge, and ±2 on a butt cap's.
+ * @property {Float32Array} strokeOffsets Shift of the line, in pixels along
+ *     source map directions, per stroke vertex: the offset times the
+ *     segment's left normal, or times the miter at a join. Followed by the
+ *     length, in pixels, the offset line gained up to the vertex, for dashes.
+ *     Empty when no stroke has an offset.
  * @property {Uint32Array} strokeStyles Style index per stroke vertex.
  * @property {Uint32Array} strokeIndices Stroke indices.
  * @property {Float32Array} styles Styles, `STYLE_STRIDE` floats each (see `buffers.js`).
@@ -262,6 +270,11 @@ export function buildGeometryBuffers(request) {
     : null;
   const strokePositions = new NumberSink(Int16Array);
   const strokeAttributes = new NumberSink(Float32Array);
+  const strokeOffsets = request.jobs.some(
+    (job) => job.kind === 'stroke' && job.offset,
+  )
+    ? new NumberSink(Float32Array)
+    : null;
   const strokeStyles = new NumberSink(Uint32Array);
   const strokeIndices = new NumberSink(Uint32Array);
 
@@ -362,8 +375,10 @@ export function buildGeometryBuffers(request) {
           reproj,
           strokePositions,
           strokeAttributes,
+          strokeOffsets,
           strokeStyles,
           strokeIndices,
+          request.offsetResolution || 0,
         );
         pushRange(ranges, job, indexStart, strokeIndices.length - indexStart);
       }
@@ -383,6 +398,9 @@ export function buildGeometryBuffers(request) {
       : new Float32Array(0),
     strokePositions: /** @type {Int16Array} */ (strokePositions.finish()),
     strokeAttributes: /** @type {Float32Array} */ (strokeAttributes.finish()),
+    strokeOffsets: strokeOffsets
+      ? /** @type {Float32Array} */ (strokeOffsets.finish())
+      : new Float32Array(0),
     strokeStyles: /** @type {Uint32Array} */ (strokeStyles.finish()),
     strokeIndices: /** @type {Uint32Array} */ (strokeIndices.finish()),
     styles: request.styles,
@@ -833,8 +851,10 @@ function crossOf(xy, a, b, c) {
  * @param {import("./tessellate.js").TessellateOptions} reproj Tessellation options.
  * @param {NumberSink} positions Positions out.
  * @param {NumberSink} attributes Extrusion x, extrusion y, width, and distance out.
+ * @param {NumberSink|null} offsets Line offsets out, when a stroke has one.
  * @param {NumberSink} styleIndices Style indices out.
  * @param {NumberSink} indices Indices out.
+ * @param {number} resolution View units per pixel, 0 if unknown.
  */
 function emitStroke(
   xy,
@@ -843,8 +863,10 @@ function emitStroke(
   reproj,
   positions,
   attributes,
+  offsets,
   styleIndices,
   indices,
+  resolution,
 ) {
   const projected = projectCoordinates(xy, reproj);
   if (!projected || projected.length < 4) {
@@ -869,6 +891,7 @@ function emitStroke(
   const eps = clipExtent ? clipEdgeEpsilon(clipExtent) : 0;
   const maxEdge = reproj.maxTargetEdge || 0;
   const drawnLength = drawnSegmentLength(reproj);
+  const toView = job.offset && resolution ? viewCoordinates(reproj) : undefined;
   let offset = 0;
   for (const end of ends) {
     /** @type {Array<{x: number, y: number, distance: number}>} */
@@ -909,8 +932,11 @@ function emitStroke(
           grid,
           positions,
           attributes,
+          offsets,
           styleIndices,
           indices,
+          resolution,
+          toView,
         );
         run = [];
         continue;
@@ -937,8 +963,11 @@ function emitStroke(
         grid,
         positions,
         attributes,
+        offsets,
         styleIndices,
         indices,
+        resolution,
+        toView,
       );
     }
     offset = end;
@@ -965,7 +994,22 @@ function emitStroke(
  * @property {number} right Last right-side vertex.
  * @property {number} arcStep Largest angle of one segment of a round join or cap.
  * @property {number} radius Half width the stroke shader draws, in pixels.
+ * @property {number} shiftX Left shift of the line at the current point, per
+ * pixel of offset: the left normal, or the miter at a join.
+ * @property {number} shiftY Left shift y.
+ * @property {number} offset Offset in pixels, positive to the right.
+ * @property {number} dash Length the offset line gained up to the current
+ * point, in pixels, for the dash pattern.
+ * @property {number} dashTotal Length the offset line gained up to the
+ * current point, including the start of the segment after it.
  */
+
+/**
+ * Longest miter, in half widths, that an offset line follows at a join; the
+ * one for an interior angle of about 3.6°, where Canvas stops mitering.
+ * @type {number}
+ */
+const MAX_OFFSET_MITER_LENGTH = 1 / Math.sin(Math.acos(0.998) / 2);
 
 /**
  * Pixels a chord of a round join or cap may stray from the arc.
@@ -1029,8 +1073,12 @@ function arcSteps(angle, step) {
  * @param {LocalGrid} grid Grid.
  * @param {NumberSink} positions Positions out.
  * @param {NumberSink} attributes Attributes out.
+ * @param {NumberSink|null} offsets Line offsets out, when a stroke has one.
  * @param {NumberSink} styleIndices Style indices out.
  * @param {NumberSink} indices Indices out.
+ * @param {number} resolution View units per pixel, 0 if unknown.
+ * @param {ViewCoordinates|null} [toView] Finds the view coordinates of points
+ * the GPU warps. Null when it cannot.
  */
 function emitStrokeRun(
   input,
@@ -1041,10 +1089,13 @@ function emitStrokeRun(
   grid,
   positions,
   attributes,
+  offsets,
   styleIndices,
   indices,
+  resolution,
+  toView,
 ) {
-  const points = [];
+  let points = [];
   for (const point of input) {
     const last = points[points.length - 1];
     if (!last || last.x !== point.x || last.y !== point.y) {
@@ -1065,6 +1116,8 @@ function emitStrokeRun(
     attributes,
     styleIndices,
     indices,
+    offsets,
+    job.offset || 0,
   );
   /**
    * @param {StrokePoint} a Start.
@@ -1077,8 +1130,41 @@ function emitStrokeRun(
     const length = Math.hypot(dx, dy);
     return length ? {x: -dy / length, y: dx / length} : {x: 0, y: 1};
   };
+  /** @type {Array<StrokeVector>} */
+  let shifts = [];
+  if (job.offset) {
+    shifts = lineShifts(points, normal, closed);
+    if (resolution && toView !== null) {
+      const cleaned = removeOffsetLoops(
+        points,
+        shifts,
+        job.offset * resolution,
+        closed,
+        normal,
+        toView,
+      );
+      points = cleaned.points;
+      shifts = cleaned.shifts;
+    }
+  }
+  /**
+   * @param {number} i Point index.
+   * @param {StrokeVector|null} incoming Left normal of the segment before.
+   * @param {StrokeVector|null} outgoing Left normal of the segment after.
+   */
+  const shift = (i, incoming, outgoing) => {
+    if (!job.offset) {
+      return;
+    }
+    writer.shiftX = shifts[i].x;
+    writer.shiftY = shifts[i].y;
+    advanceDash(writer, incoming, outgoing);
+  };
   const firstNormal = normal(points[0], points[1]);
   const first = points[0];
+  const last = points[points.length - 1];
+  const lastNormal = normal(points[points.length - 2], last);
+  shift(0, null, firstNormal);
   // The cap is its own quad. Putting the fade on the last segment would fade
   // the whole segment whenever that segment is long.
   if (!closed && startCap !== 'round') {
@@ -1089,18 +1175,20 @@ function emitStrokeRun(
     addRoundCap(writer, first, firstNormal, -1);
   }
   for (let i = 1; i < points.length - 1; ++i) {
+    const previous = normal(points[i - 1], points[i]);
+    const next = normal(points[i], points[i + 1]);
+    shift(i, previous, next);
     addJoin(
       writer,
       points[i],
-      normal(points[i - 1], points[i]),
-      normal(points[i], points[i + 1]),
+      previous,
+      next,
       job.lineJoin || 'round',
       job.miterLimit ?? 10,
     );
   }
-  const last = points[points.length - 1];
-  const lastNormal = normal(points[points.length - 2], last);
   if (closed) {
+    shift(points.length - 1, lastNormal, firstNormal);
     addJoin(
       writer,
       last,
@@ -1110,6 +1198,7 @@ function emitStrokeRun(
       job.miterLimit ?? 10,
     );
   } else {
+    shift(points.length - 1, lastNormal, null);
     addEndpointPair(writer, last, lastNormal);
     if (endCap === 'round') {
       addRoundCap(writer, last, lastNormal, 1);
@@ -1127,6 +1216,8 @@ function emitStrokeRun(
  * @param {NumberSink} attributes Attributes out.
  * @param {NumberSink} styleIndices Style indices out.
  * @param {NumberSink} indices Indices out.
+ * @param {NumberSink|null} offsets Line offsets out, when a stroke has one.
+ * @param {number} offset Offset in pixels, positive to the right.
  * @return {StrokeMeshWriter} Writer.
  */
 function createStrokeMeshWriter(
@@ -1137,12 +1228,19 @@ function createStrokeMeshWriter(
   attributes,
   styleIndices,
   indices,
+  offsets,
+  offset,
 ) {
   const writer = /** @type {StrokeMeshWriter} */ ({
     left: -1,
     right: -1,
     arcStep: arcStep(width),
     radius: strokeRadius(width),
+    shiftX: 0,
+    shiftY: 0,
+    offset,
+    dash: 0,
+    dashTotal: 0,
     vertex(x, y, ex, ey, distance, side, end) {
       const index = positions.length / 2;
       positions.push(
@@ -1150,6 +1248,12 @@ function createStrokeMeshWriter(
         toLocal(y, grid.originY, grid.scaleY),
       );
       attributes.push(ex, ey, width * side, distance, end || 0);
+      // Shift and normals point left, the offset goes right.
+      offsets?.push(
+        -writer.shiftX * offset,
+        -writer.shiftY * offset,
+        writer.dash,
+      );
       styleIndices.push(styleIndex);
       return index;
     },
@@ -1247,6 +1351,314 @@ function addRoundCap(writer, point, normal, direction) {
     }
     previous = current;
   }
+}
+
+/**
+ * Lengthen the offset line by how far the current point's shift moves along
+ * the segments before and after it, so dashes follow the offset line.
+ * @param {StrokeMeshWriter} writer Writer.
+ * @param {StrokeVector|null} incoming Left normal of the segment before.
+ * @param {StrokeVector|null} outgoing Left normal of the segment after.
+ */
+function advanceDash(writer, incoming, outgoing) {
+  const left = -writer.offset;
+  writer.dash = writer.dashTotal;
+  if (incoming) {
+    writer.dash +=
+      left * (writer.shiftX * incoming.y - writer.shiftY * incoming.x);
+  }
+  writer.dashTotal = writer.dash;
+  if (outgoing) {
+    writer.dashTotal -=
+      left * (writer.shiftX * outgoing.y - writer.shiftY * outgoing.x);
+  }
+}
+
+/**
+ * @param {StrokeVector} previous Left normal of the segment before a point.
+ * @param {StrokeVector} next Left normal of the segment after it.
+ * @return {StrokeVector} Left shift of an offset line at the point, per pixel
+ * of offset: the miter, or as Canvas does, along the line instead of a near
+ * endless miter.
+ */
+function joinShift(previous, next) {
+  if (previous.x * next.x + previous.y * next.y > 1 - 1e-12) {
+    return next;
+  }
+  const sumX = previous.x + next.x;
+  const sumY = previous.y + next.y;
+  const sumLength = Math.hypot(sumX, sumY);
+  const joinX = sumLength ? sumX / sumLength : 0;
+  const joinY = sumLength ? sumY / sumLength : 0;
+  const cosHalf = joinX * next.x + joinY * next.y;
+  const miterLength = cosHalf > 1e-12 ? 1 / cosHalf : Infinity;
+  if (miterLength > MAX_OFFSET_MITER_LENGTH) {
+    return {x: -previous.y, y: previous.x};
+  }
+  return {x: joinX * miterLength, y: joinY * miterLength};
+}
+
+/**
+ * @param {Array<StrokePoint>} points Points.
+ * @param {function(StrokePoint, StrokePoint): StrokeVector} normal Left normal.
+ * @param {boolean} closed Closed ring.
+ * @return {Array<StrokeVector>} Left shift of an offset line at each point,
+ * per pixel of offset. A line that ends where it starts is shifted along the
+ * miter of the corner there, as Canvas offsets such a line.
+ */
+function lineShifts(points, normal, closed) {
+  const count = points.length;
+  const first = points[0];
+  const last = points[count - 1];
+  const firstNormal = normal(first, points[1]);
+  const lastNormal = normal(points[count - 2], last);
+  const meets =
+    closed ||
+    Math.hypot(last.x - first.x, last.y - first.y) <=
+      1e-9 * Math.max(1, Math.abs(first.x), Math.abs(first.y));
+  const closing = meets ? joinShift(lastNormal, firstNormal) : null;
+  const shifts = new Array(count);
+  shifts[0] = closing || firstNormal;
+  for (let i = 1; i < count - 1; ++i) {
+    shifts[i] = joinShift(
+      normal(points[i - 1], points[i]),
+      normal(points[i], points[i + 1]),
+    );
+  }
+  shifts[count - 1] = closing || lastNormal;
+  return shifts;
+}
+
+/**
+ * @typedef {function(number, number, Array<number>): boolean} ViewCoordinates
+ */
+
+/**
+ * @param {import("./tessellate.js").TessellateOptions} reproj Options.
+ * @return {ViewCoordinates|null|undefined} Finds the view coordinates of
+ * points the GPU warps. Undefined when the points are in view coordinates,
+ * null when it cannot.
+ */
+function viewCoordinates(reproj) {
+  if (reproj.projectToTarget || !reproj.warpGrid) {
+    return undefined;
+  }
+  if (!reproj.warpGrid.usable || !reproj.warpExtent) {
+    return null;
+  }
+  return warpGridSampler(reproj.warpGrid, reproj.warpExtent);
+}
+
+/**
+ * Remove the loops an offset line forms at tight bends, as Canvas does with
+ * `removeOffsetCycles()`: where two segments of the offset line cross, the
+ * points between them are replaced by one whose offset is at the crossing.
+ * @param {Array<StrokePoint>} points Points.
+ * @param {Array<StrokeVector>} shifts Left shift at each point, per unit of
+ * offset.
+ * @param {number} offset Offset in view units, positive to the right.
+ * @param {boolean} closed The line ends where it starts.
+ * @param {function(StrokePoint, StrokePoint): StrokeVector} normal Left normal.
+ * @param {ViewCoordinates} [toView] Finds the view coordinates of the points,
+ * when they are not in view coordinates.
+ * @return {{points: Array<StrokePoint>, shifts: Array<StrokeVector>}} Points
+ * and shifts whose offset line has no loops.
+ */
+function removeOffsetLoops(points, shifts, offset, closed, normal, toView) {
+  const origin = [0, 0];
+  const stepped = [0, 0];
+  /**
+   * @param {StrokePoint} point Point.
+   * @param {number} stepX Step in x.
+   * @param {number} stepY Step in y.
+   * @param {Array<number>} out View coordinates gained per step.
+   * @return {boolean} Found.
+   */
+  const viewStep = (point, stepX, stepY, out) => {
+    // Backwards where the forward step leaves what can be warped.
+    for (const direction of [1, -1]) {
+      const found =
+        !!toView &&
+        toView(
+          point.x + direction * stepX,
+          point.y + direction * stepY,
+          stepped,
+        );
+      out[0] = direction * (stepped[0] - origin[0]);
+      out[1] = direction * (stepped[1] - origin[1]);
+      if (found && (out[0] || out[1])) {
+        return true;
+      }
+    }
+    return false;
+  };
+  const alongX = [0, 0];
+  const alongY = [0, 0];
+  /**
+   * @param {StrokePoint} point Point.
+   * @param {number} shiftX Shift in view directions.
+   * @param {number} shiftY Shift y.
+   * @return {StrokeVector} The shift the GPU turns into the given one when it
+   * warps the point.
+   */
+  const sourceShift = (point, shiftX, shiftY) => {
+    const step = 1e-7 * Math.max(1, Math.abs(point.x), Math.abs(point.y));
+    if (
+      !toView ||
+      !toView(point.x, point.y, origin) ||
+      !viewStep(point, step, 0, alongX) ||
+      !viewStep(point, 0, step, alongY)
+    ) {
+      return {x: shiftX, y: shiftY};
+    }
+    // The local Jacobian, inverted.
+    const sourceX = alongY[1] * shiftX - alongY[0] * shiftY;
+    const sourceY = alongX[0] * shiftY - alongX[1] * shiftX;
+    const length = Math.hypot(sourceX, sourceY);
+    if (!length) {
+      return {x: shiftX, y: shiftY};
+    }
+    const scale =
+      (Math.sign(alongX[0] * alongY[1] - alongX[1] * alongY[0]) *
+        Math.hypot(shiftX, shiftY)) /
+      length;
+    return {x: sourceX * scale, y: sourceY * scale};
+  };
+  if (points.length < 4 && !toView) {
+    return {points, shifts};
+  }
+  // The line in view coordinates, and its offset line.
+  let view = points;
+  let viewShifts = shifts;
+  if (toView) {
+    const pair = [0, 0];
+    view = [];
+    for (const point of points) {
+      if (!toView(point.x, point.y, pair)) {
+        return {points, shifts};
+      }
+      view.push({x: pair[0], y: pair[1], distance: 0});
+    }
+    // Offset at a right angle to the line as drawn, not as stored.
+    viewShifts = lineShifts(view, normal, closed);
+    shifts = points.map((point, k) =>
+      sourceShift(point, viewShifts[k].x, viewShifts[k].y),
+    );
+  }
+  const unchanged = {points, shifts};
+  if (points.length < 4) {
+    return unchanged;
+  }
+  // Shift and normals point left, the offset goes right.
+  const baseX = view.map((point) => point.x);
+  const baseY = view.map((point) => point.y);
+  const xs = view.map((point, i) => point.x - viewShifts[i].x * offset);
+  const ys = view.map((point, i) => point.y - viewShifts[i].y * offset);
+  points = points.slice();
+  shifts = shifts.slice();
+  let x = 0;
+  let y = 0;
+  /**
+   * @param {number} i Segment.
+   * @return {{point: StrokePoint, shift: StrokeVector, x: number, y: number, along: number}}
+   * A point on the segment, its shift to the crossing at `x`, `y`, its view
+   * coordinates, and how far along the segment it is.
+   */
+  const onSegment = (i) => {
+    const dx = baseX[i + 1] - baseX[i];
+    const dy = baseY[i + 1] - baseY[i];
+    const length = Math.hypot(dx, dy) || 1;
+    const tx = dx / length;
+    const ty = dy / length;
+    // Within the segment, so its direction stays.
+    const along = Math.min(
+      0.999,
+      Math.max(
+        0.001,
+        ((x - ty * offset - baseX[i]) * tx +
+          (y + tx * offset - baseY[i]) * ty) /
+          length,
+      ),
+    );
+    const viewX = baseX[i] + along * dx;
+    const viewY = baseY[i] + along * dy;
+    const from = points[i];
+    const to = points[i + 1];
+    const point = {
+      x: from.x + along * (to.x - from.x),
+      y: from.y + along * (to.y - from.y),
+      distance: from.distance + along * (to.distance - from.distance),
+    };
+    return {
+      point,
+      shift: sourceShift(point, (viewX - x) / offset, (viewY - y) / offset),
+      x: viewX,
+      y: viewY,
+      along,
+    };
+  };
+  let removed = false;
+  for (let i = 0; i < points.length - 2; ++i) {
+    const ax = xs[i + 1] - xs[i];
+    const ay = ys[i + 1] - ys[i];
+    const jMax = closed && i === 0 ? points.length - 3 : points.length - 2;
+    for (let j = jMax; j > i + 1; --j) {
+      const bx = xs[j + 1] - xs[j];
+      const by = ys[j + 1] - ys[j];
+      const d = by * ax - bx * ay;
+      if (d === 0) {
+        continue;
+      }
+      const cx = xs[i] - xs[j];
+      const cy = ys[i] - ys[j];
+      const t = (bx * cy - by * cx) / d;
+      const u = (ax * cy - ay * cx) / d;
+      if (!(t > 0 && t < 1 && u > 0 && u < 1)) {
+        continue;
+      }
+      x = xs[i] + t * ax;
+      y = ys[i] + t * ay;
+      // A point on each of the two segments, both offset to the crossing.
+      const start = onSegment(i);
+      const end = onSegment(j);
+      // Dashes continue as if the loop had not been there.
+      end.point.distance = start.point.distance;
+      const skipped =
+        points[j + 1].distance -
+        end.point.distance -
+        (1 - end.along) * (points[j + 1].distance - points[j].distance);
+      for (let k = j + 1; k < points.length; ++k) {
+        points[k] = {...points[k], distance: points[k].distance - skipped};
+      }
+      baseX.splice(i + 1, j - i, start.x, end.x);
+      baseY.splice(i + 1, j - i, start.y, end.y);
+      xs.splice(i + 1, j - i, x, x);
+      ys.splice(i + 1, j - i, y, y);
+      points.splice(i + 1, j - i, start.point, end.point);
+      shifts.splice(i + 1, j - i, start.shift, end.shift);
+      // The offsets of the two points are one, so there is nothing to cross.
+      ++i;
+      removed = true;
+      break;
+    }
+  }
+  if (!removed) {
+    return unchanged;
+  }
+  // Crossings can leave points on top of each other.
+  const cleanPoints = [points[0]];
+  const cleanShifts = [shifts[0]];
+  for (let i = 1; i < points.length; ++i) {
+    const previous = cleanPoints[cleanPoints.length - 1];
+    if (points[i].x === previous.x && points[i].y === previous.y) {
+      continue;
+    }
+    cleanPoints.push(points[i]);
+    cleanShifts.push(shifts[i]);
+  }
+  return cleanPoints.length < 2
+    ? unchanged
+    : {points: cleanPoints, shifts: cleanShifts};
 }
 
 /**
