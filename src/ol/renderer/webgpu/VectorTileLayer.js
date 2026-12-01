@@ -101,6 +101,12 @@ const MAX_STYLE_CACHES = 8;
 const MAX_PENDING_BUILDS = 8;
 
 /**
+ * Zoom levels below a tile that is not ready whose cached tiles can stand in.
+ * @type {number}
+ */
+const MAX_CHILD_LEVELS = 3;
+
+/**
  * Cached batches beyond this many bytes, or twice the bytes of the current
  * frame's batches if that is more, are evicted, in addition to those beyond
  * the cache size. Tiles differ a lot in how much geometry they carry, so a
@@ -1400,6 +1406,67 @@ class WebGPUVectorTileLayerRenderer extends WebGPULayerRenderer {
   }
 
   /**
+   * Look up cached tiles below `tileCoord`. Where a child is missing, its own
+   * children stand in, down to `levels` zoom levels, as after zooming out
+   * past a level whose tiles did not load in time.
+   *
+   * @param {import("../../tilegrid/TileGrid.js").default} tileGrid Tile grid.
+   * @param {import("../../tilecoord.js").TileCoord} tileCoord Tile that is not ready.
+   * @param {number} levels Zoom levels to search.
+   * @param {import("../../source/Tile.js").default} source Tile source.
+   * @param {string} sourceKey Source revision key.
+   * @param {import("../../View.js").State} viewState View state.
+   * @param {number} pixelRatio Device pixel ratio.
+   * @param {Array<{renderKey: string, batch: TileBatch}>} items Batches to
+   * draw, added to.
+   * @private
+   */
+  findDescendantTiles_(
+    tileGrid,
+    tileCoord,
+    levels,
+    source,
+    sourceKey,
+    viewState,
+    pixelRatio,
+    items,
+  ) {
+    const z = tileCoord[0] + 1;
+    const range = tileGrid.getTileRangeForTileCoordAndZ(tileCoord, z);
+    if (!range) {
+      return;
+    }
+    for (let x = range.minX; x <= range.maxX; ++x) {
+      for (let y = range.minY; y <= range.maxY; ++y) {
+        const renderKey = getCacheKey(source, sourceKey, z, x, y);
+        const tile = this.renderTiles_.containsKey(renderKey)
+          ? this.renderTiles_.get(renderKey)
+          : null;
+        const batch =
+          tile && tile.getState() !== TileState.EMPTY
+            ? this.getBatch_(tile, tile.tileCoord, viewState, pixelRatio)
+            : null;
+        if (batch) {
+          items.push({renderKey, batch});
+          continue;
+        }
+        if (levels > 1) {
+          this.findDescendantTiles_(
+            tileGrid,
+            [z, x, y],
+            levels - 1,
+            source,
+            sourceKey,
+            viewState,
+            pixelRatio,
+            items,
+          );
+        }
+      }
+    }
+  }
+
+  /**
    * @param {Array<{renderKey: string, batch: TileBatch}>} items Alt batches.
    * @param {Set<string>} added Render keys already queued.
    * @param {Array<TileBatch>} batches Batches to draw.
@@ -1712,8 +1779,20 @@ class WebGPUVectorTileLayerRenderer extends WebGPULayerRenderer {
         }
       }
       if (!usedParent) {
+        /** @type {Array<{renderKey: string, batch: TileBatch}>} */
+        const descendants = [];
+        this.findDescendantTiles_(
+          tileGrid,
+          hole,
+          MAX_CHILD_LEVELS,
+          source,
+          sourceKey,
+          viewState,
+          frameState.pixelRatio,
+          descendants,
+        );
         this.commitAltTiles_(
-          children.items,
+          descendants,
           added,
           batches,
           labelExtent,
