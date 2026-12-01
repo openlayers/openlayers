@@ -70,4 +70,16 @@ describe('test/performance/shared/stats', () => {
       assert.strictEqual(experience.blockingMs, 0);
     });
   });
+
+  describe('render time', () => {
+    it('reports the mean and the 95th percentile of the frames', () => {
+      const renderMs = Array.from({length: 20}, (value, i) => 20 - i);
+      const experience = frameExperience([16.7], 16.7, [], renderMs);
+      assert.strictEqual(experience.renderMs, 10.5);
+      assert.strictEqual(experience.renderP95Ms, 19);
+    });
+    it('is left out when not measured', () => {
+      assert.notProperty(frameExperience([16.7], 16.7), 'renderMs');
+    });
+  });
 });

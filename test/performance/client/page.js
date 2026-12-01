@@ -333,14 +333,18 @@ function showCaseResult(entry, report) {
   const result = document.createElement('div');
   result.className = 'case-result';
   for (const metric of REPORT_METRICS) {
-    if (typeof report[metric.key] !== 'number') {
+    const measured = typeof report[metric.key] === 'number';
+    // Settle time is listed even where it is not measured.
+    if (!measured && metric.key !== 'settleMs') {
       continue;
     }
     const item = document.createElement('div');
     item.className = 'metric';
     item.textContent = metric.label;
     const value = document.createElement('strong');
-    value.textContent = formatValue(metric.key, report[metric.key]);
+    value.textContent = measured
+      ? formatValue(metric.key, report[metric.key])
+      : '—';
     item.append(value);
     result.append(item);
   }
