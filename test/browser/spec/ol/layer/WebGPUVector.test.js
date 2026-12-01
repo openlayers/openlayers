@@ -316,6 +316,22 @@ where('WebGPU').describe('ol/layer/WebGPUVector', function () {
     assert.notStrictEqual(renderer.buffers_, buffers);
   });
 
+  it('uploads only the glyphs of shown labels of a large label set', async () => {
+    const features = [];
+    for (let i = 0; i < 1000; ++i) {
+      features.push(new Feature(new Point([i % 40, Math.floor(i / 40)])));
+    }
+    layer.setSource(new VectorSource({features}));
+    layer.setStyle({'text-value': 'ten glyphs'});
+    map.setView(new View({center: [20, 12], resolution: 1}));
+    await renderComplete(map);
+    const labels = layer.getRenderer().labels_;
+    const uploaded = labels.uploadedOffsets_.at(-1);
+    assert.strictEqual(labels.glyphCount_, 10000);
+    assert.isAbove(uploaded, 0);
+    assert.isBelow(uploaded, 1000);
+  });
+
   it('restyles while interacting only with updateWhileInteracting', async () => {
     const polygon = new Polygon([
       [
