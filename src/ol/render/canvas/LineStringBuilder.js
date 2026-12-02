@@ -44,7 +44,11 @@ class CanvasLineStringBuilder extends CanvasBuilder {
       stride,
       false,
       false,
+      !strokeOffsetValue,
     );
+    if (myEnd === myBegin) {
+      return end;
+    }
     this.instructions.push([
       CanvasInstruction.MOVE_TO_LINE_TO,
       myBegin,

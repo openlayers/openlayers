@@ -10,6 +10,7 @@ import Polygon from '../../../../../../src/ol/geom/Polygon.js';
 import CanvasBuilder from '../../../../../../src/ol/render/canvas/Builder.js';
 import BuilderGroup from '../../../../../../src/ol/render/canvas/BuilderGroup.js';
 import ExecutorGroup from '../../../../../../src/ol/render/canvas/ExecutorGroup.js';
+import CanvasInstruction from '../../../../../../src/ol/render/canvas/Instruction.js';
 import CanvasLineStringBuilder from '../../../../../../src/ol/render/canvas/LineStringBuilder.js';
 import CanvasPolygonBuilder from '../../../../../../src/ol/render/canvas/PolygonBuilder.js';
 import {renderFeature} from '../../../../../../src/ol/renderer/vector.js';
@@ -779,6 +780,211 @@ describe('ol.render.canvas.LineStringBuilder', function () {
       replay.setFillStrokeStyle(null, stroke);
       const buffered = replay.getBufferedMaxExtent();
       assert.deepEqual(buffered, [-195, -105, 195, 105]);
+    });
+  });
+
+  describe('line runs outside the max extent', function () {
+    let replay;
+
+    beforeEach(function () {
+      // buffered max extent with a 1 pixel stroke: [-181, -91, 181, 91]
+      replay = new CanvasLineStringBuilder(1, [-180, -90, 180, 90], 1, 1);
+      replay.setFillStrokeStyle(null, new Stroke({color: 'black', width: 1}));
+    });
+
+    /**
+     * @param {Array<*>} instructions Instructions.
+     * @return {Array<Array<*>>} Move to line to instructions.
+     */
+    function moveToLineTos(instructions) {
+      return instructions.filter(
+        (instruction) => instruction[0] === CanvasInstruction.MOVE_TO_LINE_TO,
+      );
+    }
+
+    /**
+     * @param {Array<*>} instructions Instructions.
+     * @param {number} type Instruction type.
+     * @return {number} Number of instructions of that type.
+     */
+    function count(instructions, type) {
+      return instructions.filter((instruction) => instruction[0] === type)
+        .length;
+    }
+
+    /**
+     * @param {Array<number>} flat Flat coordinates of the outside run.
+     */
+    function assertSkipped(flat) {
+      replay.drawLineString(new LineString([0, 0, 10, 10], 'XY'), null);
+      const coordinates = replay.coordinates.slice();
+      replay.drawLineString(new LineString(flat, 'XY'), null);
+      assert.deepEqual(replay.coordinates, coordinates);
+      assert.lengthOf(moveToLineTos(replay.instructions), 1);
+      assert.lengthOf(moveToLineTos(replay.hitDetectionInstructions), 1);
+    }
+
+    it('skips a run left of the extent', function () {
+      assertSkipped([-300, 0, -200, 10, -250, 50]);
+    });
+
+    it('skips a run right of the extent', function () {
+      assertSkipped([300, 0, 200, 10, 250, 50]);
+    });
+
+    it('skips a run above the extent', function () {
+      assertSkipped([0, 100, 100, 150, -100, 120]);
+    });
+
+    it('skips a run below the extent', function () {
+      assertSkipped([0, -100, 100, -150, -100, -120]);
+    });
+
+    it('skips a run in a corner zone', function () {
+      assertSkipped([-300, 200, -250, 300, -200, 100]);
+    });
+
+    it('skips a run that changes zone on the same side', function () {
+      // LEFT -> LEFT|ABOVE -> LEFT
+      assertSkipped([-300, 0, -300, 200, -250, 50]);
+    });
+
+    it('keeps a run that crosses the extent', function () {
+      const flat = [-300, 0, 300, 0];
+      replay.drawLineString(new LineString(flat, 'XY'), null);
+      assert.deepEqual(replay.coordinates, flat);
+      assert.lengthOf(moveToLineTos(replay.instructions), 1);
+      assert.lengthOf(moveToLineTos(replay.hitDetectionInstructions), 1);
+    });
+
+    it('keeps a run that cuts a corner with all points outside', function () {
+      const flat = [-200, 0, 0, 200];
+      replay.drawLineString(new LineString(flat, 'XY'), null);
+      assert.deepEqual(replay.coordinates, flat);
+      assert.lengthOf(moveToLineTos(replay.instructions), 1);
+      assert.lengthOf(moveToLineTos(replay.hitDetectionInstructions), 1);
+    });
+
+    it('only skips the outside parts of a multilinestring', function () {
+      const geometry = new MultiLineString(
+        [
+          [
+            [-300, 0],
+            [-200, 10],
+          ],
+          [
+            [0, 0],
+            [10, 10],
+          ],
+          [
+            [300, 0],
+            [200, 10],
+          ],
+        ],
+        'XY',
+      );
+      replay.drawMultiLineString(geometry, null);
+      assert.deepEqual(replay.coordinates, [0, 0, 10, 10]);
+      for (const instructions of [
+        replay.instructions,
+        replay.hitDetectionInstructions,
+      ]) {
+        const moves = moveToLineTos(instructions);
+        assert.lengthOf(moves, 1);
+        assert.strictEqual(moves[0][1], 0);
+        assert.strictEqual(moves[0][2], 4);
+        assert.strictEqual(
+          count(instructions, CanvasInstruction.BEGIN_GEOMETRY),
+          1,
+        );
+        assert.strictEqual(
+          count(instructions, CanvasInstruction.END_GEOMETRY),
+          1,
+        );
+      }
+    });
+
+    it('keeps outside runs with a stroke offset', function () {
+      replay.setFillStrokeStyle(
+        null,
+        new Stroke({color: 'black', width: 1, offset: 2}),
+      );
+      const flat = [-300, 0, -200, 10];
+      replay.drawLineString(new LineString(flat, 'XY'), null);
+      assert.deepEqual(replay.coordinates, flat);
+      assert.lengthOf(moveToLineTos(replay.instructions), 1);
+      assert.lengthOf(moveToLineTos(replay.hitDetectionInstructions), 1);
+    });
+
+    it('keeps outside runs with a single point', function () {
+      const flat = [-300, 0];
+      replay.drawLineString(new LineString(flat, 'XY'), null);
+      assert.deepEqual(replay.coordinates, flat);
+      assert.lengthOf(moveToLineTos(replay.instructions), 1);
+    });
+
+    it('buffers by a line width increased after a first draw', function () {
+      replay.drawLineString(new LineString([0, 0, 10, 10], 'XY'), null);
+      const flat = [-220, 0, -210, 10];
+      replay.drawLineString(new LineString(flat, 'XY'), null);
+      assert.lengthOf(moveToLineTos(replay.instructions), 1);
+      // buffered max extent: [-230.5, -140.5, 230.5, 140.5]
+      replay.setFillStrokeStyle(null, new Stroke({color: 'black', width: 100}));
+      replay.drawLineString(new LineString(flat, 'XY'), null);
+      assert.deepEqual(replay.coordinates, [0, 0, 10, 10, ...flat]);
+      assert.lengthOf(moveToLineTos(replay.instructions), 2);
+    });
+
+    it('keeps polygon rings outside the extent', function () {
+      const polygonReplay = new CanvasPolygonBuilder(
+        1,
+        [-180, -90, 180, 90],
+        1,
+        1,
+      );
+      polygonReplay.setFillStrokeStyle(
+        new Fill({color: 'black'}),
+        new Stroke({color: 'black', width: 1}),
+      );
+      const flat = [-300, 0, -200, 0, -200, 10, -300, 0];
+      polygonReplay.drawPolygon(new Polygon(flat, 'XY', [8]), null);
+      assert.deepEqual(polygonReplay.coordinates, [-300, 0, -200, 10, -300, 0]);
+      assert.lengthOf(moveToLineTos(polygonReplay.instructions), 1);
+      assert.lengthOf(moveToLineTos(polygonReplay.hitDetectionInstructions), 1);
+    });
+
+    it('hit detects the inside part of a multilinestring', function () {
+      const builderGroup = new BuilderGroup(1, [-180, -90, 180, 90], 1, 1);
+      const feature = new Feature(
+        new MultiLineString([
+          [
+            [-300, 0],
+            [-200, 0],
+          ],
+          [
+            [-10, 0],
+            [10, 0],
+          ],
+        ]),
+      );
+      renderFeature(
+        builderGroup,
+        feature,
+        new Style({stroke: new Stroke({color: 'black', width: 2})}),
+        1,
+      );
+      const executorGroup = new ExecutorGroup(
+        [-180, -90, 180, 90],
+        1,
+        1,
+        false,
+        builderGroup.finish(),
+      );
+      const hits = [];
+      executorGroup.forEachFeatureAtCoordinate([0, 0], 1, 0, 1, (f) => {
+        hits.push(f);
+      });
+      assert.deepEqual(hits, [feature]);
     });
   });
 });
