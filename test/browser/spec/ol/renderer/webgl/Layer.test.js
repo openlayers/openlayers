@@ -1,6 +1,7 @@
 import {assert} from 'chai';
 import Map from '../../../../../../src/ol/Map.js';
 import View from '../../../../../../src/ol/View.js';
+import {setLevel} from '../../../../../../src/ol/console.js';
 import Layer from '../../../../../../src/ol/layer/Layer.js';
 import VectorLayer from '../../../../../../src/ol/layer/Vector.js';
 import TileLayer from '../../../../../../src/ol/layer/WebGLTile.js';
@@ -8,6 +9,7 @@ import WebGLLayerRenderer from '../../../../../../src/ol/renderer/webgl/Layer.js
 import DataTileSource from '../../../../../../src/ol/source/DataTile.js';
 import VectorSource from '../../../../../../src/ol/source/Vector.js';
 import {getUid} from '../../../../../../src/ol/util.js';
+import WebGLHelper from '../../../../../../src/ol/webgl/Helper.js';
 
 describe('ol/renderer/webgl/Layer', function () {
   describe('constructor', function () {
@@ -232,6 +234,49 @@ describe('ol/renderer/webgl/Layer', function () {
       expectCacheKeyMatches(layer2, `map/${mapId}/group/0`);
       expectCacheKeyMatches(layer3, `map/${mapId}/group/1`);
       expectCacheKeyMatches(layer1, `map/${mapId}/group/1`);
+
+      dispose(map);
+    });
+    it('skips a layer whose shader programs cannot be created, and recovers', () => {
+      const webglLayer = getWebGLLayer();
+      const canvasLayer = getCanvasLayer();
+      const map = new Map({
+        target: target,
+        layers: [webglLayer, canvasLayer],
+        view: new View({
+          center: [0, 0],
+          zoom: 0,
+        }),
+      });
+
+      const originalGetProgram = WebGLHelper.prototype.getProgram;
+      WebGLHelper.prototype.getProgram = function () {
+        throw new Error('Fragment shader compilation failed: ');
+      };
+      setLevel('none');
+      try {
+        let frameCompleted = false;
+        map.once('postrender', () => {
+          frameCompleted = true;
+        });
+        assert.doesNotThrow(() => map.renderSync());
+        // no half-initialized helper is kept around
+        assert.isUndefined(webglLayer.getRenderer().helper);
+        // the frame was not aborted
+        assert.isTrue(frameCompleted);
+
+        // later frames do not fail on the missing program either
+        map.render();
+        assert.doesNotThrow(() => map.renderSync());
+      } finally {
+        WebGLHelper.prototype.getProgram = originalGetProgram;
+        setLevel('info');
+      }
+
+      map.render();
+      map.renderSync();
+      expectCacheKeyMatches(webglLayer, `map/${getUid(map)}/group/0`);
+      assert.exists(webglLayer.getRenderer().program_);
 
       dispose(map);
     });

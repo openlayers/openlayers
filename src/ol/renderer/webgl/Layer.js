@@ -1,6 +1,7 @@
 /**
  * @module ol/renderer/webgl/Layer
  */
+import {error as logError} from '../../console.js';
 import LayerProperty from '../../layer/Property.js';
 import RenderEvent from '../../render/Event.js';
 import RenderEventType from '../../render/EventType.js';
@@ -188,7 +189,17 @@ class WebGLLayerRenderer extends LayerRenderer {
           this.helper.getCanvas().className = className;
         }
 
-        this.afterHelperCreated();
+        try {
+          this.afterHelperCreated();
+        } catch (error) {
+          // Creating GPU resources (e.g. compiling the shader programs) can fail when the
+          // context is in a bad state. Do not keep a half-initialized helper around: drop it
+          // and skip this layer for this frame, so that everything is set up again on the
+          // next frame.
+          this.removeHelper();
+          logError(error);
+          return false;
+        }
       }
     }
 
