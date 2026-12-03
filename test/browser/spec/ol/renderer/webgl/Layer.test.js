@@ -248,6 +248,77 @@ describe('ol/renderer/webgl/Layer', function () {
           zoom: 0,
         }),
       });
+      map.renderSync();
+      const renderer = webglLayer.getRenderer();
+      // the layer has been rendered once, so getData() reaches the renderer
+      assert.isTrue(webglLayer.rendered);
+
+      const originalGetProgram = WebGLHelper.prototype.getProgram;
+      const originalNow = Date.now;
+      let now = originalNow();
+      Date.now = () => now;
+      let getProgramCalls = 0;
+      WebGLHelper.prototype.getProgram = function () {
+        getProgramCalls++;
+        throw new Error('Fragment shader compilation failed: ');
+      };
+      const errors = [];
+      const originalConsoleError = console.error; // eslint-disable-line no-console
+      console.error = (error) => errors.push(error); // eslint-disable-line no-console
+      try {
+        // e.g. after a context loss the helper is set up again
+        renderer.helper.needsToBeRecreated_ = true;
+        let frameCompleted = false;
+        map.once('postrender', () => {
+          frameCompleted = true;
+        });
+        map.render();
+        assert.doesNotThrow(() => map.renderSync());
+        // no half-initialized helper is kept around
+        assert.isUndefined(renderer.helper);
+        // the frame was not aborted
+        assert.isTrue(frameCompleted);
+        assert.strictEqual(getProgramCalls, 1);
+        assert.lengthOf(errors, 1);
+        // reading pixel data does not fail on the missing helper
+        assert.isNull(webglLayer.getData([10, 10]));
+
+        // the setup is not repeated on every frame
+        map.render();
+        assert.doesNotThrow(() => map.renderSync());
+        assert.strictEqual(getProgramCalls, 1);
+
+        // it is retried after a delay, and a repeated failure is not logged again
+        now += 1000;
+        map.render();
+        assert.doesNotThrow(() => map.renderSync());
+        assert.strictEqual(getProgramCalls, 2);
+        assert.lengthOf(errors, 1);
+      } finally {
+        WebGLHelper.prototype.getProgram = originalGetProgram;
+        console.error = originalConsoleError; // eslint-disable-line no-console
+      }
+
+      now += 1000;
+      map.render();
+      map.renderSync();
+      Date.now = originalNow;
+      expectCacheKeyMatches(webglLayer, `map/${getUid(map)}/group/0`);
+      assert.exists(renderer.program_);
+
+      dispose(map);
+    });
+
+    it('schedules a render to retry setting up a failed layer', async () => {
+      const webglLayer = getWebGLLayer();
+      const map = new Map({
+        target: target,
+        layers: [webglLayer],
+        view: new View({
+          center: [0, 0],
+          zoom: 0,
+        }),
+      });
 
       const originalGetProgram = WebGLHelper.prototype.getProgram;
       WebGLHelper.prototype.getProgram = function () {
@@ -255,28 +326,16 @@ describe('ol/renderer/webgl/Layer', function () {
       };
       setLevel('none');
       try {
-        let frameCompleted = false;
-        map.once('postrender', () => {
-          frameCompleted = true;
-        });
-        assert.doesNotThrow(() => map.renderSync());
-        // no half-initialized helper is kept around
+        map.renderSync();
         assert.isUndefined(webglLayer.getRenderer().helper);
-        // the frame was not aborted
-        assert.isTrue(frameCompleted);
-
-        // later frames do not fail on the missing program either
-        map.render();
-        assert.doesNotThrow(() => map.renderSync());
       } finally {
         WebGLHelper.prototype.getProgram = originalGetProgram;
         setLevel('info');
       }
 
-      map.render();
-      map.renderSync();
-      expectCacheKeyMatches(webglLayer, `map/${getUid(map)}/group/0`);
-      assert.exists(webglLayer.getRenderer().program_);
+      // no interaction needed: the layer is set up again by itself
+      await new Promise((resolve) => setTimeout(resolve, 1300));
+      assert.exists(webglLayer.getRenderer().helper);
 
       dispose(map);
     });
