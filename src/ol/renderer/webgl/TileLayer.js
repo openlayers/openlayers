@@ -332,7 +332,8 @@ class WebGLTileLayerRenderer extends WebGLBaseTileLayerRenderer {
    * @override
    */
   getData(pixel) {
-    const gl = this.helper.getGL();
+    // the helper is missing when setting it up failed for the last frame
+    const gl = this.helper?.getGL();
     if (!gl) {
       return null;
     }

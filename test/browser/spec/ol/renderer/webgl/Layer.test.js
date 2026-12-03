@@ -274,5 +274,38 @@ describe('ol/renderer/webgl/Layer', function () {
 
       dispose(map);
     });
+    it('returns no data while a rendered layer has no WebGL context', () => {
+      const webglLayer = getWebGLLayer();
+      const map = new Map({
+        target: target,
+        layers: [webglLayer],
+        view: new View({
+          center: [0, 0],
+          zoom: 0,
+        }),
+      });
+      map.renderSync();
+      assert.isTrue(webglLayer.rendered);
+
+      const originalGetContext = HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext = function (type, attributes) {
+        if (type !== '2d') {
+          return null;
+        }
+        return originalGetContext.call(this, type, attributes);
+      };
+      try {
+        // e.g. after a context loss the helper is set up again, but no context can be created
+        webglLayer.getRenderer().helper.needsToBeRecreated_ = true;
+        map.render();
+        map.renderSync();
+        assert.isUndefined(webglLayer.getRenderer().helper);
+        assert.isNull(webglLayer.getData([10, 10]));
+      } finally {
+        HTMLCanvasElement.prototype.getContext = originalGetContext;
+      }
+
+      dispose(map);
+    });
   });
 });
