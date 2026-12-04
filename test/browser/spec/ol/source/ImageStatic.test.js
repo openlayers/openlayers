@@ -212,6 +212,21 @@ describe('ol/source/ImageStatic', function () {
       assert.isNull(image);
     });
 
+    it('returns the image only where a copy intersects with wrapX', function () {
+      const source = new Static({
+        url: 'spec/ol/source/images/12-655-1583.png',
+        imageExtent: imageExtent,
+        projection: projection,
+        wrapX: true,
+      });
+      assert.isNotNull(
+        source.getImage(otherWorldExtent, resolution, pixelRatio, projection),
+      );
+      assert.isNull(
+        source.getImage(extent, resolution, pixelRatio, projection),
+      );
+    });
+
     it('reprojects a global image across the antimeridian', () =>
       new Promise((resolve, reject) => {
         const source = new Static({

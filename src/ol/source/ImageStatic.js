@@ -4,7 +4,7 @@
 
 import ImageWrapper, {decode} from '../Image.js';
 import EventType from '../events/EventType.js';
-import {intersects} from '../extent.js';
+import {getWidth, getWorldOffsets, intersects} from '../extent.js';
 import ImageSource, {defaultImageLoadFunction} from './Image.js';
 import {createLoader} from './static.js';
 
@@ -117,10 +117,16 @@ class Static extends ImageSource {
    */
   getImageInternal(extent, resolution, pixelRatio, projection) {
     const image = this.image;
-    if (image && (this.getWrapX() || intersects(extent, image.getExtent()))) {
-      return image;
+    if (!image) {
+      return null;
     }
-    return null;
+    const imageExtent = image.getExtent();
+    if (this.getWrapX() && projection?.canWrapX()) {
+      const worldWidth = getWidth(projection.getExtent());
+      const offsets = getWorldOffsets(imageExtent, extent, worldWidth);
+      return offsets.length > 0 ? image : null;
+    }
+    return intersects(extent, imageExtent) ? image : null;
   }
 
   /**
