@@ -11,6 +11,7 @@ import {
   getHeight,
   getIntersection,
   getWidth,
+  getWorldOffsets,
   isEmpty,
 } from '../extent.js';
 import {
@@ -117,10 +118,12 @@ class ReprojImage extends ImageWrapper {
 
     /**
      * @private
-     * @type {number}
+     * @type {number|undefined}
      */
     this.sourceWorldWidth_ =
-      wrapX && sourceProj.canWrapX() ? getWidth(sourceProj.getExtent()) : 0;
+      wrapX && sourceProj.canWrapX()
+        ? getWidth(sourceProj.getExtent())
+        : undefined;
 
     /**
      * @private
@@ -214,26 +217,19 @@ class ReprojImage extends ImageWrapper {
         return;
       }
       const imageExtent = sourceImage.getExtent();
-      const worldWidth = this.sourceWorldWidth_;
-      const start = worldWidth
-        ? Math.ceil((this.sourceExtent_[0] - imageExtent[2]) / worldWidth)
-        : 0;
-      const end = worldWidth
-        ? Math.floor((this.sourceExtent_[2] - imageExtent[0]) / worldWidth)
-        : 0;
-      const sources = [];
-      for (let i = start; i <= end; ++i) {
-        const offset = i * worldWidth;
-        sources.push({
-          extent: [
-            imageExtent[0] + offset,
-            imageExtent[1],
-            imageExtent[2] + offset,
-            imageExtent[3],
-          ],
-          image: image,
-        });
-      }
+      const sources = getWorldOffsets(
+        imageExtent,
+        this.sourceExtent_,
+        this.sourceWorldWidth_,
+      ).map((offset) => ({
+        extent: [
+          imageExtent[0] + offset,
+          imageExtent[1],
+          imageExtent[2] + offset,
+          imageExtent[3],
+        ],
+        image: image,
+      }));
       this.canvas_ = renderReprojected(
         width,
         height,

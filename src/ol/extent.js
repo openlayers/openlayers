@@ -1009,3 +1009,22 @@ export function subtractExtents(base, subtract) {
   }
   return remainder;
 }
+
+/**
+ * @param {Extent} extent Extent that repeats every world.
+ * @param {Extent} targetExtent Extent to be covered.
+ * @param {number} [worldWidth] World width, or `undefined` if the extent does not repeat.
+ * @return {Array<number>} Horizontal offsets of the copies that intersect the target extent.
+ */
+export function getWorldOffsets(extent, targetExtent, worldWidth) {
+  if (!worldWidth) {
+    return [0];
+  }
+  const start = Math.ceil((targetExtent[0] - extent[2]) / worldWidth);
+  const end = Math.floor((targetExtent[2] - extent[0]) / worldWidth);
+  const offsets = [];
+  for (let i = start; i <= end; ++i) {
+    offsets.push(i * worldWidth);
+  }
+  return offsets;
+}

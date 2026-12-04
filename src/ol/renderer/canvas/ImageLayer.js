@@ -3,6 +3,7 @@
  */
 import ImageState from '../../ImageState.js';
 import ViewHint from '../../ViewHint.js';
+import {wrapXNearest} from '../../coordinate.js';
 import {
   containsCoordinate,
   containsExtent,
@@ -10,6 +11,7 @@ import {
   getHeight,
   getIntersection,
   getWidth,
+  getWorldOffsets,
   intersects as intersectsExtent,
   isEmpty,
 } from '../../extent.js';
@@ -159,11 +161,12 @@ class CanvasImageLayerRenderer extends CanvasLayerRenderer {
       return null;
     }
 
-    const worldWidth = this.getWorldWidth(frameState);
-    if (worldWidth) {
-      coordinate[0] -=
-        worldWidth *
-        Math.round((coordinate[0] - getCenter(imageExtent)[0]) / worldWidth);
+    if (this.getWorldWidth(frameState)) {
+      wrapXNearest(
+        coordinate,
+        frameState.viewState.projection,
+        getCenter(imageExtent)[0],
+      );
     }
 
     const imageRotation = this.renderedRotation;
@@ -313,7 +316,11 @@ class CanvasImageLayerRenderer extends CanvasLayerRenderer {
     this.preRender(context, frameState);
     const offsets =
       render && dw >= 0.5 && dh >= 0.5
-        ? this.getWorldOffsets_(frameState, imageExtent)
+        ? getWorldOffsets(
+            imageExtent,
+            /** @type {import("../../extent.js").Extent} */ (frameState.extent),
+            this.getWorldWidth(frameState),
+          )
         : [];
     for (const offset of offsets) {
       const offsetX = (offset * pixelRatio) / viewResolution;
@@ -366,29 +373,6 @@ class CanvasImageLayerRenderer extends CanvasLayerRenderer {
       return undefined;
     }
     return getWidth(projection.getExtent());
-  }
-
-  /**
-   * @param {import("../../Map.js").FrameState} frameState Frame state.
-   * @param {import("../../extent.js").Extent} imageExtent Image extent.
-   * @return {Array<number>} Horizontal offsets of the image copies to render.
-   * @private
-   */
-  getWorldOffsets_(frameState, imageExtent) {
-    const worldWidth = this.getWorldWidth(frameState);
-    if (!worldWidth) {
-      return [0];
-    }
-    const frameExtent = /** @type {import("../../extent.js").Extent} */ (
-      frameState.extent
-    );
-    const start = Math.ceil((frameExtent[0] - imageExtent[2]) / worldWidth);
-    const end = Math.floor((frameExtent[2] - imageExtent[0]) / worldWidth);
-    const offsets = [];
-    for (let i = start; i <= end; ++i) {
-      offsets.push(i * worldWidth);
-    }
-    return offsets;
   }
 }
 
