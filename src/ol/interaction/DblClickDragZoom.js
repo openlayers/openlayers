@@ -83,12 +83,6 @@ class DblClickDragZoom extends Interaction {
     this.doubleTapTimeoutId_ = undefined;
 
     /**
-     * @type {!Object<string, PointerEvent>}
-     * @private
-     */
-    this.trackedPointers_ = {};
-
-    /**
      * @type {PointerEvent|null}
      * @private
      */
@@ -130,6 +124,12 @@ class DblClickDragZoom extends Interaction {
       if (mapBrowserEvent.type == MapBrowserEventType.POINTERDOWN) {
         if (this.handlingDoubleDownSequence_) {
           this.handlingDoubleDownSequence_ = false;
+          // The double tap is complete. A timer left pending would treat the
+          // first tap of the next gesture as the second tap of this one.
+          if (this.doubleTapTimeoutId_ !== undefined) {
+            clearTimeout(this.doubleTapTimeoutId_);
+            this.doubleTapTimeoutId_ = undefined;
+          }
           const handled = this.handleDownEvent(mapBrowserEvent);
           this.handlingDownUpSequence_ = handled;
           stopEvent = this.stopDown(handled);
@@ -212,6 +212,28 @@ class DblClickDragZoom extends Interaction {
   }
 
   /**
+   * Deactivating the interaction during a gesture ends the gesture. Otherwise
+   * the view would stay interacting, because the map does not pass the
+   * pointerup to an inactive interaction.
+   * @param {boolean} active Active.
+   * @override
+   */
+  setActive(active) {
+    if (!active) {
+      if (this.handlingDownUpSequence_) {
+        this.getMap()?.getView().endInteraction();
+      }
+      this.handlingDownUpSequence_ = false;
+      this.handlingDoubleDownSequence_ = false;
+      if (this.doubleTapTimeoutId_ !== undefined) {
+        clearTimeout(this.doubleTapTimeoutId_);
+        this.doubleTapTimeoutId_ = undefined;
+      }
+    }
+    super.setActive(active);
+  }
+
+  /**
    * This function is used to determine if "down" events should be propagated
    * to other interactions or should be stopped.
    * @param {boolean} handled Was the event handled by the interaction?
@@ -222,23 +244,17 @@ class DblClickDragZoom extends Interaction {
   }
 
   /**
+   * Adopt the pointer list maintained by the map's event handler, like
+   * `ol/interaction/Pointer` does. That list stays correct when a pointerup
+   * never reaches this interaction, e.g. when the platform assigns a new
+   * pointerId after the target changes. A local list would keep such a pointer
+   * forever, and the gesture could not start again.
    * @param {import("../MapBrowserEvent.js").default<PointerEvent>} mapBrowserEvent Event.
    * @private
    */
   updateTrackedPointers_(mapBrowserEvent) {
-    if (isPointerDraggingEvent(mapBrowserEvent)) {
-      const event = mapBrowserEvent.originalEvent;
-
-      const id = event.pointerId.toString();
-      if (mapBrowserEvent.type == MapBrowserEventType.POINTERUP) {
-        delete this.trackedPointers_[id];
-      } else if (mapBrowserEvent.type == MapBrowserEventType.POINTERDOWN) {
-        this.trackedPointers_[id] = event;
-      } else if (id in this.trackedPointers_) {
-        // update only when there was a pointerdown event for this pointer
-        this.trackedPointers_[id] = event;
-      }
-      this.targetPointers = Object.values(this.trackedPointers_);
+    if (mapBrowserEvent.activePointers) {
+      this.targetPointers = mapBrowserEvent.activePointers;
     }
   }
 
@@ -267,20 +283,6 @@ class DblClickDragZoom extends Interaction {
     this.handlingDoubleDownSequence_ = false;
     this.doubleTapTimeoutId_ = undefined;
   }
-}
-
-/**
- * @param {import("../MapBrowserEvent.js").default} mapBrowserEvent Event.
- * @return {boolean} Whether the event is a pointerdown, pointerdrag
- *     or pointerup event.
- */
-function isPointerDraggingEvent(mapBrowserEvent) {
-  const type = mapBrowserEvent.type;
-  return (
-    type === MapBrowserEventType.POINTERDOWN ||
-    type === MapBrowserEventType.POINTERDRAG ||
-    type === MapBrowserEventType.POINTERUP
-  );
 }
 
 export default DblClickDragZoom;
