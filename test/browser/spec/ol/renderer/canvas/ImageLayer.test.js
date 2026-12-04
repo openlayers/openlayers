@@ -149,6 +149,22 @@ describe('ol/renderer/canvas/ImageLayer', function () {
       disposeMap(map);
     });
 
+    it('draws a reprojected image only once', async function () {
+      const layer = new ImageLayer({
+        opacity: 0.5,
+        source: new Static({
+          url: 'spec/ol/data/osm-0-0-0.png',
+          imageExtent: [-180, -85, 180, 85],
+          projection: 'EPSG:4326',
+          wrapX: true,
+        }),
+      });
+
+      await render(layer);
+
+      assert.closeTo(getAlpha(layer), 128, 1);
+    });
+
     it('draws a vector image only once', async function () {
       const layer = new VectorImageLayer({
         source: new VectorSource({

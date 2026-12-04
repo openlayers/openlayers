@@ -227,11 +227,17 @@ class ImageSource extends Source {
   getImage(extent, resolution, pixelRatio, projection) {
     if (this.getWrapX() && projection?.canWrapX()) {
       const worldWidth = getWidth(projection.getExtent());
-      const worldsAway = Math.round(
-        (getCenter(extent)[0] - this.getWrapCenterX(projection)) / worldWidth,
-      );
-      const shift = worldsAway * worldWidth;
-      extent = [extent[0] - shift, extent[1], extent[2] - shift, extent[3]];
+      const worldCenter = getCenter(projection.getExtent())[0];
+      const x = getCenter(extent)[0];
+      const wrappedX =
+        x - Math.round((x - worldCenter) / worldWidth) * worldWidth;
+      const halfWidth = Math.min(getWidth(extent), worldWidth) / 2;
+      extent = [
+        wrappedX - halfWidth,
+        extent[1],
+        wrappedX + halfWidth,
+        extent[3],
+      ];
     }
     const sourceProjection = this.getProjection();
     if (
@@ -279,16 +285,6 @@ class ImageSource extends Source {
     this.reprojectedRevision_ = this.getRevision();
 
     return this.reprojectedImage_;
-  }
-
-  /**
-   * The x coordinate that requested extents are moved closest to with `wrapX`.
-   * @param {import("../proj/Projection.js").default} projection Projection.
-   * @return {number} The x coordinate.
-   * @protected
-   */
-  getWrapCenterX(projection) {
-    return getCenter(projection.getExtent())[0];
   }
 
   /**
