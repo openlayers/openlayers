@@ -1,10 +1,14 @@
 import {assert} from 'chai';
+import ImageState from '../../../../../src/ol/ImageState.js';
 import {
   getBottomLeft,
   getHeight,
   getWidth,
 } from '../../../../../src/ol/extent.js';
-import {get as getProjection} from '../../../../../src/ol/proj.js';
+import {
+  get as getProjection,
+  transformExtent,
+} from '../../../../../src/ol/proj.js';
 import Static from '../../../../../src/ol/source/ImageStatic.js';
 
 describe('ol/source/ImageStatic', function () {
@@ -170,6 +174,78 @@ describe('ol/source/ImageStatic', function () {
           pixelRatio,
           projection,
         );
+        image.load();
+      }));
+  });
+
+  describe('wrapX', function () {
+    const worldWidth = getWidth(getProjection('EPSG:3857').getExtent());
+    const imageExtent = transformExtent(
+      [170, -10, 190, 10],
+      'EPSG:4326',
+      'EPSG:3857',
+    );
+    const otherWorldExtent = [
+      imageExtent[0] - worldWidth,
+      imageExtent[1],
+      imageExtent[2] - worldWidth,
+      imageExtent[3],
+    ];
+
+    it('is false by default', function () {
+      const source = new Static({imageExtent: imageExtent});
+      assert.strictEqual(source.getWrapX(), false);
+    });
+
+    it('returns no image for another world without wrapX', function () {
+      const source = new Static({
+        url: 'spec/ol/source/images/12-655-1583.png',
+        imageExtent: imageExtent,
+        projection: projection,
+      });
+      const image = source.getImage(
+        otherWorldExtent,
+        resolution,
+        pixelRatio,
+        projection,
+      );
+      assert.isNull(image);
+    });
+
+    it('reprojects a global image across the antimeridian', () =>
+      new Promise((resolve, reject) => {
+        const source = new Static({
+          url: 'spec/ol/source/images/12-655-1583.png',
+          imageExtent: [-180, -90, 180, 90],
+          projection: 'EPSG:4326',
+          wrapX: true,
+        });
+        const x = worldWidth / 2;
+        const image = source.getImage(
+          [x - 1e6, -1e6, x + 1e6, 1e6],
+          1e4,
+          pixelRatio,
+          projection,
+        );
+        image.addEventListener('change', function () {
+          if (image.getState() !== ImageState.LOADED) {
+            return;
+          }
+          try {
+            const context = image.getImage().getContext('2d');
+            assert.strictEqual(
+              context.getImageData(50, 100, 1, 1).data[3],
+              255,
+            );
+            assert.strictEqual(
+              context.getImageData(150, 100, 1, 1).data[3],
+              255,
+            );
+            resolve();
+          } catch (e) {
+            reject(e);
+          }
+        });
         image.load();
       }));
   });
