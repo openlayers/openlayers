@@ -238,6 +238,13 @@ class CanvasVectorImageLayerRenderer extends CanvasImageLayerRenderer {
   /**
    * @override
    */
+  getWorldWidth() {
+    return undefined;
+  }
+
+  /**
+   * @override
+   */
   preRender() {}
 
   /**
