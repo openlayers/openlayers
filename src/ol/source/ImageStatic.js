@@ -4,8 +4,7 @@
 
 import ImageWrapper, {decode} from '../Image.js';
 import EventType from '../events/EventType.js';
-import {getCenter, intersects} from '../extent.js';
-import {equivalent, transformExtent} from '../proj.js';
+import {intersects} from '../extent.js';
 import ImageSource, {defaultImageLoadFunction} from './Image.js';
 import {createLoader} from './static.js';
 
@@ -109,20 +108,6 @@ class Static extends ImageSource {
   }
 
   /**
-   * @param {import("../proj/Projection.js").default} projection Projection.
-   * @return {number} The x coordinate.
-   * @override
-   */
-  getWrapCenterX(projection) {
-    const sourceProjection = this.getProjection();
-    const extent =
-      sourceProjection && !equivalent(sourceProjection, projection)
-        ? transformExtent(this.imageExtent_, sourceProjection, projection)
-        : this.imageExtent_;
-    return getCenter(extent)[0];
-  }
-
-  /**
    * @param {import("../extent.js").Extent} extent Extent.
    * @param {number} resolution Resolution.
    * @param {number} pixelRatio Pixel ratio.
@@ -132,7 +117,7 @@ class Static extends ImageSource {
    */
   getImageInternal(extent, resolution, pixelRatio, projection) {
     const image = this.image;
-    if (image && intersects(extent, image.getExtent())) {
+    if (image && (this.getWrapX() || intersects(extent, image.getExtent()))) {
       return image;
     }
     return null;
