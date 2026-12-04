@@ -22,7 +22,7 @@ import {createLoader} from './static.js';
  * linear interpolation is used when resampling.  Set to false to use the nearest neighbor instead.
  * @property {import("../proj.js").ProjectionLike} [projection] Projection. Default is the view projection.
  * @property {string} url Image URL.
- * @property {boolean} [wrapX=false] Whether to wrap the world horizontally.
+ * @property {boolean} [wrapX=false] Whether to repeat the image in neighbouring worlds.
  */
 
 /**
