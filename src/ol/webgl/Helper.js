@@ -168,6 +168,12 @@ function getOrCreateContext(key) {
     canvas.style.position = 'absolute';
     canvas.style.left = '0';
     const context = /** @type {WebGLRenderingContext} */ (getContext(canvas));
+    if (!context) {
+      // Do not cache the failure: context creation can fail temporarily, e.g. when too many
+      // contexts are alive or a mobile browser has reclaimed GPU resources while in the
+      // background. Caching `null` would make every later helper with this key fail too.
+      throw new Error('Failed to create a WebGL context');
+    }
     cacheItem = {users: 0, context};
     canvasCache[key] = cacheItem;
   }
