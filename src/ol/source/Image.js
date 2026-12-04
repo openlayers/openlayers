@@ -94,7 +94,9 @@ export class ImageSourceEvent extends Event {
  * @property {import("../proj.js").ProjectionLike} [projection] Projection.
  * @property {Array<number>} [resolutions] Resolutions.
  * @property {import("./Source.js").State} [state] State.
- * @property {boolean} [wrapX=false] Whether to wrap the world horizontally.
+ * @property {boolean} [wrapX=false] Whether to repeat the image in neighbouring worlds. The
+ * `loader` is then called with extents centered in the projection's extent, which may cross the
+ * antimeridian. The loader has to return an image that covers the whole requested extent.
  */
 
 /**
