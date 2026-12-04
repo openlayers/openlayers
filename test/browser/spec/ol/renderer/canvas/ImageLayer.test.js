@@ -5,6 +5,7 @@ import ImageState from '../../../../../../src/ol/ImageState.js';
 import Map from '../../../../../../src/ol/Map.js';
 import View from '../../../../../../src/ol/View.js';
 import Point from '../../../../../../src/ol/geom/Point.js';
+import {fromExtent} from '../../../../../../src/ol/geom/Polygon.js';
 import ImageLayer from '../../../../../../src/ol/layer/Image.js';
 import VectorImageLayer from '../../../../../../src/ol/layer/VectorImage.js';
 import {get as getProj} from '../../../../../../src/ol/proj.js';
@@ -119,6 +120,46 @@ describe('ol/renderer/canvas/ImageLayer', function () {
 
       assert.notEqual(layer.getData([20, 80])[3], 0);
       assert.strictEqual(layer.getData([10, 90])[3], 0);
+    });
+  });
+
+  describe('wrapX with a view wider than one world', function () {
+    let map, target;
+
+    function render(layer) {
+      target = document.createElement('div');
+      target.style.width = '512px';
+      target.style.height = '256px';
+      document.body.appendChild(target);
+      map = new Map({
+        pixelRatio: 1,
+        target: target,
+        layers: [layer],
+        view: new View({center: [0, 0], zoom: 0, multiWorld: true}),
+      });
+      return new Promise((resolve) => map.once('rendercomplete', resolve));
+    }
+
+    function getAlpha(layer) {
+      const context = layer.getRenderer().context;
+      return context.getImageData(200, 100, 1, 1).data[3];
+    }
+
+    afterEach(function () {
+      disposeMap(map);
+    });
+
+    it('draws a vector image only once', async function () {
+      const layer = new VectorImageLayer({
+        source: new VectorSource({
+          features: [new Feature(fromExtent([-1e7, -1e7, 1e7, 1e7]))],
+        }),
+        style: {'fill-color': [255, 0, 0, 0.5]},
+      });
+
+      await render(layer);
+
+      assert.closeTo(getAlpha(layer), 128, 1);
     });
   });
 

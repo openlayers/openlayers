@@ -236,6 +236,13 @@ class CanvasVectorImageLayerRenderer extends CanvasImageLayerRenderer {
   }
 
   /**
+   * @override
+   */
+  getWorldWidth() {
+    return undefined;
+  }
+
+  /**
    * Render events are dispatched by the vector renderer, but the frame state is
    * needed for reading data with `getData()`.
    * @param {CanvasRenderingContext2D|OffscreenCanvasRenderingContext2D} context Context.

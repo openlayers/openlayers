@@ -159,7 +159,7 @@ class CanvasImageLayerRenderer extends CanvasLayerRenderer {
       return null;
     }
 
-    const worldWidth = this.getWorldWidth_(frameState);
+    const worldWidth = this.getWorldWidth(frameState);
     if (worldWidth) {
       coordinate[0] -=
         worldWidth *
@@ -357,13 +357,13 @@ class CanvasImageLayerRenderer extends CanvasLayerRenderer {
 
   /**
    * @param {import("../../Map.js").FrameState} frameState Frame state.
-   * @return {number} The world width, or 0 if the source does not wrap.
-   * @private
+   * @return {number|undefined} The world width, or `undefined` if the source does not wrap.
+   * @protected
    */
-  getWorldWidth_(frameState) {
+  getWorldWidth(frameState) {
     const projection = frameState.viewState.projection;
     if (!this.getLayer().getSource()?.getWrapX() || !projection.canWrapX()) {
-      return 0;
+      return undefined;
     }
     return getWidth(projection.getExtent());
   }
@@ -375,7 +375,7 @@ class CanvasImageLayerRenderer extends CanvasLayerRenderer {
    * @private
    */
   getWorldOffsets_(frameState, imageExtent) {
-    const worldWidth = this.getWorldWidth_(frameState);
+    const worldWidth = this.getWorldWidth(frameState);
     if (!worldWidth) {
       return [0];
     }
