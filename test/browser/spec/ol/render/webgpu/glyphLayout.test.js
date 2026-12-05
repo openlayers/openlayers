@@ -776,6 +776,62 @@ describe('ol/render/webgpu/glyphLayout', () => {
     assert.closeTo(Math.abs(glyphs[0].angle), Math.PI, 1e-9);
   });
 
+  it('lays out rich text runs in their own fonts and line heights', () => {
+    const atlas = new FontAtlas();
+    const large = 'bold 20px/20px sans-serif';
+    const small = '10px/10px sans-serif';
+    const glyphs = [];
+    layoutPointLabel(
+      glyphs,
+      new Text({
+        text: ['A', large, '\n', '', 'b', small],
+        font: '16px sans-serif',
+        textAlign: 'left',
+      }),
+      [0, 0],
+      atlas,
+      [1, 0, 0, 1],
+    );
+
+    assert.strictEqual(glyphs.length, 2);
+    const a = atlas.getGlyph(large, 'A', 0);
+    const b = atlas.getGlyph(small, 'b', 0);
+    assert.strictEqual(glyphs[0].texX0, a.texX0);
+    assert.strictEqual(glyphs[1].texX0, b.texX0);
+    const largeHeight = measureWrappedLineHeight(large);
+    const smallHeight = measureWrappedLineHeight(small);
+    const top = -(largeHeight + smallHeight) / 2;
+    assert.approximately(
+      glyphs[0].offsetY + a.ascent,
+      top + largeHeight / 2 + measureTextBaseline(large),
+      0.01,
+    );
+    assert.approximately(
+      glyphs[1].offsetY + b.ascent,
+      top + largeHeight + smallHeight / 2 + measureTextBaseline(small),
+      0.01,
+    );
+  });
+
+  it('draws rich text along lines as plain text', () => {
+    const atlas = new FontAtlas();
+    const glyphs = [];
+    layoutLineLabel(
+      glyphs,
+      new Text({
+        text: ['Halle', 'bold 16px sans-serif', 'sches', ''],
+        font: '16px sans-serif',
+        placement: 'line',
+        keepUpright: false,
+      }),
+      [1000, 0, 0, 0],
+      1,
+      atlas,
+      [1, 0, 0, 1],
+    );
+    assert.strictEqual(glyphs.length, 'Hallesches'.length);
+  });
+
   it('does not wrap line-placement text', () => {
     const atlas = new FontAtlas();
     const glyphs = [];
