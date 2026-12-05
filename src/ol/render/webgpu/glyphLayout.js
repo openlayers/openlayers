@@ -398,14 +398,48 @@ export function extendGlyphBounds(
 }
 
 /**
- * @param {string|Array<string>} text Text.
- * @return {string} Normalized.
+ * @param {string|Array<string>} text Text or rich text.
+ * @return {string} Plain text, without the fonts of rich text.
  */
-function normalizeText(text) {
+function plainText(text) {
   if (Array.isArray(text)) {
-    return text.join('\n');
+    return text.filter((part, i) => i % 2 === 0).join('');
   }
   return text || '';
+}
+
+/**
+ * @typedef {Object} TextRun
+ * @property {string} text Text.
+ * @property {string} font Font.
+ */
+
+/**
+ * Lines of text runs. Rich text is not wrapped, as in Canvas 2D.
+ * @param {string|Array<string>} text Text or rich text.
+ * @param {string} font Font of plain text and of rich text without one.
+ * @param {number|undefined} maxWidth Maximum scaled width.
+ * @param {number} scaleX Horizontal scale.
+ * @return {Array<Array<TextRun>>} Lines.
+ */
+function textLines(text, font, maxWidth, scaleX) {
+  if (!Array.isArray(text)) {
+    return wrapText(text, font, maxWidth, scaleX).map((line) => [
+      {text: line, font},
+    ]);
+  }
+  /** @type {Array<Array<TextRun>>} */
+  const lines = [[]];
+  for (let i = 0; i < text.length; i += 2) {
+    if (text[i] === '\n') {
+      lines.push([]);
+      continue;
+    }
+    const runFont = text[i + 1] ? quantizeFont(text[i + 1]) : font;
+    watchFont(runFont);
+    lines[lines.length - 1].push({text: text[i], font: runFont});
+  }
+  return lines;
 }
 
 /**
@@ -604,7 +638,8 @@ export function layoutPointLabel(
   hitColor,
   pixelRatio = 1,
 ) {
-  const text = normalizeText(textStyle.getText() || '');
+  const richText = textStyle.getText() || '';
+  const text = plainText(richText);
   if (!text) {
     return null;
   }
@@ -631,16 +666,21 @@ export function layoutPointLabel(
   // so the next build, or another feature with the same text, reuses it.
   const cacheable =
     !textStyle.getBackgroundFill() && !textStyle.getBackgroundStroke();
+  const textKey = Array.isArray(richText) ? JSON.stringify(richText) : richText;
   const key = cacheable
-    ? `${text}\n${font}\n${scaleX},${scaleY},${maxWidth},${textAlign},${justifyKey},${baselineKey},${offsetX},${offsetY},${rotation},${rotateWithView},${strokeWidth},${color},${halo},${padding},${pixelRatio},${widthEpoch}`
+    ? `${textKey}\n${font}\n${scaleX},${scaleY},${maxWidth},${textAlign},${justifyKey},${baselineKey},${offsetX},${offsetY},${rotation},${rotateWithView},${strokeWidth},${color},${halo},${padding},${pixelRatio},${widthEpoch}`
     : '';
   const cached = cacheable ? atlas.layouts.get(key) : undefined;
   if (cached) {
     out.length += cached.glyphs.length;
     return cached.box;
   }
-  const lines = wrapText(text, font, maxWidth, scaleX);
-  const align = horizontalTextAlign(text, textAlign) ?? 0.5;
+  const lines = textLines(richText, font, maxWidth, scaleX);
+  const align =
+    horizontalTextAlign(
+      Array.isArray(richText) ? richText[0] : text,
+      textAlign,
+    ) ?? 0.5;
   const justify = justifyKey ? TEXT_ALIGN[justifyKey] : align;
   const baseline = /** @type {number} */ (
     /** @type {any} */ (TEXT_ALIGN)[baselineKey] ?? 0.5
@@ -650,65 +690,77 @@ export function layoutPointLabel(
   // Atlas cells include halo padding, so they are not the line height.
   // An explicit line-height is the CSS line box; the default `normal` is
   // the font's ink extent, without the empty lead some faces add.
-  const lineHeight = measureWrappedLineHeight(font) * scaleY;
-  const baselineOffset = measureTextBaseline(font) * scaleY;
   const lineWidths = [];
-  const lineGlyphs = [];
+  const lineHeights = [];
+  let totalHeight = 0;
   for (const line of lines) {
-    /** @type {Array<import("../../webgpu/FontAtlas.js").GlyphMetrics>} */
-    const glyphs = [];
-    for (const segment of atlasSegments(line)) {
-      glyphs.push(atlas.getGlyph(font, segment, strokeWidth, pixelRatio));
+    let lineWidth = 0;
+    let lineHeight = 0;
+    for (const run of line) {
+      lineWidth +=
+        measureAndCacheTextWidth(run.font, run.text, getWidthCache(run.font)) *
+        scaleX;
+      lineHeight = Math.max(
+        lineHeight,
+        measureWrappedLineHeight(run.font) * scaleY,
+      );
     }
-    lineGlyphs.push(glyphs);
-    lineWidths.push(
-      measureAndCacheTextWidth(font, line, getWidthCache(font)) * scaleX,
-    );
+    lineWidths.push(lineWidth);
+    lineHeights.push(lineHeight);
+    totalHeight += lineHeight;
   }
 
-  const totalHeight = lines.length * lineHeight;
-  let lineCenter = -totalHeight * baseline + lineHeight / 2 + offsetY;
+  const top = -totalHeight * baseline + offsetY;
+  let lineTop = top;
   const blockWidth = Math.max(...lineWidths);
   const blockLeft = -blockWidth * align + offsetX;
   const start = out.length;
   for (let i = 0; i < lines.length; ++i) {
     let x = blockLeft + (blockWidth - lineWidths[i]) * justify;
-    const alphabetic = lineCenter + baselineOffset;
-    for (const glyph of lineGlyphs[i]) {
-      const w = glyph.width * scaleX;
-      const h = glyph.height * scaleY;
-      out.push({
-        x: anchor[0],
-        y: anchor[1],
-        // the cell starts `pad` before the advance origin
-        offsetX: x - glyph.pad * scaleX,
-        offsetY: alphabetic - glyph.ascent * scaleY,
-        width: w,
-        height: h,
-        texX0: glyph.texX0,
-        texY0: glyph.texY0,
-        texX1: glyph.texX1,
-        texY1: glyph.texY1,
-        page: glyph.page,
-        r: color[0],
-        g: color[1],
-        b: color[2],
-        a: color[3],
-        strokeR: halo[0],
-        strokeG: halo[1],
-        strokeB: halo[2],
-        strokeA: halo[3],
-        hasHalo,
-        hitR: hitColor[0],
-        hitG: hitColor[1],
-        hitB: hitColor[2],
-        hitA: hitColor[3],
-        angle: rotation,
-        rotateWithView,
-      });
-      x += glyph.advance * scaleX;
+    // runs of a line share their middle, like Canvas 2D's `middle` baseline
+    const lineCenter = lineTop + lineHeights[i] / 2;
+    for (const run of lines[i]) {
+      const alphabetic = lineCenter + measureTextBaseline(run.font) * scaleY;
+      for (const segment of atlasSegments(run.text)) {
+        const glyph = atlas.getGlyph(
+          run.font,
+          segment,
+          strokeWidth,
+          pixelRatio,
+        );
+        out.push({
+          x: anchor[0],
+          y: anchor[1],
+          // the cell starts `pad` before the advance origin
+          offsetX: x - glyph.pad * scaleX,
+          offsetY: alphabetic - glyph.ascent * scaleY,
+          width: glyph.width * scaleX,
+          height: glyph.height * scaleY,
+          texX0: glyph.texX0,
+          texY0: glyph.texY0,
+          texX1: glyph.texX1,
+          texY1: glyph.texY1,
+          page: glyph.page,
+          r: color[0],
+          g: color[1],
+          b: color[2],
+          a: color[3],
+          strokeR: halo[0],
+          strokeG: halo[1],
+          strokeB: halo[2],
+          strokeA: halo[3],
+          hasHalo,
+          hitR: hitColor[0],
+          hitG: hitColor[1],
+          hitB: hitColor[2],
+          hitA: hitColor[3],
+          angle: rotation,
+          rotateWithView,
+        });
+        x += glyph.advance * scaleX;
+      }
     }
-    lineCenter += lineHeight;
+    lineTop += lineHeights[i];
   }
   if (out.length === start) {
     return null;
@@ -726,7 +778,6 @@ export function layoutPointLabel(
   }
   // The line boxes, without the halo: it may overlap other labels, as in the
   // Mapbox style spec. Canvas 2D declutters the whole label image instead.
-  const top = -totalHeight * baseline + offsetY;
   if (textStyle.getBackgroundFill() || textStyle.getBackgroundStroke()) {
     const background = layoutBackground(
       textStyle,
@@ -782,7 +833,8 @@ export function layoutLineLabel(
   hitColor,
   pixelRatio = 1,
 ) {
-  const text = normalizeText(textStyle.getText() || '');
+  // rich text along lines is plain text in the label font, as in Canvas 2D
+  const text = plainText(textStyle.getText() || '');
   if (!text) {
     return null;
   }
