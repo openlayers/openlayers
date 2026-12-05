@@ -539,37 +539,51 @@ class VectorSource extends Source {
         }
       ),
     );
-    collection.addEventListener(
-      CollectionEventType.ADD,
-      /** @type {import("../events.js").ListenerFunction} */ (
-        /**
-         * @param {import("../Collection.js").CollectionEvent<FeatureType>} evt The collection event
-         */
-        (evt) => {
-          if (!modifyingCollection) {
-            modifyingCollection = true;
-            this.addFeature(evt.element);
-            modifyingCollection = false;
-          }
-        }
-      ),
-    );
-    collection.addEventListener(
-      CollectionEventType.REMOVE,
-      /** @type {import("../events.js").ListenerFunction} */ (
-        /**
-         * @param {import("../Collection.js").CollectionEvent<FeatureType>} evt The collection event
-         */
-        (evt) => {
-          if (!modifyingCollection) {
-            modifyingCollection = true;
-            this.removeFeature(evt.element);
-            modifyingCollection = false;
-          }
-        }
-      ),
-    );
+    /**
+     * @param {import("../Collection.js").CollectionEvent<FeatureType>} evt The collection event
+     */
+    const collectionAdd = (evt) => {
+      if (!modifyingCollection) {
+        modifyingCollection = true;
+        this.addFeature(evt.element);
+        modifyingCollection = false;
+      }
+    };
+    /**
+     * @param {import("../Collection.js").CollectionEvent<FeatureType>} evt The collection event
+     */
+    const collectionRemove = (evt) => {
+      if (!modifyingCollection) {
+        modifyingCollection = true;
+        this.removeFeature(evt.element);
+        modifyingCollection = false;
+      }
+    };
+    collection.addEventListener(CollectionEventType.ADD, collectionAdd);
+    collection.addEventListener(CollectionEventType.REMOVE, collectionRemove);
     this.featuresCollection_ = collection;
+    // The collection may outlive this source, so these listeners have to be removed on dispose.
+    this.collectionListeners_ = {
+      collection: collection,
+      onAdd: collectionAdd,
+      onRemove: collectionRemove,
+    };
+  }
+
+  /**
+   * @override
+   */
+  disposeInternal() {
+    const bound = this.collectionListeners_;
+    if (bound) {
+      bound.collection.removeEventListener(CollectionEventType.ADD, bound.onAdd);
+      bound.collection.removeEventListener(
+        CollectionEventType.REMOVE,
+        bound.onRemove,
+      );
+      this.collectionListeners_ = undefined;
+    }
+    super.disposeInternal();
   }
 
   /**
