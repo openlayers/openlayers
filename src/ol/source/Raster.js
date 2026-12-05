@@ -724,9 +724,9 @@ class RasterSource extends ImageSource {
         sourceOrLayer instanceof Source && readsArrayData(sourceOrLayer),
     );
 
-    const changed = this.changed.bind(this);
+    this.onLayerChange_ = this.changed.bind(this);
     for (let i = 0, ii = this.layers_.length; i < ii; ++i) {
-      this.layers_[i].addEventListener(EventType.CHANGE, changed);
+      this.layers_[i].addEventListener(EventType.CHANGE, this.onLayerChange_);
     }
 
     /**
@@ -1260,6 +1260,11 @@ class RasterSource extends ImageSource {
    * @override
    */
   disposeInternal() {
+    if (this.onLayerChange_) {
+      for (let i = 0, ii = this.layers_.length; i < ii; ++i) {
+        this.layers_[i].removeEventListener(EventType.CHANGE, this.onLayerChange_);
+      }
+    }
     if (this.processor_) {
       this.processor_.dispose();
     }
