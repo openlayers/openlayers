@@ -626,6 +626,13 @@ describe('ol/source/ImageWMS', function () {
       options.params.LAYERS = ['layer1', 'layer2'];
       assert.strictEqual(new ImageWMS(options).getLegendUrl(), undefined);
     });
+
+    it('uses the source projection to calculate SCALE', function () {
+      options.projection = 'EPSG:4326';
+      const url = new ImageWMS(options).getLegendUrl(resolution);
+      const queryData = new URL(url).searchParams;
+      assert.strictEqual(queryData.get('SCALE'), '39756960.99759771');
+    });
   });
 
   describe('#refresh()', function () {
