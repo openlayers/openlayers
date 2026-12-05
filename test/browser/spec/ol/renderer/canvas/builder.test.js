@@ -824,46 +824,39 @@ describe('ol.render.canvas.LineStringBuilder', function () {
       assert.lengthOf(moveToLineTos(replay.hitDetectionInstructions), 1);
     }
 
-    it('skips a run left of the extent', function () {
-      assertSkipped([-300, 0, -200, 10, -250, 50]);
-    });
+    /**
+     * @param {Array<number>} flat Flat coordinates of the kept run.
+     */
+    function assertKept(flat) {
+      replay.drawLineString(new LineString(flat, 'XY'), null);
+      assert.deepEqual(replay.coordinates, flat);
+      assert.lengthOf(moveToLineTos(replay.instructions), 1);
+      assert.lengthOf(moveToLineTos(replay.hitDetectionInstructions), 1);
+    }
 
-    it('skips a run right of the extent', function () {
-      assertSkipped([300, 0, 200, 10, 250, 50]);
-    });
-
-    it('skips a run above the extent', function () {
-      assertSkipped([0, 100, 100, 150, -100, 120]);
-    });
-
-    it('skips a run below the extent', function () {
-      assertSkipped([0, -100, 100, -150, -100, -120]);
-    });
-
-    it('skips a run in a corner zone', function () {
-      assertSkipped([-300, 200, -250, 300, -200, 100]);
-    });
-
-    it('skips a run that changes zone on the same side', function () {
+    for (const [name, flat] of [
+      ['left of the extent', [-300, 0, -200, 10, -250, 50]],
+      ['right of the extent', [300, 0, 200, 10, 250, 50]],
+      ['above the extent', [0, 100, 100, 150, -100, 120]],
+      ['below the extent', [0, -100, 100, -150, -100, -120]],
+      ['in a corner zone', [-300, 200, -250, 300, -200, 100]],
       // LEFT -> LEFT|ABOVE -> LEFT
-      assertSkipped([-300, 0, -300, 200, -250, 50]);
-    });
+      ['that changes zone on the same side', [-300, 0, -300, 200, -250, 50]],
+    ]) {
+      it(`skips a run ${name}`, function () {
+        assertSkipped(flat);
+      });
+    }
 
-    it('keeps a run that crosses the extent', function () {
-      const flat = [-300, 0, 300, 0];
-      replay.drawLineString(new LineString(flat, 'XY'), null);
-      assert.deepEqual(replay.coordinates, flat);
-      assert.lengthOf(moveToLineTos(replay.instructions), 1);
-      assert.lengthOf(moveToLineTos(replay.hitDetectionInstructions), 1);
-    });
-
-    it('keeps a run that cuts a corner with all points outside', function () {
-      const flat = [-200, 0, 0, 200];
-      replay.drawLineString(new LineString(flat, 'XY'), null);
-      assert.deepEqual(replay.coordinates, flat);
-      assert.lengthOf(moveToLineTos(replay.instructions), 1);
-      assert.lengthOf(moveToLineTos(replay.hitDetectionInstructions), 1);
-    });
+    for (const [name, flat] of [
+      ['that crosses the extent', [-300, 0, 300, 0]],
+      ['that cuts a corner with all points outside', [-200, 0, 0, 200]],
+      ['outside the extent with a single point', [-300, 0]],
+    ]) {
+      it(`keeps a run ${name}`, function () {
+        assertKept(flat);
+      });
+    }
 
     it('only skips the outside parts of a multilinestring', function () {
       const geometry = new MultiLineString(
@@ -909,18 +902,7 @@ describe('ol.render.canvas.LineStringBuilder', function () {
         null,
         new Stroke({color: 'black', width: 1, offset: 2}),
       );
-      const flat = [-300, 0, -200, 10];
-      replay.drawLineString(new LineString(flat, 'XY'), null);
-      assert.deepEqual(replay.coordinates, flat);
-      assert.lengthOf(moveToLineTos(replay.instructions), 1);
-      assert.lengthOf(moveToLineTos(replay.hitDetectionInstructions), 1);
-    });
-
-    it('keeps outside runs with a single point', function () {
-      const flat = [-300, 0];
-      replay.drawLineString(new LineString(flat, 'XY'), null);
-      assert.deepEqual(replay.coordinates, flat);
-      assert.lengthOf(moveToLineTos(replay.instructions), 1);
+      assertKept([-300, 0, -200, 10]);
     });
 
     it('buffers by a line width increased after a first draw', function () {
