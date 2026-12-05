@@ -616,6 +616,23 @@ describe('ol/source/ImageWMS', function () {
       assert.strictEqual(queryData.get('EXCEPTIONS'), 'EXCEPTIONS_VALUE');
       assert.strictEqual(queryData.get('LANGUAGE'), 'LANGUAGE_VALUE');
     });
+
+    it('uses LAYERS given as an array only for a single layer', function () {
+      options.params.LAYERS = ['layer'];
+      const url = new ImageWMS(options).getLegendUrl();
+      const queryData = new URL(url).searchParams;
+      assert.strictEqual(queryData.get('LAYER'), 'layer');
+
+      options.params.LAYERS = ['layer1', 'layer2'];
+      assert.strictEqual(new ImageWMS(options).getLegendUrl(), undefined);
+    });
+
+    it('uses the source projection to calculate SCALE', function () {
+      options.projection = 'EPSG:4326';
+      const url = new ImageWMS(options).getLegendUrl(resolution);
+      const queryData = new URL(url).searchParams;
+      assert.strictEqual(queryData.get('SCALE'), '39756960.99759771');
+    });
   });
 
   describe('#refresh()', function () {

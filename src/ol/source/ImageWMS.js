@@ -194,6 +194,7 @@ class ImageWMS extends ImageSource {
           ...this.params_,
           ...params,
         },
+        projection: this.getProjection() || undefined,
       },
       resolution,
     );
