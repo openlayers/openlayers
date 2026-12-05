@@ -281,7 +281,7 @@ export function getLegendUrl(options, resolution) {
 
   if (options.params !== undefined && baseParams['LAYER'] === undefined) {
     const layers = baseParams['LAYERS'];
-    const isSingleLayer = !Array.isArray(layers) || layers.length !== 1;
+    const isSingleLayer = !Array.isArray(layers) || layers.length === 1;
     if (!isSingleLayer) {
       return undefined;
     }
