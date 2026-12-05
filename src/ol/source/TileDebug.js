@@ -116,17 +116,53 @@ class TileDebug extends ImageTile {
       this.setState('ready');
     };
 
+    /**
+     * @private
+     * @type {import("./Source.js").default|null}
+     */
+    this.trackedSource_ = null;
+
+    /**
+     * Change listener registered on `trackedSource_` until that source is ready
+     * or this source is disposed.
+     * @private
+     * @type {import("../events.js").ListenerFunction|null}
+     */
+    this.sourceChangeListener_ = null;
+
     if (source === undefined || source.getState() === 'ready') {
       setReady();
     } else {
-      const handler = () => {
+      this.trackedSource_ = source;
+      this.sourceChangeListener_ = () => {
         if (source.getState() === 'ready') {
-          source.removeEventListener(EventType.CHANGE, handler);
+          this.unlistenSource_();
           setReady();
         }
       };
-      source.addEventListener(EventType.CHANGE, handler);
+      source.addEventListener(EventType.CHANGE, this.sourceChangeListener_);
     }
+  }
+
+  /**
+   * @private
+   */
+  unlistenSource_() {
+    if (this.trackedSource_ && this.sourceChangeListener_) {
+      this.trackedSource_.removeEventListener(
+        EventType.CHANGE,
+        this.sourceChangeListener_,
+      );
+    }
+    this.sourceChangeListener_ = null;
+  }
+
+  /**
+   * @override
+   */
+  disposeInternal() {
+    this.unlistenSource_();
+    super.disposeInternal();
   }
 }
 
