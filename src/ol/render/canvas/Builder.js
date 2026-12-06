@@ -163,6 +163,8 @@ class CanvasBuilder extends VectorContext {
    * @param {number} stride Stride.
    * @param {boolean} closed Last input coordinate equals first.
    * @param {boolean} skipFirst Skip first coordinate.
+   * @param {boolean} [skipOutside] Append nothing when all coordinates of the
+   * (open) line lie beyond the same edge of the buffered max extent.
    * @protected
    * @return {number} My end.
    */
@@ -173,9 +175,11 @@ class CanvasBuilder extends VectorContext {
     stride,
     closed,
     skipFirst,
+    skipOutside,
   ) {
     const coordinates = this.coordinates;
-    let myEnd = coordinates.length;
+    const myBegin = coordinates.length;
+    let myEnd = myBegin;
     const extent = this.getBufferedMaxExtent();
     if (skipFirst) {
       offset += stride;
@@ -184,12 +188,19 @@ class CanvasBuilder extends VectorContext {
     let lastYCoord = flatCoordinates[offset + 1];
     const nextCoord = this.tmpCoordinate_;
     let skipped = true;
+    let commonRel = Relationship.UNKNOWN;
+    if (skipOutside) {
+      nextCoord[0] = lastXCoord;
+      nextCoord[1] = lastYCoord;
+      commonRel = coordinateRelationship(extent, nextCoord);
+    }
 
     let i, lastRel, nextRel;
     for (i = offset + stride; i < end; i += stride) {
       nextCoord[0] = flatCoordinates[i];
       nextCoord[1] = flatCoordinates[i + 1];
       nextRel = coordinateRelationship(extent, nextCoord);
+      commonRel &= nextRel;
       if (nextRel !== lastRel) {
         if (skipped) {
           coordinates[myEnd++] = lastXCoord;
@@ -208,6 +219,12 @@ class CanvasBuilder extends VectorContext {
       lastXCoord = nextCoord[0];
       lastYCoord = nextCoord[1];
       lastRel = nextRel;
+    }
+
+    if (commonRel & ~Relationship.INTERSECTING && i > offset + stride) {
+      // All coordinates lie beyond the same edge of the extent
+      coordinates.length = myBegin;
+      return myBegin;
     }
 
     // Last coordinate equals first or only one point to append:
