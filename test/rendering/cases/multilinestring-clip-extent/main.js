@@ -9,7 +9,7 @@ import Style from '../../../../src/ol/style/Style.js';
 
 // The view spans 256 pixels at resolution 1, so the clip extent (with the
 // default render buffer of 100) is [-228, -228, 228, 228] before the builder
-// buffers it by half the widest stroke.
+// buffers it by about half the widest stroke.
 
 const thin = new Feature(
   new MultiLineString([
@@ -20,8 +20,8 @@ const thin = new Feature(
     ],
     // cutting the top left corner, one point left and one point above
     [
-      [-400, -200],
-      [200, 400],
+      [-300, -220],
+      [220, 300],
     ],
   ]),
 );
