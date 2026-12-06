@@ -45,6 +45,7 @@ export function linearRingContainsExtent(
  * @param {number} stride Stride.
  * @param {number} x X.
  * @param {number} y Y.
+ * @param {boolean} [includeBoundary] Include points on the ring boundary.
  * @return {boolean} Contains (x, y).
  */
 export function linearRingContainsXY(
@@ -54,6 +55,7 @@ export function linearRingContainsXY(
   stride,
   x,
   y,
+  includeBoundary = false,
 ) {
   // https://web.archive.org/web/20210504233957/http://geomalgorithms.com/a03-_inclusion.html
   // Copyright 2000 softSurfer, 2012 Dan Sunday
@@ -68,12 +70,16 @@ export function linearRingContainsXY(
   for (; offset < end; offset += stride) {
     const x2 = flatCoordinates[offset];
     const y2 = flatCoordinates[offset + 1];
-    if (y1 <= y) {
-      if (y2 > y && (x2 - x1) * (y - y1) - (x - x1) * (y2 - y1) > 0) {
-        wn++;
+    if (y >= Math.min(y1, y2) && y <= Math.max(y1, y2)) {
+      const side = (x2 - x1) * (y - y1) - (x - x1) * (y2 - y1);
+      if (side === 0 && x >= Math.min(x1, x2) && x <= Math.max(x1, x2)) {
+        return includeBoundary;
       }
-    } else if (y2 <= y && (x2 - x1) * (y - y1) - (x - x1) * (y2 - y1) < 0) {
-      wn--;
+      if (y2 > y && side > 0) {
+        wn++;
+      } else if (y1 > y && side < 0) {
+        wn--;
+      }
     }
     x1 = x2;
     y1 = y2;
@@ -106,7 +112,15 @@ export function linearRingsContainsXY(
   }
   for (let i = 1, ii = ends.length; i < ii; ++i) {
     if (
-      linearRingContainsXY(flatCoordinates, ends[i - 1], ends[i], stride, x, y)
+      linearRingContainsXY(
+        flatCoordinates,
+        ends[i - 1],
+        ends[i],
+        stride,
+        x,
+        y,
+        true,
+      )
     ) {
       return false;
     }

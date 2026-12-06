@@ -95,6 +95,12 @@ describe('ol/geom/flat/intersectsextent.js', function () {
       flatCoordinates = [0, 0, 1, 1, 2, 0, 1, -1, 0, 0];
     });
     describe('boundary intersects the extent', function () {
+      it('includes an extent touching only the closing edge', function () {
+        const ring = [4, 0, 0, 0, 0, 4, 4, 4];
+        const extent = [4, 1, 5, 3];
+        assert.isTrue(intersectsLinearRing(ring, 0, ring.length, 2, extent));
+      });
+
       it('returns true', function () {
         const extent = [1.5, 0.0, 2.5, 1.0];
         const r = intersectsLinearRing(
