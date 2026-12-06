@@ -108,6 +108,7 @@ export function intersectsLinearRing(
       stride,
       extent[0],
       extent[1],
+      true,
     )
   ) {
     return true;
@@ -120,6 +121,7 @@ export function intersectsLinearRing(
       stride,
       extent[0],
       extent[3],
+      true,
     )
   ) {
     return true;
@@ -132,6 +134,7 @@ export function intersectsLinearRing(
       stride,
       extent[2],
       extent[1],
+      true,
     )
   ) {
     return true;
@@ -144,6 +147,7 @@ export function intersectsLinearRing(
       stride,
       extent[2],
       extent[3],
+      true,
     )
   ) {
     return true;

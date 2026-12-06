@@ -1,5 +1,8 @@
 import {assert} from 'chai';
-import {linearRingContainsXY} from '../../../../../src/ol/geom/flat/contains.js';
+import {
+  linearRingContainsXY,
+  linearRingsContainsXY,
+} from '../../../../../src/ol/geom/flat/contains.js';
 
 describe('ol/geom/flat/contains.js', function () {
   describe('with simple data', function () {
@@ -9,6 +12,20 @@ describe('ol/geom/flat/contains.js', function () {
     ];
 
     describe('linearRingContainsXY', function () {
+      it('excludes vertices and edges of a closed ring', function () {
+        const ring = [0, 0, 2, 0, 2, 2, 0, 0];
+        assert.isFalse(linearRingContainsXY(ring, 0, ring.length, 2, 0, 0));
+        assert.isFalse(linearRingContainsXY(ring, 0, ring.length, 2, 1, 0));
+        assert.isFalse(linearRingContainsXY(ring, 0, ring.length, 2, 1, 1));
+      });
+
+      it('includes points immediately beside a concave vertex', function () {
+        const ring = [-2, 0, -2, 2, 1, 1, 2, 2, 2, 0, -2, 0];
+        for (const x of [1 - Number.EPSILON, 1 + Number.EPSILON]) {
+          assert.isTrue(linearRingContainsXY(ring, 0, ring.length, 2, x, 1));
+        }
+      });
+
       it('returns true for point inside a simple polygon', function () {
         assert.strictEqual(
           linearRingContainsXY(
@@ -78,6 +95,13 @@ describe('ol/geom/flat/contains.js', function () {
           false,
         );
       });
+    });
+
+    it('excludes points on the boundary of a hole', function () {
+      const rings = [
+        0, 0, 4, 0, 4, 4, 0, 4, 0, 0, 1, 1, 1, 3, 3, 3, 3, 1, 1, 1,
+      ];
+      assert.isFalse(linearRingsContainsXY(rings, 0, [10, 20], 2, 3, 2));
     });
   });
 });

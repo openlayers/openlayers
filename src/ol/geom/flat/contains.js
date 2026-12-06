@@ -45,6 +45,7 @@ export function linearRingContainsExtent(
  * @param {number} stride Stride.
  * @param {number} x X.
  * @param {number} y Y.
+ * @param {boolean} [includeBoundary] Include points on the ring boundary.
  * @return {boolean} Contains (x, y).
  */
 export function linearRingContainsXY(
@@ -54,6 +55,7 @@ export function linearRingContainsXY(
   stride,
   x,
   y,
+  includeBoundary = false,
 ) {
   // https://web.archive.org/web/20210504233957/http://geomalgorithms.com/a03-_inclusion.html
   // Copyright 2000 softSurfer, 2012 Dan Sunday
@@ -65,15 +67,35 @@ export function linearRingContainsXY(
   let wn = 0;
   let x1 = flatCoordinates[end - stride];
   let y1 = flatCoordinates[end - stride + 1];
+  // Skip the zero-length edge between the repeated endpoints of a closed ring.
+  if (x1 === flatCoordinates[offset] && y1 === flatCoordinates[offset + 1]) {
+    offset += stride;
+  }
   for (; offset < end; offset += stride) {
     const x2 = flatCoordinates[offset];
     const y2 = flatCoordinates[offset + 1];
     if (y1 <= y) {
-      if (y2 > y && (x2 - x1) * (y - y1) - (x - x1) * (y2 - y1) > 0) {
-        wn++;
+      if (y2 > y) {
+        const side = (x1 - x) * (y2 - y) - (x2 - x) * (y1 - y);
+        if (side > 0) {
+          wn++;
+        } else if (side === 0) {
+          return includeBoundary;
+        }
+      } else if (
+        y2 === y &&
+        (x === x2 ||
+          (y1 === y && Math.min(x1, x2) <= x && x <= Math.max(x1, x2)))
+      ) {
+        return includeBoundary;
       }
-    } else if (y2 <= y && (x2 - x1) * (y - y1) - (x - x1) * (y2 - y1) < 0) {
-      wn--;
+    } else if (y2 <= y) {
+      const side = (x1 - x) * (y2 - y) - (x2 - x) * (y1 - y);
+      if (side < 0) {
+        wn--;
+      } else if (side === 0) {
+        return includeBoundary;
+      }
     }
     x1 = x2;
     y1 = y2;
@@ -106,7 +128,15 @@ export function linearRingsContainsXY(
   }
   for (let i = 1, ii = ends.length; i < ii; ++i) {
     if (
-      linearRingContainsXY(flatCoordinates, ends[i - 1], ends[i], stride, x, y)
+      linearRingContainsXY(
+        flatCoordinates,
+        ends[i - 1],
+        ends[i],
+        stride,
+        x,
+        y,
+        true,
+      )
     ) {
       return false;
     }
