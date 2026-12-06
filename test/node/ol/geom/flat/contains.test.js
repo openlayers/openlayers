@@ -19,6 +19,13 @@ describe('ol/geom/flat/contains.js', function () {
         assert.isFalse(linearRingContainsXY(ring, 0, ring.length, 2, 1, 1));
       });
 
+      it('includes points immediately beside a concave vertex', function () {
+        const ring = [-2, 0, -2, 2, 1, 1, 2, 2, 2, 0, -2, 0];
+        for (const x of [1 - Number.EPSILON, 1 + Number.EPSILON]) {
+          assert.isTrue(linearRingContainsXY(ring, 0, ring.length, 2, x, 1));
+        }
+      });
+
       it('returns true for point inside a simple polygon', function () {
         assert.strictEqual(
           linearRingContainsXY(

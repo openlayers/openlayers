@@ -68,11 +68,7 @@ export function linearRingContainsXY(
   let x1 = flatCoordinates[end - stride];
   let y1 = flatCoordinates[end - stride + 1];
   // Skip the zero-length edge between the repeated endpoints of a closed ring.
-  if (
-    offset + stride < end &&
-    x1 === flatCoordinates[offset] &&
-    y1 === flatCoordinates[offset + 1]
-  ) {
+  if (x1 === flatCoordinates[offset] && y1 === flatCoordinates[offset + 1]) {
     offset += stride;
   }
   for (; offset < end; offset += stride) {
@@ -80,30 +76,24 @@ export function linearRingContainsXY(
     const y2 = flatCoordinates[offset + 1];
     if (y1 <= y) {
       if (y2 > y) {
-        const side = (x2 - x1) * (y - y1) - (x - x1) * (y2 - y1);
+        const side = (x1 - x) * (y2 - y) - (x2 - x) * (y1 - y);
         if (side > 0) {
           wn++;
-        } else if (
-          side === 0 &&
-          (x1 <= x2 ? x1 <= x && x <= x2 : x2 <= x && x <= x1)
-        ) {
+        } else if (side === 0) {
           return includeBoundary;
         }
       } else if (
         y2 === y &&
         (x === x2 ||
-          (y1 === y && (x1 <= x2 ? x1 <= x && x <= x2 : x2 <= x && x <= x1)))
+          (y1 === y && Math.min(x1, x2) <= x && x <= Math.max(x1, x2)))
       ) {
         return includeBoundary;
       }
     } else if (y2 <= y) {
-      const side = (x2 - x1) * (y - y1) - (x - x1) * (y2 - y1);
+      const side = (x1 - x) * (y2 - y) - (x2 - x) * (y1 - y);
       if (side < 0) {
         wn--;
-      } else if (
-        side === 0 &&
-        (x1 <= x2 ? x1 <= x && x <= x2 : x2 <= x && x <= x1)
-      ) {
+      } else if (side === 0) {
         return includeBoundary;
       }
     }
