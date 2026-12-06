@@ -255,6 +255,7 @@ function parseStyle(style, bandCount, nodataBandIndex) {
     uniform float ${Uniforms.TRANSITION_ALPHA};
     uniform float ${Uniforms.TEXTURE_PIXEL_WIDTH};
     uniform float ${Uniforms.TEXTURE_PIXEL_HEIGHT};
+    uniform float ${Uniforms.TEXTURE_RESOLUTION};
     uniform float ${Uniforms.RESOLUTION};
     uniform float ${Uniforms.ZOOM};
     uniform float ${Uniforms.ROTATION};

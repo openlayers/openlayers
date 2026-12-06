@@ -3,6 +3,7 @@ import {
   AnyType,
   BooleanType,
   ColorType,
+  NumberType,
   newParsingContext,
 } from '../../../../../src/ol/expr/expression.js';
 import {
@@ -45,6 +46,12 @@ describe('ol/expr/gpu', () => {
      * @type {Array<Case>}
      */
     const cases = [
+      {
+        name: 'tile resolution',
+        type: NumberType,
+        expression: ['tileResolution'],
+        expected: 'u_textureResolution',
+      },
       {
         name: 'multiplication (infer string as color)',
         type: ColorType,

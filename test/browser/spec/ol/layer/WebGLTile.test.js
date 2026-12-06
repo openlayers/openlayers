@@ -310,6 +310,7 @@ describe('ol/layer/WebGLTile', function () {
     uniform float u_transitionAlpha;
     uniform float u_texturePixelWidth;
     uniform float u_texturePixelHeight;
+    uniform float u_textureResolution;
     uniform float u_resolution;
     uniform float u_zoom;
     uniform float u_rotation;
@@ -407,6 +408,7 @@ describe('ol/layer/WebGLTile', function () {
     uniform float u_transitionAlpha;
     uniform float u_texturePixelWidth;
     uniform float u_texturePixelHeight;
+    uniform float u_textureResolution;
     uniform float u_resolution;
     uniform float u_zoom;
     uniform float u_rotation;

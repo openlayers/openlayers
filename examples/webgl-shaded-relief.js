@@ -31,7 +31,7 @@ function elevation(xOffset, yOffset) {
 
 // Generates a shaded relief image given elevation data.  Uses a 3x3
 // neighborhood for determining slope and aspect.
-const dp = ['*', 2, ['resolution']];
+const dp = ['*', 2, ['tileResolution']];
 const z0x = ['*', ['var', 'vert'], elevation(-1, 0)];
 const z1x = ['*', ['var', 'vert'], elevation(1, 0)];
 const dzdx = ['/', ['-', z1x, z0x], dp];
