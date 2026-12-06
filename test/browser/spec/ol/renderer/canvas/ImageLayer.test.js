@@ -126,7 +126,7 @@ describe('ol/renderer/canvas/ImageLayer', function () {
   describe('wrapX with a view wider than one world', function () {
     let map, target;
 
-    function render(layer) {
+    function render(layer, zoom = 0) {
       target = document.createElement('div');
       target.style.width = '512px';
       target.style.height = '256px';
@@ -135,7 +135,7 @@ describe('ol/renderer/canvas/ImageLayer', function () {
         pixelRatio: 1,
         target: target,
         layers: [layer],
-        view: new View({center: [0, 0], zoom: 0, multiWorld: true}),
+        view: new View({center: [0, 0], zoom: zoom, multiWorld: true}),
       });
       return new Promise((resolve) => map.once('rendercomplete', resolve));
     }
@@ -163,6 +163,25 @@ describe('ol/renderer/canvas/ImageLayer', function () {
       await render(layer);
 
       assert.closeTo(getAlpha(layer), 128, 1);
+    });
+
+    it('draws reprojected copies without gaps', async function () {
+      const layer = new ImageLayer({
+        source: new Static({
+          url: 'spec/ol/data/osm-0-0-0.png',
+          imageExtent: [-180, -85, 180, 85],
+          projection: 'EPSG:4326',
+          wrapX: true,
+        }),
+      });
+
+      await render(layer, 0.25);
+
+      const context = layer.getRenderer().context;
+      const data = context.getImageData(0, 128, 512, 1).data;
+      for (let i = 3; i < data.length; i += 4) {
+        assert.notStrictEqual(data[i], 0);
+      }
     });
 
     it('draws a vector image only once', async function () {

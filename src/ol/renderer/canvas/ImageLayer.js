@@ -228,8 +228,6 @@ class CanvasImageLayerRenderer extends CanvasLayerRenderer {
     const viewCenter = viewState.center;
     const viewResolution = viewState.resolution;
     const viewRotation = viewState.rotation;
-    const scaleX =
-      (pixelRatio * imageResolutionX) / (viewResolution * imagePixelRatio);
     const scaleY =
       (pixelRatio * imageResolutionY) / (viewResolution * imagePixelRatio);
 
@@ -264,6 +262,13 @@ class CanvasImageLayerRenderer extends CanvasLayerRenderer {
       return this.getContainerElement();
     }
 
+    const worldWidth = this.getWorldWidth(frameState);
+    // Wrapped copies have to fill their extent exactly
+    const imagePixelsPerUnitX = worldWidth
+      ? img.width / getWidth(imageExtent)
+      : imagePixelRatio / imageResolutionX;
+    const scaleX = pixelRatio / (viewResolution * imagePixelsPerUnitX);
+
     let transform, dw, dh;
     if (!sourceRotates) {
       transform = composeTransform(
@@ -273,7 +278,7 @@ class CanvasImageLayerRenderer extends CanvasLayerRenderer {
         scaleX,
         scaleY,
         0,
-        (imagePixelRatio * (imageExtent[0] - viewCenter[0])) / imageResolutionX,
+        imagePixelsPerUnitX * (imageExtent[0] - viewCenter[0]),
         (imagePixelRatio * (viewCenter[1] - imageExtent[3])) / imageResolutionY,
       );
       dw = img.width * transform[0];
@@ -319,7 +324,7 @@ class CanvasImageLayerRenderer extends CanvasLayerRenderer {
         ? getWorldOffsets(
             imageExtent,
             /** @type {import("../../extent.js").Extent} */ (frameState.extent),
-            this.getWorldWidth(frameState),
+            worldWidth,
           )
         : [];
     for (const offset of offsets) {
