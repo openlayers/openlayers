@@ -9,7 +9,8 @@ import Style from '../../../../src/ol/style/Style.js';
 
 // The view spans 256 pixels at resolution 1, so the clip extent (with the
 // default render buffer of 100) is [-228, -228, 228, 228] before the builder
-// buffers it by about half the widest stroke.
+// buffers it by about half the widest stroke. The thick stroke has its own
+// z-index, so its builder's wider buffer does not reach the thin lines.
 
 const thin = new Feature(
   new MultiLineString([
@@ -41,7 +42,10 @@ const thick = new Feature(
   ]),
 );
 thick.setStyle(
-  new Style({stroke: new Stroke({color: 'rgba(0, 0, 255, 0.5)', width: 220})}),
+  new Style({
+    stroke: new Stroke({color: 'rgba(0, 0, 255, 0.5)', width: 220}),
+    zIndex: 1,
+  }),
 );
 
 new Map({
