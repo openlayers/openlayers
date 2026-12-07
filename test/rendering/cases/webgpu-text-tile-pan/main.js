@@ -3,11 +3,11 @@ import Map from '../../../../src/ol/Map.js';
 import View from '../../../../src/ol/View.js';
 import Polygon from '../../../../src/ol/geom/Polygon.js';
 import VectorTileLayer from '../../../../src/ol/layer/VectorTile.js';
-import {setDefaultRenderer} from '../../../../src/ol/renderer.js';
+import {preferRenderer} from '../../../../src/ol/renderer.js';
 import VectorTileSource from '../../../../src/ol/source/VectorTile.js';
 import TileGrid from '../../../../src/ol/tilegrid/TileGrid.js';
 
-setDefaultRenderer('webgpu');
+preferRenderer('webgpu');
 
 if (!navigator.gpu || !(await navigator.gpu.requestAdapter())) {
   render({

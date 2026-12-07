@@ -6,10 +6,10 @@ import {
   transform,
   transformExtent,
 } from '../../../../src/ol/proj.js';
-import {setDefaultRenderer} from '../../../../src/ol/renderer.js';
+import {preferRenderer} from '../../../../src/ol/renderer.js';
 import Static from '../../../../src/ol/source/ImageStatic.js';
 
-setDefaultRenderer('webgpu');
+preferRenderer('webgpu');
 
 if (!navigator.gpu || !(await navigator.gpu.requestAdapter())) {
   render({
