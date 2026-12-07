@@ -5,6 +5,7 @@ import ImageState from '../../../../../../src/ol/ImageState.js';
 import Map from '../../../../../../src/ol/Map.js';
 import View from '../../../../../../src/ol/View.js';
 import Point from '../../../../../../src/ol/geom/Point.js';
+import {fromExtent} from '../../../../../../src/ol/geom/Polygon.js';
 import ImageLayer from '../../../../../../src/ol/layer/Image.js';
 import VectorImageLayer from '../../../../../../src/ol/layer/VectorImage.js';
 import {get as getProj} from '../../../../../../src/ol/proj.js';
@@ -64,6 +65,136 @@ describe('ol/renderer/canvas/ImageLayer', function () {
 
       assert.notEqual(layer.getData([20, 80])[3], 0);
       assert.strictEqual(layer.getData([10, 90])[3], 0);
+    });
+  });
+
+  describe('#getData with wrapX', function () {
+    let map, target, source;
+    /** @type {ImageLayer} */
+    let layer;
+    beforeEach(
+      () =>
+        new Promise((resolve) => {
+          const projection = new Projection({
+            code: 'custom-image-global',
+            units: 'pixels',
+            extent: [0, 0, 200, 200],
+            global: true,
+          });
+          target = document.createElement('div');
+          target.style.width = '100px';
+          target.style.height = '100px';
+          document.body.appendChild(target);
+          source = new Static({
+            url: 'spec/ol/data/dot.png',
+            projection: projection,
+            imageExtent: [0, 0, 20, 20],
+            wrapX: true,
+          });
+          layer = new ImageLayer({
+            source: source,
+          });
+          map = new Map({
+            pixelRatio: 1,
+            target: target,
+            layers: [layer],
+            view: new View({
+              projection: projection,
+              center: [210, 10],
+              zoom: 2,
+              maxZoom: 8,
+            }),
+          });
+          source.on('imageloadend', function () {
+            resolve();
+          });
+        }),
+    );
+
+    afterEach(function () {
+      disposeMap(map);
+    });
+
+    it('detects pixels of the image in another world', function () {
+      map.renderSync();
+
+      assert.notEqual(layer.getData([20, 80])[3], 0);
+      assert.strictEqual(layer.getData([10, 90])[3], 0);
+    });
+  });
+
+  describe('wrapX with a view wider than one world', function () {
+    let map, target;
+
+    function render(layer, zoom = 0) {
+      target = document.createElement('div');
+      target.style.width = '512px';
+      target.style.height = '256px';
+      document.body.appendChild(target);
+      map = new Map({
+        pixelRatio: 1,
+        target: target,
+        layers: [layer],
+        view: new View({center: [0, 0], zoom: zoom, multiWorld: true}),
+      });
+      return new Promise((resolve) => map.once('rendercomplete', resolve));
+    }
+
+    function getAlpha(layer) {
+      const context = layer.getRenderer().context;
+      return context.getImageData(200, 100, 1, 1).data[3];
+    }
+
+    afterEach(function () {
+      disposeMap(map);
+    });
+
+    it('draws a reprojected image only once', async function () {
+      const layer = new ImageLayer({
+        opacity: 0.5,
+        source: new Static({
+          url: 'spec/ol/data/osm-0-0-0.png',
+          imageExtent: [-180, -85, 180, 85],
+          projection: 'EPSG:4326',
+          wrapX: true,
+        }),
+      });
+
+      await render(layer);
+
+      assert.closeTo(getAlpha(layer), 128, 1);
+    });
+
+    it('draws reprojected copies without gaps', async function () {
+      const layer = new ImageLayer({
+        source: new Static({
+          url: 'spec/ol/data/osm-0-0-0.png',
+          imageExtent: [-180, -85, 180, 85],
+          projection: 'EPSG:4326',
+          wrapX: true,
+        }),
+      });
+
+      await render(layer, 0.25);
+
+      const context = layer.getRenderer().context;
+      const data = context.getImageData(0, 128, 512, 1).data;
+      for (let i = 3; i < data.length; i += 4) {
+        assert.notStrictEqual(data[i], 0);
+      }
+    });
+
+    it('draws a vector image only once', async function () {
+      const layer = new VectorImageLayer({
+        source: new VectorSource({
+          features: [new Feature(fromExtent([-1e7, -1e7, 1e7, 1e7]))],
+        }),
+        style: {'fill-color': [255, 0, 0, 0.5]},
+      });
+
+      await render(layer);
+
+      assert.closeTo(getAlpha(layer), 128, 1);
     });
   });
 

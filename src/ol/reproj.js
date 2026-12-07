@@ -208,7 +208,8 @@ export function calculateSourceExtentResolution(
  * @param {number} gutter Gutter of the sources.
  * @param {boolean} [renderEdges] Render reprojection edges.
  * @param {boolean} [interpolate] Use linear interpolation when resampling.
- * @param {boolean} [drawSingle] Draw single source images directly without stitchContext.
+ * @param {boolean} [drawSingle] Draw the sources directly without stitchContext. All sources must be
+ * copies of one image, without gutter and clip extent.
  * @param {boolean} [clipExtent] Clip stitchContext to sourceExtent.
  * @return {HTMLCanvasElement|OffscreenCanvas} Canvas with reprojected data.
  */
@@ -265,7 +266,7 @@ export function render(
   // Round up Float32 scale values to prevent interpolation in Firefox.
   const inverseScale = (interpolate ? 1 : 1 + Math.pow(2, -24)) / stitchScale;
 
-  if (!drawSingle || sources.length !== 1 || gutter !== 0) {
+  if (!drawSingle) {
     const stitchCtx = createCanvasContext2D(
       Math.round(getWidth(sourceDataExtent) * stitchScale),
       Math.round(getHeight(sourceDataExtent) * stitchScale),
@@ -440,26 +441,36 @@ export function render(
       v0,
     );
 
-    context.translate(
-      sourceDataExtent[0] - sourceNumericalShiftX,
-      sourceDataExtent[3] - sourceNumericalShiftY,
-    );
-
-    let image;
     if (stitchContext) {
-      image = stitchContext.canvas;
-      context.scale(inverseScale, -inverseScale);
-    } else {
-      const source = sources[0];
-      const extent = source.extent;
-      image = source.image;
-      context.scale(
-        getWidth(extent) / image.width,
-        -getHeight(extent) / image.height,
+      context.translate(
+        sourceDataExtent[0] - sourceNumericalShiftX,
+        sourceDataExtent[3] - sourceNumericalShiftY,
       );
+      context.scale(inverseScale, -inverseScale);
+      context.drawImage(stitchContext.canvas, 0, 0);
+      context.restore();
+      return;
     }
 
-    context.drawImage(image, 0, 0);
+    const minX = Math.min(source[0][0], source[1][0], source[2][0]);
+    const maxX = Math.max(source[0][0], source[1][0], source[2][0]);
+    for (const src of sources) {
+      const extent = src.extent;
+      if (extent[0] >= maxX || extent[2] <= minX) {
+        continue;
+      }
+      context.save();
+      context.translate(
+        extent[0] - sourceNumericalShiftX,
+        extent[3] - sourceNumericalShiftY,
+      );
+      context.scale(
+        getWidth(extent) / src.image.width,
+        -getHeight(extent) / src.image.height,
+      );
+      context.drawImage(src.image, 0, 0);
+      context.restore();
+    }
     context.restore();
   });
 

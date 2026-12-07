@@ -11,6 +11,7 @@ import {
   getHeight,
   getIntersection,
   getWidth,
+  getWorldOffsets,
   isEmpty,
 } from '../extent.js';
 import {
@@ -40,6 +41,7 @@ class ReprojImage extends ImageWrapper {
    * @param {FunctionType} getImageFunction
    *     Function returning source images (extent, resolution, pixelRatio).
    * @param {boolean} interpolate Use linear interpolation when resampling.
+   * @param {boolean} [wrapX] Repeat the source image in neighbouring worlds of the source projection.
    */
   constructor(
     sourceProj,
@@ -49,6 +51,7 @@ class ReprojImage extends ImageWrapper {
     pixelRatio,
     getImageFunction,
     interpolate,
+    wrapX,
   ) {
     let maxSourceExtent = sourceProj.getExtent();
     if (maxSourceExtent && sourceProj.canWrapX()) {
@@ -106,6 +109,21 @@ class ReprojImage extends ImageWrapper {
      * @type {import("../extent.js").Extent}
      */
     this.maxSourceExtent_ = maxSourceExtent;
+
+    /**
+     * @private
+     * @type {import("../extent.js").Extent}
+     */
+    this.sourceExtent_ = sourceExtent;
+
+    /**
+     * @private
+     * @type {number|undefined}
+     */
+    this.sourceWorldWidth_ =
+      wrapX && sourceProj.canWrapX()
+        ? getWidth(sourceProj.getExtent())
+        : undefined;
 
     /**
      * @private
@@ -198,6 +216,20 @@ class ReprojImage extends ImageWrapper {
       if (!image) {
         return;
       }
+      const imageExtent = sourceImage.getExtent();
+      const sources = getWorldOffsets(
+        imageExtent,
+        this.sourceExtent_,
+        this.sourceWorldWidth_,
+      ).map((offset) => ({
+        extent: [
+          imageExtent[0] + offset,
+          imageExtent[1],
+          imageExtent[2] + offset,
+          imageExtent[3],
+        ],
+        image: image,
+      }));
       this.canvas_ = renderReprojected(
         width,
         height,
@@ -207,12 +239,7 @@ class ReprojImage extends ImageWrapper {
         this.targetResolution_,
         this.targetExtent_,
         this.triangulation_,
-        [
-          {
-            extent: sourceImage.getExtent(),
-            image: image,
-          },
-        ],
+        sources,
         0,
         undefined,
         this.interpolate_,

@@ -4,7 +4,7 @@
 
 import ImageWrapper, {decode} from '../Image.js';
 import EventType from '../events/EventType.js';
-import {intersects} from '../extent.js';
+import {getWidth, getWorldOffsets, intersects} from '../extent.js';
 import ImageSource, {defaultImageLoadFunction} from './Image.js';
 import {createLoader} from './static.js';
 
@@ -22,6 +22,7 @@ import {createLoader} from './static.js';
  * linear interpolation is used when resampling.  Set to false to use the nearest neighbor instead.
  * @property {import("../proj.js").ProjectionLike} [projection] Projection. Default is the view projection.
  * @property {string} url Image URL.
+ * @property {boolean} [wrapX=false] Whether to repeat the image in neighbouring worlds.
  */
 
 /**
@@ -46,6 +47,7 @@ class Static extends ImageSource {
       attributions: options.attributions,
       interpolate: options.interpolate,
       projection: options.projection,
+      wrapX: options.wrapX,
     });
 
     /**
@@ -115,10 +117,16 @@ class Static extends ImageSource {
    */
   getImageInternal(extent, resolution, pixelRatio, projection) {
     const image = this.image;
-    if (image && intersects(extent, image.getExtent())) {
-      return image;
+    if (!image) {
+      return null;
     }
-    return null;
+    const imageExtent = image.getExtent();
+    if (this.getWrapX() && projection?.canWrapX()) {
+      const worldWidth = getWidth(projection.getExtent());
+      const offsets = getWorldOffsets(imageExtent, extent, worldWidth);
+      return offsets.length > 0 ? image : null;
+    }
+    return intersects(extent, imageExtent) ? image : null;
   }
 
   /**

@@ -3,6 +3,7 @@
  */
 import ImageState from '../../ImageState.js';
 import ViewHint from '../../ViewHint.js';
+import {wrapXNearest} from '../../coordinate.js';
 import {
   containsCoordinate,
   containsExtent,
@@ -10,6 +11,7 @@ import {
   getHeight,
   getIntersection,
   getWidth,
+  getWorldOffsets,
   intersects as intersectsExtent,
   isEmpty,
 } from '../../extent.js';
@@ -159,6 +161,14 @@ class CanvasImageLayerRenderer extends CanvasLayerRenderer {
       return null;
     }
 
+    if (this.getWorldWidth(frameState)) {
+      wrapXNearest(
+        coordinate,
+        frameState.viewState.projection,
+        getCenter(imageExtent)[0],
+      );
+    }
+
     const imageRotation = this.renderedRotation;
     if (imageRotation !== 0) {
       const imageCenter = getCenter(imageExtent);
@@ -218,8 +228,6 @@ class CanvasImageLayerRenderer extends CanvasLayerRenderer {
     const viewCenter = viewState.center;
     const viewResolution = viewState.resolution;
     const viewRotation = viewState.rotation;
-    const scaleX =
-      (pixelRatio * imageResolutionX) / (viewResolution * imagePixelRatio);
     const scaleY =
       (pixelRatio * imageResolutionY) / (viewResolution * imagePixelRatio);
 
@@ -254,6 +262,13 @@ class CanvasImageLayerRenderer extends CanvasLayerRenderer {
       return this.getContainerElement();
     }
 
+    const worldWidth = this.getWorldWidth(frameState);
+    // Wrapped copies have to fill their extent exactly
+    const imagePixelsPerUnitX = worldWidth
+      ? img.width / getWidth(imageExtent)
+      : imagePixelRatio / imageResolutionX;
+    const scaleX = pixelRatio / (viewResolution * imagePixelsPerUnitX);
+
     let transform, dw, dh;
     if (!sourceRotates) {
       transform = composeTransform(
@@ -263,7 +278,7 @@ class CanvasImageLayerRenderer extends CanvasLayerRenderer {
         scaleX,
         scaleY,
         0,
-        (imagePixelRatio * (imageExtent[0] - viewCenter[0])) / imageResolutionX,
+        imagePixelsPerUnitX * (imageExtent[0] - viewCenter[0]),
         (imagePixelRatio * (viewCenter[1] - imageExtent[3])) / imageResolutionY,
       );
       dw = img.width * transform[0];
@@ -304,10 +319,19 @@ class CanvasImageLayerRenderer extends CanvasLayerRenderer {
     }
 
     this.preRender(context, frameState);
-    if (render && dw >= 0.5 && dh >= 0.5) {
+    const offsets =
+      render && dw >= 0.5 && dh >= 0.5
+        ? getWorldOffsets(
+            imageExtent,
+            /** @type {import("../../extent.js").Extent} */ (frameState.extent),
+            worldWidth,
+          )
+        : [];
+    for (const offset of offsets) {
+      const offsetX = (offset * pixelRatio) / viewResolution;
       const opacity = layerState.opacity;
       if (!sourceRotates) {
-        const dx = transform[4];
+        const dx = transform[4] + offsetX;
         const dy = transform[5];
         if (opacity !== 1) {
           context.save();
@@ -327,8 +351,8 @@ class CanvasImageLayerRenderer extends CanvasLayerRenderer {
           transform[1],
           transform[2],
           transform[3],
-          transform[4],
-          transform[5],
+          transform[4] + Math.cos(viewRotation) * offsetX,
+          transform[5] + Math.sin(viewRotation) * offsetX,
         );
         context.drawImage(img, 0, 0);
         context.restore();
@@ -341,6 +365,19 @@ class CanvasImageLayerRenderer extends CanvasLayerRenderer {
     }
     context.imageSmoothingEnabled = true;
     return this.getContainerElement();
+  }
+
+  /**
+   * @param {import("../../Map.js").FrameState} frameState Frame state.
+   * @return {number|undefined} The world width, or `undefined` if the source does not wrap.
+   * @protected
+   */
+  getWorldWidth(frameState) {
+    const projection = frameState.viewState.projection;
+    if (!this.getLayer().getSource()?.getWrapX() || !projection.canWrapX()) {
+      return undefined;
+    }
+    return getWidth(projection.getExtent());
   }
 }
 

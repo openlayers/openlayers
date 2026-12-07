@@ -94,6 +94,9 @@ export class ImageSourceEvent extends Event {
  * @property {import("../proj.js").ProjectionLike} [projection] Projection.
  * @property {Array<number>} [resolutions] Resolutions.
  * @property {import("./Source.js").State} [state] State.
+ * @property {boolean} [wrapX=false] Whether to repeat the image in neighbouring worlds. The
+ * `loader` is then called with extents centered in the projection's extent, which may cross the
+ * antimeridian. The loader has to return an image that covers the whole requested extent.
  */
 
 /**
@@ -111,6 +114,7 @@ class ImageSource extends Source {
       attributions: options.attributions,
       projection: options.projection,
       state: options.state,
+      wrapX: options.wrapX,
       interpolate:
         options.interpolate !== undefined ? options.interpolate : true,
     });
@@ -223,6 +227,20 @@ class ImageSource extends Source {
    * @return {import("../Image.js").default|null} Single image.
    */
   getImage(extent, resolution, pixelRatio, projection) {
+    if (this.getWrapX() && projection?.canWrapX()) {
+      const worldWidth = getWidth(projection.getExtent());
+      const worldCenter = getCenter(projection.getExtent())[0];
+      const x = getCenter(extent)[0];
+      const wrappedX =
+        x - Math.round((x - worldCenter) / worldWidth) * worldWidth;
+      const halfWidth = Math.min(getWidth(extent), worldWidth) / 2;
+      extent = [
+        wrappedX - halfWidth,
+        extent[1],
+        wrappedX + halfWidth,
+        extent[3],
+      ];
+    }
     const sourceProjection = this.getProjection();
     if (
       !sourceProjection ||
@@ -264,6 +282,7 @@ class ImageSource extends Source {
           )
         ),
       this.getInterpolate(),
+      this.getWrapX(),
     );
     this.reprojectedRevision_ = this.getRevision();
 
