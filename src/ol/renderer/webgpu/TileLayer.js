@@ -519,7 +519,7 @@ class WebGPUTileLayerRenderer extends WebGPULayerRenderer {
     }
     const compiled = compileTileColorPipeline(this.style_);
     const names = Array.from(compiled.context.variables.keys());
-    const variables = this.style_?.variables || {};
+    const variables = this.getLayer().getStyleVariables();
     for (const name of names) {
       if (!(name in variables)) {
         throw new Error(`Missing '${name}' in style variables`);
@@ -649,7 +649,7 @@ class WebGPUTileLayerRenderer extends WebGPULayerRenderer {
     data[resolutionIndex] = viewState.resolution;
     data[resolutionIndex + 1] = viewState.zoom;
     data[resolutionIndex + 2] = frameState.time || 0;
-    const variables = this.style_?.variables || {};
+    const variables = this.getLayer().getStyleVariables();
     const names = this.styleVariableNames_;
     for (let i = 0; i < names.length; ++i) {
       let value = variables[names[i]];
