@@ -42,6 +42,7 @@ import {TEXT_ALIGN} from './TextBuilder.js';
  * @property {number} originY OriginY.
  * @property {Array<number>} scale Scale.
  * @property {DeclutterEntry} declutterBox DeclutterBox.
+ * @property {import("rbush").BBox} [canvasBox] Box in canvas space, when the declutter box is in screen space.
  * @property {import("../../transform.js").Transform|undefined} canvasTransform CanvasTransform.
  */
 
@@ -514,7 +515,15 @@ class Executor {
       );
     }
     const declutterTransform = this.declutterTransform_;
+    let canvasBox;
     if (declutterTransform) {
+      // Keep the box in canvas space to tell whether the item is on the canvas.
+      canvasBox = {
+        minX: tmpExtent[0],
+        minY: tmpExtent[1],
+        maxX: tmpExtent[2],
+        maxY: tmpExtent[3],
+      };
       // The declutter tree is in screen space, but this canvas is not rotated with
       // the view. Map the box corners to screen space before taking the extent, so
       // that items which stay upright on screen get a tight box.
@@ -567,6 +576,7 @@ class Executor {
         maxY: tmpExtent[3],
         value: feature,
       },
+      canvasBox: canvasBox,
       canvasTransform: transform,
       scale: scale,
     };
@@ -611,7 +621,7 @@ class Executor {
   ) {
     const fillStroke = !!(fillInstruction || strokeInstruction);
 
-    const box = dimensions.declutterBox;
+    const box = dimensions.canvasBox ?? dimensions.declutterBox;
     const strokePadding = strokeInstruction
       ? (strokeInstruction[2] * dimensions.scale[0]) / 2
       : 0;

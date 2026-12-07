@@ -670,5 +670,31 @@ describe('ol/renderer/canvas/VectorLayer', function () {
         map.setSize([100, 100]);
         map.getView().animate({zoom: 3.01});
       }));
+
+    it('renders items away from the center of a rotated non-square map', () => {
+      const map = new Map({
+        pixelRatio: 1,
+        layers: [
+          new VectorLayer({
+            source: new VectorSource({
+              features: [new Feature(new Point([0, 120]))],
+            }),
+            declutter: true,
+          }),
+        ],
+        target: createMapDiv(400, 100),
+        view: new View({
+          center: [0, 0],
+          resolution: 1,
+          rotation: Math.PI / 2,
+        }),
+      });
+      map.renderSync();
+      // the canvas is not rotated with the view, so the point is above its center
+      const canvas = map.getViewport().querySelector('canvas');
+      const pixel = canvas.getContext('2d').getImageData(50, 80, 1, 1).data;
+      disposeMap(map);
+      assert.isAbove(pixel[3], 0);
+    });
   });
 });
