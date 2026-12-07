@@ -77,6 +77,12 @@ class TileLayer extends BaseTileLayer {
 
     /**
      * @private
+     * @type {Object<string, number|string>}
+     */
+    this.styleVariables_ = style?.variables || {};
+
+    /**
+     * @private
      * @type {undefined|Array<TileSourceType>|function(import("../extent.js").Extent, number): Array<TileSourceType>}
      */
     this.sources_ = sources;
@@ -140,8 +146,16 @@ class TileLayer extends BaseTileLayer {
    * @param {import("../expr/wgsl.js").TileStyle} style Style.
    */
   setStyle(style) {
+    this.styleVariables_ = style.variables || {};
     this.style_ = style;
     this.styleChanged();
+  }
+
+  /**
+   * @return {Object<string, number|string>} Current style variables.
+   */
+  getStyleVariables() {
+    return this.styleVariables_;
   }
 
   /**
@@ -149,13 +163,7 @@ class TileLayer extends BaseTileLayer {
    * @param {Object<string, number|string>} variables Variables to update.
    */
   updateStyleVariables(variables) {
-    if (!this.style_) {
-      this.style_ = {};
-    }
-    if (!this.style_.variables) {
-      this.style_.variables = {};
-    }
-    Object.assign(this.style_.variables, variables);
+    Object.assign(this.styleVariables_, variables);
     this.changed();
   }
 
