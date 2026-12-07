@@ -6,6 +6,7 @@ import ImageLayer from '../../src/ol/layer/Image.js';
 import TileLayer from '../../src/ol/layer/Tile.js';
 import VectorLayer from '../../src/ol/layer/Vector.js';
 import VectorTileLayer from '../../src/ol/layer/VectorTile.js';
+import {resolveRenderer} from '../../src/ol/renderer.js';
 
 setLogLevel('error');
 
@@ -65,6 +66,8 @@ const webgpu = 'gpu' in navigator && !!(await navigator.gpu.requestAdapter());
    * @return {Promise<void>} Resolves when the renderers are loaded.
    */
   global.loadRenderers = async function (renderer) {
+    // after this, getRenderer() decides synchronously
+    await resolveRenderer(renderer);
     const layers = [
       new ImageLayer({renderer}),
       new TileLayer({renderer}),
@@ -73,10 +76,9 @@ const webgpu = 'gpu' in navigator && !!(await navigator.gpu.requestAdapter());
     ];
     await Promise.all(
       layers.map(async (layer) => {
-        layer.getRenderer();
-        if (layer.isRendererLoading()) {
-          await new Promise((resolve) => layer.once('change', resolve));
-        }
+        // not getRenderer(), which uses Canvas where WebGPU is not available
+        const layerRenderer = await layer.createRenderer();
+        layerRenderer.dispose();
         layer.dispose();
       }),
     );

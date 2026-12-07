@@ -1,6 +1,8 @@
 /**
  * @module ol/renderer
  */
+import {warn} from './console.js';
+import {webgpuSupported} from './has.js';
 
 /**
  * The renderer used by {@link module:ol/layer/Tile~TileLayer},
@@ -12,37 +14,81 @@
 /**
  * @type {RendererName}
  */
-let defaultRenderer = 'canvas';
+let preferredRenderer = 'canvas';
 
 /**
- * Set the renderer for image, tile, vector and vector tile layers that are created after
- * this call. The default is `'canvas'`. A layer's `renderer` option takes
- * precedence. Layers load their renderer when they are
- * first rendered, so an application only downloads the renderers it uses.
+ * Set the preferred renderer for image, tile, vector and vector tile layers
+ * created after this call. A layer's `renderer` option takes precedence.
+ * Where WebGPU is not available, a preferred `'webgpu'` falls back to
+ * `'canvas'`, see {@link module:ol/layer/Layer~Layer#getRendererName}.
  *
- * `'webgpu'` requires WebGPU (`navigator.gpu`). There is no silent fallback to
- * Canvas. WebGPU layers release their GPU resources when they are removed from
- * the map, and build them again when they are added back.
- *
- * Call it once in the application, before any layers are created. Libraries
- * and reusable components should set the `renderer` option on their layers
- * instead.
- *
+ * Call it once in the application, before creating layers. Libraries should
+ * not call it, and only set the `renderer` option where they need a specific
+ * renderer.
  * @param {RendererName} renderer The renderer.
  * @api
  */
-export function setDefaultRenderer(renderer) {
-  defaultRenderer = renderer;
+export function preferRenderer(renderer) {
+  preferredRenderer = renderer;
+  if (renderer === 'webgpu') {
+    probeWebGPU();
+  }
 }
 
 /**
- * Get the renderer for image, tile, vector and vector tile layers that are created
- * from now on.
+ * Get the preferred renderer for layers created from now on.
  * @return {RendererName} The renderer.
  * @api
  */
-export function getDefaultRenderer() {
-  return defaultRenderer;
+export function getPreferredRenderer() {
+  return preferredRenderer;
+}
+
+/**
+ * @type {Promise<RendererName>|undefined}
+ */
+let webgpuProbe;
+
+/**
+ * @type {RendererName|undefined}
+ */
+let webgpuRenderer;
+
+/**
+ * Warns once if WebGPU is not available.
+ * @return {Promise<RendererName>} The renderer for a preferred `'webgpu'`.
+ */
+function probeWebGPU() {
+  if (!webgpuProbe) {
+    webgpuProbe = webgpuSupported().then((supported) => {
+      webgpuRenderer = supported ? 'webgpu' : 'canvas';
+      if (!supported) {
+        warn('WebGPU is not available');
+      }
+      return webgpuRenderer;
+    });
+  }
+  return webgpuProbe;
+}
+
+/**
+ * The renderer a layer can use.
+ * @param {RendererName} renderer Requested renderer.
+ * @return {Promise<RendererName>} `'canvas'` instead of `'webgpu'` where
+ * WebGPU cannot render.
+ */
+export function resolveRenderer(renderer) {
+  return renderer === 'webgpu' ? probeWebGPU() : Promise.resolve(renderer);
+}
+
+/**
+ * The renderer a layer can use, if already known.
+ * @param {RendererName} renderer Requested renderer.
+ * @return {RendererName|undefined} `'canvas'` instead of `'webgpu'` where
+ * WebGPU cannot render, or `undefined` while that is not known yet.
+ */
+export function getResolvedRenderer(renderer) {
+  return renderer === 'webgpu' ? webgpuRenderer : renderer;
 }
 
 /**

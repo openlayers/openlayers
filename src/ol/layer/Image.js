@@ -3,7 +3,7 @@
  */
 import {
   createLazyRenderer,
-  getDefaultRenderer,
+  getPreferredRenderer,
   lazyRenderer,
 } from '../renderer.js';
 import CanvasImageLayerRenderer from '../renderer/canvas/ImageLayer.js';
@@ -20,8 +20,8 @@ const webgpuRenderer = lazyRenderer(
 
 /**
  * @typedef {Object} ImageOptions
- * @property {import("../renderer.js").RendererName} [renderer] Renderer for this layer. Defaults to the one
- * set with {@link module:ol/renderer.setDefaultRenderer} when the layer is created.
+ * @property {import("../renderer.js").RendererName} [renderer] Renderer for this layer.
+ * Defaults to the one set with {@link module:ol/renderer.preferRenderer}.
  */
 
 /**
@@ -42,18 +42,16 @@ class ImageLayer extends BaseImageLayer {
    */
   constructor(options) {
     options = options ? Object.assign({}, options) : {};
-    const renderer = options.renderer;
-    delete options.renderer;
-
     super(options);
+  }
 
-    /**
-     * The renderer, from the `renderer` option or `getDefaultRenderer()` at
-     * construction.
-     * @protected
-     * @type {import("../renderer.js").RendererName}
-     */
-    this.rendererName = renderer ?? getDefaultRenderer();
+  /**
+   * @return {import("../renderer.js").RendererName} Renderer.
+   * @protected
+   * @override
+   */
+  getDefaultRendererName() {
+    return getPreferredRenderer();
   }
 
   /**

@@ -6,10 +6,10 @@ import MVT from '../src/ol/format/MVT.js';
 import Link from '../src/ol/interaction/Link.js';
 import VectorTileLayer from '../src/ol/layer/VectorTile.js';
 import {fromLonLat} from '../src/ol/proj.js';
-import {setDefaultRenderer} from '../src/ol/renderer.js';
+import {preferRenderer} from '../src/ol/renderer.js';
 import VectorTileSource from '../src/ol/source/VectorTile.js';
 
-setDefaultRenderer('webgpu');
+preferRenderer('webgpu');
 
 const styleUrl =
   'https://tiles.versatiles.org/assets/styles/colorful/style.json';

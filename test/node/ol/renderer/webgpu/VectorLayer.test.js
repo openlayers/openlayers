@@ -6,7 +6,7 @@ globalThis.self = globalThis;
 
 const {default: VectorLayer} =
   await import('../../../../../src/ol/layer/Vector.js');
-const {setDefaultRenderer} = await import('../../../../../src/ol/renderer.js');
+const {preferRenderer} = await import('../../../../../src/ol/renderer.js');
 const {default: Feature} = await import('../../../../../src/ol/Feature.js');
 const {default: Polygon} =
   await import('../../../../../src/ol/geom/Polygon.js');
@@ -63,18 +63,15 @@ function labelBuffers(count) {
 
 /**
  * @param {import('../../../../../src/ol/layer/Vector.js').default} layer Layer.
- * @return {Promise<*>} The layer's renderer, once it is loaded.
+ * @return {Promise<*>} A WebGPU renderer for the layer.
  */
 async function loadRenderer(layer) {
-  layer.getRenderer();
-  if (layer.isRendererLoading()) {
-    await new Promise((resolve) => layer.once('change', resolve));
-  }
-  return layer.getRenderer();
+  // not getRenderer(), which uses Canvas where WebGPU is not available
+  return layer.createRenderer();
 }
 
-beforeAll(() => setDefaultRenderer('webgpu'));
-afterAll(() => setDefaultRenderer('canvas'));
+beforeAll(() => preferRenderer('webgpu'));
+afterAll(() => preferRenderer('canvas'));
 
 /**
  * A settled view: not animating, and not translated since the last pass.
