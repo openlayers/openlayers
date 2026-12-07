@@ -3,7 +3,7 @@
  */
 import {
   createLazyRenderer,
-  getDefaultRenderer,
+  getPreferredRenderer,
   lazyRenderer,
 } from '../renderer.js';
 import BaseTileLayer from './BaseTile.js';
@@ -23,8 +23,8 @@ const webgpuRenderer = lazyRenderer(
 /**
  * @template {import("../source/Tile.js").default} TileSourceType
  * @typedef {Object} TileOptions
- * @property {import("../renderer.js").RendererName} [renderer] Renderer for this layer. Defaults to the one
- * set with {@link module:ol/renderer.setDefaultRenderer} when the layer is created.
+ * @property {import("../renderer.js").RendererName} [renderer] Renderer for this layer.
+ * Defaults to the one set with {@link module:ol/renderer.preferRenderer}.
  * @property {Array<TileSourceType>|function(import("../extent.js").Extent, number): Array<TileSourceType>} [sources] Sources,
  * in place of `source`. When a function is provided, it is called with the view extent and resolution and should
  * return sources whose grids cover that extent. WebGPU only.
@@ -56,18 +56,7 @@ class TileLayer extends BaseTileLayer {
     const sources = options.sources;
     delete options.sources;
 
-    const renderer = options.renderer;
-    delete options.renderer;
-
     super(options);
-
-    /**
-     * The renderer, from the `renderer` option or `getDefaultRenderer()` at
-     * construction.
-     * @protected
-     * @type {import("../renderer.js").RendererName}
-     */
-    this.rendererName = renderer ?? getDefaultRenderer();
 
     /**
      * @private
@@ -165,6 +154,15 @@ class TileLayer extends BaseTileLayer {
   updateStyleVariables(variables) {
     Object.assign(this.styleVariables_, variables);
     this.changed();
+  }
+
+  /**
+   * @return {import("../renderer.js").RendererName} Renderer.
+   * @protected
+   * @override
+   */
+  getDefaultRendererName() {
+    return getPreferredRenderer();
   }
 
   /**

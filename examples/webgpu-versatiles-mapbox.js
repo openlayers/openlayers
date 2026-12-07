@@ -4,9 +4,9 @@ import View from '../src/ol/View.js';
 import FullScreen from '../src/ol/control/FullScreen.js';
 import Link from '../src/ol/interaction/Link.js';
 import {fromLonLat} from '../src/ol/proj.js';
-import {setDefaultRenderer} from '../src/ol/renderer.js';
+import {preferRenderer} from '../src/ol/renderer.js';
 
-setDefaultRenderer('webgpu');
+preferRenderer('webgpu');
 
 const styleUrl =
   'https://tiles.versatiles.org/assets/styles/colorful/style.json';

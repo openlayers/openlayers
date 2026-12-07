@@ -5,6 +5,7 @@ import {asArray} from '../../color.js';
 import {warn} from '../../console.js';
 import RenderEvent from '../../render/Event.js';
 import RenderEventType from '../../render/EventType.js';
+import {getResolvedRenderer} from '../../renderer.js';
 import {getUid} from '../../util.js';
 import {
   addDeviceLostListener,
@@ -191,10 +192,8 @@ class WebGPULayerRenderer extends LayerRenderer {
    * @override
    */
   prepareFrame(frameState) {
-    if (!isWebGPUAvailable()) {
-      throw new Error(
-        'WebGPU is not available. Use a Canvas or WebGL layer instead.',
-      );
+    if (!isWebGPUAvailable() || getResolvedRenderer('webgpu') === 'canvas') {
+      return false;
     }
     if (!this.getLayer().getRenderSource()) {
       return false;

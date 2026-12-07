@@ -74,6 +74,29 @@ export const CREATE_IMAGE_BITMAP = typeof createImageBitmap === 'function';
 export const WEBGPU =
   typeof navigator !== 'undefined' && 'gpu' in navigator && !!navigator.gpu;
 
+/**
+ * @type {Promise<boolean>|undefined}
+ */
+let webgpuProbe;
+
+/**
+ * Whether WebGPU can render: `navigator.gpu` exists and provides an adapter.
+ * The adapter is requested once, on the first call.
+ * @return {Promise<boolean>} WebGPU can render.
+ * @api
+ */
+export function webgpuSupported() {
+  if (!webgpuProbe) {
+    webgpuProbe = WEBGPU
+      ? navigator.gpu.requestAdapter().then(
+          (adapter) => !!adapter,
+          () => false,
+        )
+      : Promise.resolve(false);
+  }
+  return webgpuProbe;
+}
+
 export const PASSIVE_EVENT_LISTENERS = (function () {
   let passive = false;
   try {

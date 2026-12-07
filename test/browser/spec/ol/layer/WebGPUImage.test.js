@@ -2,16 +2,16 @@ import {assert} from 'chai';
 import Map from '../../../../../src/ol/Map.js';
 import View from '../../../../../src/ol/View.js';
 import ImageLayer from '../../../../../src/ol/layer/Image.js';
-import {setDefaultRenderer} from '../../../../../src/ol/renderer.js';
+import {preferRenderer} from '../../../../../src/ol/renderer.js';
 import CanvasImageLayerRenderer from '../../../../../src/ol/renderer/canvas/ImageLayer.js';
 import WebGPUImageLayerRenderer from '../../../../../src/ol/renderer/webgpu/ImageLayer.js';
 import Static from '../../../../../src/ol/source/ImageStatic.js';
 
 beforeAll(() => {
-  setDefaultRenderer('webgpu');
+  preferRenderer('webgpu');
   return loadRenderers('webgpu');
 });
-afterAll(() => setDefaultRenderer('canvas'));
+afterAll(() => preferRenderer('canvas'));
 
 where('WebGPU').describe('ol/layer/WebGPUImage', function () {
   /** @type {Map} */
@@ -21,7 +21,7 @@ where('WebGPU').describe('ol/layer/WebGPUImage', function () {
     disposeMap(map);
   });
 
-  it('uses the renderer option over the default renderer', () => {
+  it('uses the renderer option over the preferred renderer', () => {
     const layer = new ImageLayer({renderer: 'canvas'});
     assert.instanceOf(layer.getRenderer(), CanvasImageLayerRenderer);
     layer.dispose();

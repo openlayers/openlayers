@@ -8,13 +8,13 @@ import TileLayer from '../src/ol/layer/Tile.js';
 import VectorLayer from '../src/ol/layer/Vector.js';
 import {get as getProjection} from '../src/ol/proj.js';
 import {register} from '../src/ol/proj/proj4.js';
-import {setDefaultRenderer} from '../src/ol/renderer.js';
+import {preferRenderer} from '../src/ol/renderer.js';
 import DataTile from '../src/ol/source/DataTile.js';
 import ImageTile from '../src/ol/source/ImageTile.js';
 import VectorSource from '../src/ol/source/Vector.js';
 import {createXYZ} from '../src/ol/tilegrid.js';
 
-setDefaultRenderer('webgpu');
+preferRenderer('webgpu');
 
 const key = 'get_your_own_D6rA4zTHduk6KOKTXzGB';
 const attributions =

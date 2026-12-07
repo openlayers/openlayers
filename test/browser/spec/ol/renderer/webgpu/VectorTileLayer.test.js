@@ -3,7 +3,7 @@ import Feature from '../../../../../../src/ol/Feature.js';
 import Point from '../../../../../../src/ol/geom/Point.js';
 import VectorTileLayer from '../../../../../../src/ol/layer/VectorTile.js';
 import {get as getProjection} from '../../../../../../src/ol/proj.js';
-import {setDefaultRenderer} from '../../../../../../src/ol/renderer.js';
+import {preferRenderer} from '../../../../../../src/ol/renderer.js';
 import VectorTileSource from '../../../../../../src/ol/source/VectorTile.js';
 import CircleStyle from '../../../../../../src/ol/style/Circle.js';
 import Fill from '../../../../../../src/ol/style/Fill.js';
@@ -15,10 +15,10 @@ import {getUid} from '../../../../../../src/ol/util.js';
 import ViewHint from '../../../../../../src/ol/ViewHint.js';
 
 beforeAll(() => {
-  setDefaultRenderer('webgpu');
+  preferRenderer('webgpu');
   return loadRenderers('webgpu');
 });
-afterAll(() => setDefaultRenderer('canvas'));
+afterAll(() => preferRenderer('canvas'));
 
 /**
  * @param {number} z Z.

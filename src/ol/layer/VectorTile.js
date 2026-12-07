@@ -4,7 +4,7 @@
 import {assert} from '../asserts.js';
 import {
   createLazyRenderer,
-  getDefaultRenderer,
+  getPreferredRenderer,
   lazyRenderer,
 } from '../renderer.js';
 import BaseVectorLayer from './BaseVector.js';
@@ -88,8 +88,8 @@ const webgpuRenderer = lazyRenderer(
  * style. When set to `null`, only
  * features that have their own style will be rendered. See {@link module:ol/style/Style~Style} for the default style
  * which will be used if this is not set.
- * @property {import("../renderer.js").RendererName} [renderer] Renderer for this layer. Defaults to the one
- * set with {@link module:ol/renderer.setDefaultRenderer} when the layer is created.
+ * @property {import("../renderer.js").RendererName} [renderer] Renderer for this layer.
+ * Defaults to the one set with {@link module:ol/renderer.preferRenderer}.
  * @property {import('../style/flat.js').StyleVariables} [variables] Variables for flat styles. WebGPU only.
  * @property {boolean} [disableHitDetection=false] Disable hit detection. WebGPU only.
  * @property {import("./Base.js").BackgroundColor} [background] Background color for the layer. If not specified, no
@@ -137,18 +137,8 @@ class VectorTileLayer extends BaseVectorLayer {
     delete baseOptions.useInterimTilesOnError;
     delete baseOptions.variables;
     delete baseOptions.disableHitDetection;
-    const renderer = options.renderer;
-    delete baseOptions.renderer;
 
     super(baseOptions);
-
-    /**
-     * The renderer, from the `renderer` option or `getDefaultRenderer()` at
-     * construction.
-     * @protected
-     * @type {import("../renderer.js").RendererName}
-     */
-    this.rendererName = renderer ?? getDefaultRenderer();
 
     /**
      * @type {import('../style/flat.js').StyleVariables}
@@ -214,6 +204,15 @@ class VectorTileLayer extends BaseVectorLayer {
      * @api
      */
     this.setBackground;
+  }
+
+  /**
+   * @return {import("../renderer.js").RendererName} Renderer.
+   * @protected
+   * @override
+   */
+  getDefaultRendererName() {
+    return getPreferredRenderer();
   }
 
   /**

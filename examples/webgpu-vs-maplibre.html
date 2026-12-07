@@ -7,7 +7,7 @@ docs: >
   style fills the window, with OpenLayers' WebGPU renderer on the left and
   MapLibre GL JS on the right. `ol-mapbox-style`'s `apply()` function creates
   the OpenLayers layers, which are rendered with WebGPU after
-  `setDefaultRenderer('webgpu')`.
+  `preferRenderer('webgpu')`.
   The OpenLayers view uses the same zoom scale as
   MapLibre (512 pixel tiles), and panning, zooming, or rotating either map
   updates the other. WebGPU is required.

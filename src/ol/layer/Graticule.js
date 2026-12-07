@@ -213,11 +213,6 @@ class Graticule extends VectorLayer {
     delete baseOptions.intervals;
     super(baseOptions);
 
-    //TODO Currently requires the canvas renderer, because labels are drawn with vector context.
-    this.rendererName = /** @type {import("../renderer.js").RendererName} */ (
-      'canvas'
-    );
-
     /**
      * @type {import("../proj/Projection.js").default|null}
      * @private
@@ -525,6 +520,17 @@ class Graticule extends VectorLayer {
     this.renderedResolution_ = null;
 
     this.setRenderOrder(null);
+  }
+
+  /**
+   * Currently requires the canvas renderer, because labels are drawn with
+   * vector context.
+   * @return {import("../renderer.js").RendererName} Renderer.
+   * @protected
+   * @override
+   */
+  getDefaultRendererName() {
+    return 'canvas';
   }
 
   /**

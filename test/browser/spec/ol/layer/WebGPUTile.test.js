@@ -1,7 +1,7 @@
 import {assert} from 'chai';
 import {WEBGPU} from '../../../../../src/ol/has.js';
 import TileLayer from '../../../../../src/ol/layer/Tile.js';
-import {setDefaultRenderer} from '../../../../../src/ol/renderer.js';
+import {preferRenderer} from '../../../../../src/ol/renderer.js';
 import WebGPUTileLayerRenderer from '../../../../../src/ol/renderer/webgpu/TileLayer.js';
 import OSM from '../../../../../src/ol/source/OSM.js';
 import XYZ from '../../../../../src/ol/source/XYZ.js';
@@ -9,10 +9,10 @@ import {getKey as getTileCoordKey} from '../../../../../src/ol/tilecoord.js';
 import {getUid} from '../../../../../src/ol/util.js';
 
 beforeAll(() => {
-  setDefaultRenderer('webgpu');
+  preferRenderer('webgpu');
   return loadRenderers('webgpu');
 });
-afterAll(() => setDefaultRenderer('canvas'));
+afterAll(() => preferRenderer('canvas'));
 
 describe('ol/layer/WebGPUTile', () => {
   it('creates a WebGPU tile renderer', function () {
@@ -76,7 +76,7 @@ describe('ol/layer/WebGPUTile', () => {
     let current = [first];
     const layer = new TileLayer({sources: () => current});
     const renderer = /** @type {WebGPUTileLayerRenderer} */ (
-      layer.getRenderer()
+      layer.createRenderer()
     );
     const frameState = /** @type {any} */ ({
       extent: [0, 0, 1, 1],
@@ -94,6 +94,7 @@ describe('ol/layer/WebGPUTile', () => {
     second.setState('error');
     assert.lengthOf(second.getListeners('change'), 1);
 
+    renderer.dispose();
     layer.dispose();
     assert.isUndefined(second.getListeners('change'));
   });
