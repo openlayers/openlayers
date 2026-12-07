@@ -258,4 +258,20 @@ describe('ol/layer/Tile', function () {
         map.addLayer(layer);
       }));
   });
+
+  describe('style variables', () => {
+    it('updates variables without creating a style', () => {
+      const layer = new TileLayer();
+      layer.updateStyleVariables({level: 1});
+      assert.isUndefined(layer.getStyle());
+      assert.deepEqual(layer.getStyleVariables(), {level: 1});
+    });
+
+    it('takes the variables of a new style', () => {
+      const layer = new TileLayer();
+      layer.updateStyleVariables({level: 1});
+      layer.setStyle({variables: {level: 2}, color: ['var', 'level']});
+      assert.deepEqual(layer.getStyleVariables(), {level: 2});
+    });
+  });
 });
