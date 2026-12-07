@@ -8,7 +8,7 @@ import Polygon from '../../../../../src/ol/geom/Polygon.js';
 import {WEBGPU} from '../../../../../src/ol/has.js';
 import VectorLayer from '../../../../../src/ol/layer/Vector.js';
 import {fromLonLat} from '../../../../../src/ol/proj.js';
-import {setDefaultRenderer} from '../../../../../src/ol/renderer.js';
+import {preferRenderer} from '../../../../../src/ol/renderer.js';
 import CanvasVectorLayerRenderer from '../../../../../src/ol/renderer/canvas/VectorLayer.js';
 import WebGPUVectorLayerRenderer from '../../../../../src/ol/renderer/webgpu/VectorLayer.js';
 import VectorSource from '../../../../../src/ol/source/Vector.js';
@@ -17,10 +17,10 @@ import Icon from '../../../../../src/ol/style/Icon.js';
 import Style from '../../../../../src/ol/style/Style.js';
 
 beforeAll(() => {
-  setDefaultRenderer('webgpu');
+  preferRenderer('webgpu');
   return loadRenderers('webgpu');
 });
-afterAll(() => setDefaultRenderer('canvas'));
+afterAll(() => preferRenderer('canvas'));
 
 /**
  * @param {Map} map Map.
@@ -74,7 +74,7 @@ where('WebGPU').describe('ol/layer/WebGPUVector', function () {
     assert.strictEqual(layer.getDeclutter(), 'true');
   });
 
-  it('uses the renderer option over the default renderer', () => {
+  it('uses the renderer option over the preferred renderer', () => {
     const canvasLayer = new VectorLayer({renderer: 'canvas'});
     assert.instanceOf(canvasLayer.getRenderer(), CanvasVectorLayerRenderer);
     assert.strictEqual(canvasLayer.getRendererName(), 'canvas');
@@ -566,8 +566,9 @@ describe('ol/layer/WebGPUVector', function () {
   });
 
   it('creates a renderer and exposes the declutter group', () => {
-    const renderer = layer.getRenderer();
+    const renderer = layer.createRenderer();
     assert.instanceOf(renderer, WebGPUVectorLayerRenderer);
     assert.strictEqual(layer.getDeclutter(), 'true');
+    renderer.dispose();
   });
 });

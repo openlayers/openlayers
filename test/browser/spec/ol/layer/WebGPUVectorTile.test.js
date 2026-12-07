@@ -5,16 +5,16 @@ import View from '../../../../../src/ol/View.js';
 import Point from '../../../../../src/ol/geom/Point.js';
 import {WEBGPU} from '../../../../../src/ol/has.js';
 import VectorTileLayer from '../../../../../src/ol/layer/VectorTile.js';
-import {setDefaultRenderer} from '../../../../../src/ol/renderer.js';
+import {preferRenderer} from '../../../../../src/ol/renderer.js';
 import WebGPUVectorTileLayerRenderer from '../../../../../src/ol/renderer/webgpu/VectorTileLayer.js';
 import VectorTileSource from '../../../../../src/ol/source/VectorTile.js';
 import {createXYZ} from '../../../../../src/ol/tilegrid.js';
 
 beforeAll(() => {
-  setDefaultRenderer('webgpu');
+  preferRenderer('webgpu');
   return loadRenderers('webgpu');
 });
-afterAll(() => setDefaultRenderer('canvas'));
+afterAll(() => preferRenderer('canvas'));
 
 describe('ol/layer/WebGPUVectorTile', () => {
   it('creates a renderer and exposes the declutter group', function () {

@@ -4,10 +4,10 @@ import View from '../../../../src/ol/View.js';
 import LineString from '../../../../src/ol/geom/LineString.js';
 import Point from '../../../../src/ol/geom/Point.js';
 import VectorLayer from '../../../../src/ol/layer/Vector.js';
-import {setDefaultRenderer} from '../../../../src/ol/renderer.js';
+import {preferRenderer} from '../../../../src/ol/renderer.js';
 import VectorSource from '../../../../src/ol/source/Vector.js';
 
-setDefaultRenderer('webgpu');
+preferRenderer('webgpu');
 
 if (!navigator.gpu || !(await navigator.gpu.requestAdapter())) {
   render({

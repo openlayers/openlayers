@@ -7,6 +7,7 @@ import {listen, unlistenByKey} from '../events.js';
 import EventType from '../events/EventType.js';
 import {intersects} from '../extent.js';
 import RenderEventType from '../render/EventType.js';
+import {getResolvedRenderer, resolveRenderer} from '../renderer.js';
 import BaseLayer from './Base.js';
 import {isFeatureEventType} from './FeatureEvent.js';
 import FeatureEventController from './FeatureEventController.js';
@@ -64,6 +65,8 @@ import LayerProperty from './Property.js';
  * feature events (`featurehover`, `featureclick` and `featuresingleclick`).
  * Pixels inside the radius around the pointer are checked for features.
  * @property {Properties} [properties] Arbitrary observable properties. Can be accessed with `#get()` and `#set()`.
+ * @property {import("../renderer.js").RendererName} [renderer] Renderer, for layers that can choose one.
+ * Defaults to the one set with {@link module:ol/renderer.preferRenderer}.
  */
 
 /**
@@ -123,6 +126,7 @@ class Layer extends BaseLayer {
   constructor(options) {
     const baseOptions = Object.assign({}, options);
     delete baseOptions.source;
+    delete baseOptions.renderer;
 
     super(baseOptions);
 
@@ -165,12 +169,25 @@ class Layer extends BaseLayer {
      */
     this.renderer_ = null;
 
+    const defaultRendererName = this.getDefaultRendererName();
+
     /**
-     * Renderer of a layer that can choose one. Set by the layers that can.
+     * The `renderer` option of a layer that can choose its renderer.
+     * @private
+     * @type {import("../renderer.js").RendererName|undefined}
+     */
+    this.rendererOption_ = defaultRendererName && options.renderer;
+
+    /**
+     * Renderer of a layer that can choose one.
      * @protected
      * @type {import("../renderer.js").RendererName|undefined}
      */
-    this.rendererName = undefined;
+    this.rendererName = this.rendererOption_ ?? defaultRendererName;
+    if (this.rendererName === 'webgpu') {
+      // warns if WebGPU is not available
+      resolveRenderer(this.rendererName);
+    }
 
     /**
      * Set while a renderer returned as a promise by `createRenderer()` loads.
@@ -635,7 +652,17 @@ class Layer extends BaseLayer {
     if (this.renderer_ || this.rendererLoading_) {
       return this.renderer_;
     }
-    const renderer = this.createRenderer();
+    const resolved =
+      this.rendererName && !this.rendererOption_
+        ? getResolvedRenderer(this.rendererName)
+        : this.rendererName;
+    if (resolved) {
+      this.rendererName = resolved;
+    }
+    const renderer =
+      this.rendererName && !resolved
+        ? this.createResolvedRenderer_(this.rendererName)
+        : this.createRenderer();
     if (!(renderer instanceof Promise)) {
       this.renderer_ = renderer;
       return renderer;
@@ -655,6 +682,27 @@ class Layer extends BaseLayer {
   }
 
   /**
+   * The renderer when there is no `renderer` option.
+   * @return {import("../renderer.js").RendererName|undefined} Renderer, or
+   * `undefined` for layers that cannot choose their renderer.
+   * @protected
+   */
+  getDefaultRendererName() {
+    return undefined;
+  }
+
+  /**
+   * Creates the renderer once it is known which one can render.
+   * @param {import("../renderer.js").RendererName} rendererName Requested renderer.
+   * @return {Promise<RendererType>} The layer renderer.
+   * @private
+   */
+  async createResolvedRenderer_(rendererName) {
+    this.rendererName = await resolveRenderer(rendererName);
+    return this.createRenderer();
+  }
+
+  /**
    * @return {boolean} The layer has a renderer.
    */
   hasRenderer() {
@@ -662,9 +710,14 @@ class Layer extends BaseLayer {
   }
 
   /**
-   * Get the renderer this layer renders with: the one from its `renderer`
-   * option, or else the one set with
-   * {@link module:ol/renderer.setDefaultRenderer} when the layer was created.
+   * Get the renderer this layer renders with. It is known by the layer's first
+   * `prerender` event:
+   *
+   * ```js
+   * layer.once('prerender', () => {
+   *   const renderer = layer.getRendererName(); // 'canvas' or 'webgpu'
+   * });
+   * ```
    * @return {import("../renderer.js").RendererName|undefined} Renderer, or
    * `undefined` for layers that cannot choose their renderer.
    * @api

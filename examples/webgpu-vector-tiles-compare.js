@@ -3,7 +3,7 @@ import Map from '../src/ol/Map.js';
 import View from '../src/ol/View.js';
 import Link from '../src/ol/interaction/Link.js';
 import {fromLonLat} from '../src/ol/proj.js';
-import {setDefaultRenderer} from '../src/ol/renderer.js';
+import {preferRenderer} from '../src/ol/renderer.js';
 
 const styleUrl =
   'https://tiles.versatiles.org/assets/styles/colorful/style.json';
@@ -29,6 +29,6 @@ canvasMap.addInteraction(new Link());
 // apply() creates the layers once the style is loaded, with the renderer that
 // is the default at that time.
 apply(canvasMap, styleUrl).then(() => {
-  setDefaultRenderer('webgpu');
+  preferRenderer('webgpu');
   apply(webgpuMap, styleUrl);
 });

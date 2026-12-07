@@ -7,16 +7,16 @@ import Point from '../../../../../src/ol/geom/Point.js';
 import Polygon, {fromExtent} from '../../../../../src/ol/geom/Polygon.js';
 import VectorLayer from '../../../../../src/ol/layer/Vector.js';
 import VectorTileLayer from '../../../../../src/ol/layer/VectorTile.js';
-import {setDefaultRenderer} from '../../../../../src/ol/renderer.js';
+import {preferRenderer} from '../../../../../src/ol/renderer.js';
 import VectorSource from '../../../../../src/ol/source/Vector.js';
 import VectorTileSource from '../../../../../src/ol/source/VectorTile.js';
 import {createXYZ} from '../../../../../src/ol/tilegrid.js';
 
 beforeAll(() => {
-  setDefaultRenderer('webgpu');
+  preferRenderer('webgpu');
   return loadRenderers('webgpu');
 });
-afterAll(() => setDefaultRenderer('canvas'));
+afterAll(() => preferRenderer('canvas'));
 
 /**
  * @param {Map} map Map.
