@@ -792,6 +792,13 @@ describe('ol/Map', function () {
       assert.instanceOf(features[0], Feature);
     });
 
+    it('detects thick strokes beyond the geometry extent', function () {
+      layer.setStyle({'stroke-color': 'red', 'stroke-width': 20});
+      map.renderSync();
+      assert.lengthOf(map.getFeaturesAtPixel([50, 42]), 1);
+      assert.isEmpty(map.getFeaturesAtPixel([50, 38]));
+    });
+
     it('returns an array of found features with declutter: true', function () {
       const layer = map.getLayers().item(0);
       map.removeLayer(layer);
