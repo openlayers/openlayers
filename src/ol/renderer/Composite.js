@@ -135,6 +135,7 @@ class CompositeMapRenderer extends MapRenderer {
       mapContext = /** @type {CanvasRenderingContext2D} */ (
         mapCanvas.getContext('2d')
       );
+      mapContext.save();
       mapContext.setTransform(1, 0, 0, 1, 0, 0);
       mapContext.clearRect(0, 0, mapCanvas.width, mapCanvas.height);
     }
@@ -175,10 +176,13 @@ class CompositeMapRenderer extends MapRenderer {
     replaceChildren(this.element_, this.children_);
 
     if (mapContext) {
+      mapContext.restore();
       for (const container of this.children_) {
         const canvas = container.firstElementChild || container;
         const backgroundColor = container.style.backgroundColor;
         if (backgroundColor && (!isCanvas(canvas) || canvas.width > 0)) {
+          mapContext.save();
+          mapContext.setTransform(1, 0, 0, 1, 0, 0);
           mapContext.fillStyle = backgroundColor;
           mapContext.fillRect(
             0,
@@ -186,6 +190,7 @@ class CompositeMapRenderer extends MapRenderer {
             mapContext.canvas.width,
             mapContext.canvas.height,
           );
+          mapContext.restore();
         }
         if (!isCanvas(canvas) || canvas.width === 0) {
           continue;
