@@ -17,7 +17,7 @@ describe('ol/style/Circle', function () {
       assert.deepEqual(style.getImageSize(), [20, 20]);
       assert.deepEqual(style.getOrigin(), [0, 0]);
       assert.deepEqual(style.getAnchor(), [10, 10]);
-      assert.strictEqual(style.getImage(1), style.getHitDetectionImage());
+      assert.notStrictEqual(style.getImage(1), style.getHitDetectionImage());
       assert.instanceOf(style.getHitDetectionImage(), HTMLCanvasElement);
     });
 
@@ -49,7 +49,7 @@ describe('ol/style/Circle', function () {
       assert.deepEqual(style.getImageSize(), [20, 20]);
       assert.deepEqual(style.getOrigin(), [0, 0]);
       assert.deepEqual(style.getAnchor(), [10, 10]);
-      assert.strictEqual(style.getImage(1), style.getHitDetectionImage());
+      assert.notStrictEqual(style.getImage(1), style.getHitDetectionImage());
       assert.instanceOf(style.getHitDetectionImage(), HTMLCanvasElement);
     });
   });
