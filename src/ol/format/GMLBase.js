@@ -302,17 +302,15 @@ class GMLBase extends XMLFeature {
           value = undefined;
         }
       } else {
-        if (asFeature) {
-          //if feature, try it as a geometry or extent
-          value =
-            localName === 'boundedBy'
-              ? this.readExtentElement(n, objectStack)
-              : this.readGeometryElement(n, objectStack);
-        }
+        //if feature, parse boundedBy to an extent
+        value =
+          asFeature && localName === 'boundedBy'
+            ? this.readExtentElement(n, objectStack)
+            : this.readGeometryElement(n, objectStack);
         if (!value) {
           //if not a geometry or not a feature, treat it as a complex attribute
           value = this.readFeatureElementInternal(n, objectStack, false);
-        } else if (localName !== 'boundedBy') {
+        } else if (asFeature && localName !== 'boundedBy') {
           // boundedBy is an extent and must not be considered as a geometry
           geometryName = localName;
         }
