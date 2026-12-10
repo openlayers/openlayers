@@ -835,6 +835,31 @@ describe('ol/renderer/webgl/VectorLayer', () => {
         });
       }));
 
+    it('hit detects features with a nearly transparent style', () =>
+      new Promise((resolve, reject) => {
+        renderer = new WebGLVectorLayerRenderer(vectorLayer, {
+          style: [
+            {
+              'fill-color': 'rgba(255, 0, 0, 0.01)',
+              'stroke-color': 'rgba(255, 165, 0, 0.01)',
+              'stroke-width': 5,
+              'circle-radius': 40,
+              'circle-fill-color': 'rgba(0, 0, 255, 0.01)',
+            },
+          ],
+        });
+        renderer.prepareFrame(frameState);
+        // this will trigger when the rendering buffers are ready
+        vectorLayer.once('change', () => {
+          renderer.renderFrame(frameState);
+          checkHit(0, 16, centerPoint, reject);
+          checkHit(-15, 25, topLeftSquare, reject);
+          checkHit(15, 20, diagonalLine, reject);
+          checkHit(20, 5, null, reject);
+          resolve();
+        });
+      }));
+
     describe('with a hit tolerance', () => {
       let matches;
 
