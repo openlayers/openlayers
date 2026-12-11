@@ -2,7 +2,13 @@
  * @module ol/render/canvas/Executor
  */
 import {equals} from '../../array.js';
-import {createEmpty, createOrUpdate, intersects} from '../../extent.js';
+import {
+  buffer,
+  createEmpty,
+  createOrUpdate,
+  createOrUpdateFromFlatCoordinates,
+  intersects,
+} from '../../extent.js';
 import {lineStringLength} from '../../geom/flat/length.js';
 import {
   offsetLineString,
@@ -64,6 +70,11 @@ import {TEXT_ALIGN} from './TextBuilder.js';
  * @type {import("../../extent.js").Extent}
  */
 const tmpExtent = createEmpty();
+
+/**
+ * @type {import("../../extent.js").Extent}
+ */
+const ringExtent = createEmpty();
 
 /** @type {import("../../coordinate.js").Coordinate} */
 const p1 = [];
@@ -205,6 +216,12 @@ class Executor {
      * @type {Array<number>|null}
      */
     this.pixelCoordinates_ = null;
+
+    /**
+     * @private
+     * @type {Array<number>}
+     */
+    this.hitPixelCoordinates_ = [];
 
     /**
      * @private
@@ -657,7 +674,7 @@ class Executor {
         dimensions.scale,
       );
     }
-    return true;
+    return intersects;
   }
 
   /**
@@ -740,6 +757,26 @@ class Executor {
   }
 
   /**
+   * Transforms coordinates for hit detection to the start of a reused array.
+   * @private
+   * @param {number} start Start index.
+   * @param {number} end End index.
+   * @param {import("../../transform.js").Transform} transform Transform.
+   * @return {number} End index of the transformed coordinates.
+   */
+  transformHitCoordinates_(start, end, transform) {
+    transform2D(
+      this.coordinates,
+      start,
+      end,
+      2,
+      transform,
+      this.hitPixelCoordinates_,
+    );
+    return end - start;
+  }
+
+  /**
    * @private
    * @param {CanvasRenderingContext2D|OffscreenCanvasRenderingContext2D} context Context.
    * @param {import('../../size.js').Size} scaledCanvasSize Scaled canvas size
@@ -764,9 +801,19 @@ class Executor {
     declutterTree,
   ) {
     const zIndexContext = this.zIndexContext_;
+    const hitDetection = featureCallback !== undefined;
+    const hitCanvasExtent = [0, 0, scaledCanvasSize[0], scaledCanvasSize[1]];
+    let skipRing = false;
+    let drawn = false;
     /** @type {Array<number>} */
     let pixelCoordinates;
-    if (this.pixelCoordinates_ && equals(transform, this.renderedTransform_)) {
+    if (hitDetection) {
+      // Transformed per instruction, only for features that are checked
+      pixelCoordinates = this.hitPixelCoordinates_;
+    } else if (
+      this.pixelCoordinates_ &&
+      equals(transform, this.renderedTransform_)
+    ) {
       pixelCoordinates = this.pixelCoordinates_;
     } else {
       if (!this.pixelCoordinates_) {
@@ -845,6 +892,7 @@ class Executor {
             instruction[1]
           );
           currentGeometry = instruction[3];
+          drawn = false;
           if (!feature.getGeometry()) {
             i = /** @type {number} */ (instruction[2]);
           } else if (
@@ -877,6 +925,10 @@ class Executor {
           break;
         case CanvasInstruction.CIRCLE:
           d = /** @type {number} */ (instruction[1]);
+          if (hitDetection) {
+            this.transformHitCoordinates_(d, d + 4, transform);
+            d = 0;
+          }
           lineOffsetPx = /** @type {number} */ instruction[2] ?? 0;
           const x1 = pixelCoordinates[d];
           const y1 = pixelCoordinates[d + 1];
@@ -887,15 +939,22 @@ class Executor {
           const r = Math.sqrt(dx * dx + dy * dy);
           context.moveTo(x1 + r, y1);
           context.arc(x1, y1, r, 0, 2 * Math.PI, true);
+          drawn = true;
           ++i;
           break;
         case CanvasInstruction.CLOSE_PATH:
-          context.closePath();
+          if (!skipRing) {
+            context.closePath();
+          }
           ++i;
           break;
         case CanvasInstruction.CUSTOM:
           d = /** @type {number} */ (instruction[1]);
           dd = instruction[2];
+          if (hitDetection) {
+            dd = this.transformHitCoordinates_(d, dd, transform);
+            d = 0;
+          }
           const geometry =
             /** @type {import("../../geom/SimpleGeometry.js").default} */ (
               instruction[3]
@@ -920,11 +979,16 @@ class Executor {
             zIndexContext.zIndex = instruction[6];
           }
           renderer(coords, state);
+          drawn = true;
           ++i;
           break;
         case CanvasInstruction.DRAW_IMAGE:
           d = /** @type {number} */ (instruction[1]);
           dd = /** @type {number} */ (instruction[2]);
+          if (hitDetection) {
+            dd = this.transformHitCoordinates_(d, dd, transform);
+            d = 0;
+          }
           image =
             /** @type {HTMLCanvasElement|HTMLVideoElement|HTMLImageElement} */ (
               instruction[3]
@@ -1101,25 +1165,30 @@ class Executor {
                 if (imageDeclutterMode !== 'none') {
                   declutterTree.insert(/** @type {?} */ (imageDeclutterBox));
                 }
-                this.replayImageOrLabelArgs_(
-                  /** @type {ReplayImageOrLabelArgs} */ (imageArgs),
-                );
+                drawn =
+                  this.replayImageOrLabelArgs_(
+                    /** @type {ReplayImageOrLabelArgs} */ (imageArgs),
+                  ) || drawn;
               }
               if (renderText) {
                 if (declutterMode !== 'none') {
                   declutterTree.insert(dimensions.declutterBox);
                 }
-                this.replayImageOrLabelArgs_(args);
+                drawn = this.replayImageOrLabelArgs_(args) || drawn;
               }
             } else {
-              this.replayImageOrLabelArgs_(args);
+              drawn = this.replayImageOrLabelArgs_(args) || drawn;
             }
           }
           ++i;
           break;
         case CanvasInstruction.DRAW_CHARS:
-          const begin = /** @type {number} */ (instruction[1]);
-          const end = /** @type {number} */ (instruction[2]);
+          let begin = /** @type {number} */ (instruction[1]);
+          let end = /** @type {number} */ (instruction[2]);
+          if (hitDetection) {
+            end = this.transformHitCoordinates_(begin, end, transform);
+            begin = 0;
+          }
           const baseline = /** @type {number} */ (instruction[3]);
           const overflow = /** @type {number} */ (instruction[4]);
           fillKey = /** @type {string} */ (instruction[5]);
@@ -1291,14 +1360,16 @@ class Executor {
                 declutterTree.load(replayImageOrLabelArgs.map(getDeclutterBox));
               }
               for (let i = 0, ii = replayImageOrLabelArgs.length; i < ii; ++i) {
-                this.replayImageOrLabelArgs_(replayImageOrLabelArgs[i]);
+                drawn =
+                  this.replayImageOrLabelArgs_(replayImageOrLabelArgs[i]) ||
+                  drawn;
               }
             }
           }
           ++i;
           break;
         case CanvasInstruction.END_GEOMETRY:
-          if (featureCallback !== undefined) {
+          if (drawn && featureCallback !== undefined) {
             feature = /** @type {import("../../Feature.js").FeatureLike} */ (
               instruction[1]
             );
@@ -1326,6 +1397,10 @@ class Executor {
         case CanvasInstruction.MOVE_TO_LINE_TO:
           d = /** @type {number} */ (instruction[1]);
           dd = /** @type {number} */ (instruction[2]);
+          if (hitDetection) {
+            dd = this.transformHitCoordinates_(d, dd, transform);
+            d = 0;
+          }
           lineOffsetPx = /** @type {number|undefined} */ (instruction[3]);
 
           let lineCoords, lineStart, lineEnd;
@@ -1356,6 +1431,28 @@ class Executor {
             lineStart = d;
             lineEnd = dd;
           }
+          if (hitDetection) {
+            createOrUpdateFromFlatCoordinates(
+              lineCoords,
+              lineStart,
+              lineEnd,
+              2,
+              ringExtent,
+            );
+            buffer(
+              ringExtent,
+              (context.lineWidth / 2) *
+                Math.max(context.miterLimit, Math.SQRT2) +
+                1,
+              ringExtent,
+            );
+            skipRing = !intersects(ringExtent, hitCanvasExtent);
+          }
+          if (skipRing) {
+            ++i;
+            break;
+          }
+          drawn = true;
           x = lineCoords[lineStart];
           y = lineCoords[lineStart + 1];
           context.moveTo(x, y);

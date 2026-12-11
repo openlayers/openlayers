@@ -122,16 +122,17 @@ worker.addEventListener('message', (event) => {
     const layersInView = layers.filter((l) =>
       inView(l.getLayerState(), frameState.viewState),
     );
-    const observables = layersInView.map((l) =>
-      l.getFeatures(event.data.pixel),
-    );
-    Promise.all(observables).then((res) => {
-      const features = res.flat();
-      worker.postMessage({
-        action: 'getFeatures',
-        features: features.map((e) => e.getProperties()),
-      });
+    const {coordinate} = event.data;
+    const features = [];
+    layersInView.forEach((l) => {
+      const feature = l
+        .getRenderer()
+        .forEachFeatureAtCoordinate(coordinate, frameState, 0, (f) => f, []);
+      if (feature) {
+        features.push(feature.getProperties());
+      }
     });
+    worker.postMessage({action: 'getFeatures', features});
     return;
   }
 

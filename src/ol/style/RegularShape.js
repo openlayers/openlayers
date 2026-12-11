@@ -620,11 +620,25 @@ class RegularShape extends ImageStyle {
       if (opacity === 0) {
         // if a transparent fill style is set, create an extra hit-detection image
         // with a default fill style
-        context = createCanvasContext2D(renderOptions.size, renderOptions.size);
+        context = createCanvasContext2D(
+          renderOptions.size,
+          renderOptions.size,
+          undefined,
+          {willReadFrequently: true},
+        );
         this.drawHitDetectionCanvas_(renderOptions, context);
       }
     }
-    return context ? context.canvas : this.getImage(1);
+    if (!context) {
+      context = createCanvasContext2D(
+        renderOptions.size,
+        renderOptions.size,
+        undefined,
+        {willReadFrequently: true},
+      );
+      this.draw_(renderOptions, context, 1);
+    }
+    return context.canvas;
   }
 
   /**

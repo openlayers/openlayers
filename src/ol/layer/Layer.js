@@ -277,10 +277,14 @@ class Layer extends BaseLayer {
    * an array of features.
    */
   getFeatures(pixel) {
-    if (!this.renderer_) {
+    const map = this.getMapInternal();
+    if (!map) {
       return Promise.resolve([]);
     }
-    return this.renderer_.getFeatures(pixel);
+    const feature = map.forEachFeatureAtPixel(pixel, (feature) => feature, {
+      layerFilter: (layer) => layer === this,
+    });
+    return Promise.resolve(feature ? [feature] : []);
   }
 
   /**

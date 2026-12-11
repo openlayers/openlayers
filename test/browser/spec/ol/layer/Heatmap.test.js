@@ -380,7 +380,12 @@ describe('ol/layer/Heatmap', function () {
           assert.strictEqual(res, feature3);
           res = hitTest([3, 7]);
           assert.strictEqual(res, null);
-          resolve();
+          layer
+            .getFeatures(map.getPixelFromCoordinate([0, 0]))
+            .then((features) => {
+              assert.deepEqual(features, [feature]);
+              resolve();
+            });
         });
       }));
   });
