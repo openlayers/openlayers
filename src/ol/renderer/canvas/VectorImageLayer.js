@@ -8,7 +8,6 @@ import ViewHint from '../../ViewHint.js';
 import EventType from '../../events/EventType.js';
 import {equals, getForViewAndSize, isEmpty} from '../../extent.js';
 import {fromResolutionLike} from '../../resolution.js';
-import {apply, compose, create} from '../../transform.js';
 import CanvasImageLayerRenderer from './ImageLayer.js';
 import CanvasVectorLayerRenderer from './VectorLayer.js';
 
@@ -50,18 +49,6 @@ class CanvasVectorImageLayerRenderer extends CanvasImageLayerRenderer {
      * @type {number}
      */
     this.layerImageRatio_ = layer.getImageRatio();
-
-    /**
-     * @private
-     * @type {import("../../transform.js").Transform}
-     */
-    this.coordinateToVectorPixelTransform_ = create();
-
-    /**
-     * @private
-     * @type {import("../../transform.js").Transform|null}
-     */
-    this.renderedPixelToCoordinateTransform_ = null;
   }
 
   /**
@@ -71,28 +58,6 @@ class CanvasVectorImageLayerRenderer extends CanvasImageLayerRenderer {
   disposeInternal() {
     this.vectorRenderer_.dispose();
     super.disposeInternal();
-  }
-
-  /**
-   * Asynchronous layer level hit detection.
-   * @param {import("../../pixel.js").Pixel} pixel Pixel.
-   * @return {Promise<Array<import("../../Feature.js").default>>} Promise that resolves with an array of features.
-   * @override
-   */
-  getFeatures(pixel) {
-    if (!this.vectorRenderer_) {
-      return Promise.resolve([]);
-    }
-    const vectorPixel = apply(
-      this.coordinateToVectorPixelTransform_,
-      apply(
-        /** @type {import("../../transform.js").Transform} */ (
-          this.renderedPixelToCoordinateTransform_
-        ),
-        pixel.slice(),
-      ),
-    );
-    return this.vectorRenderer_.getFeatures(vectorPixel);
   }
 
   /**
@@ -213,23 +178,8 @@ class CanvasVectorImageLayerRenderer extends CanvasImageLayerRenderer {
           (fromResolutionLike(image.getResolution()) * pixelRatio) /
           imagePixelRatio;
         this.renderedResolution = renderedResolution;
-        this.coordinateToVectorPixelTransform_ = compose(
-          this.coordinateToVectorPixelTransform_,
-          imageSize[0] / 2,
-          imageSize[1] / 2,
-          1 / renderedResolution,
-          -1 / renderedResolution,
-          -imageRotation,
-          -viewState.center[0],
-          -viewState.center[1],
-        );
       });
       image.load();
-    }
-
-    if (this.image) {
-      this.renderedPixelToCoordinateTransform_ =
-        frameState.pixelToCoordinateTransform.slice();
     }
 
     return !this.getLayer().getSource()?.loading && !!this.image;

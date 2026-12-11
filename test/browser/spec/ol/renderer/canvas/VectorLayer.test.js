@@ -508,69 +508,6 @@ describe('ol/renderer/canvas/VectorLayer', function () {
     });
   });
 
-  describe('hit detection', function () {
-    it('invalidates hitdetection image when map is moved horizontally', () =>
-      new Promise((resolve, reject) => {
-        const layer = new VectorLayer({
-          source: new VectorSource({
-            wrapX: true,
-          }),
-        });
-        const renderer = new CanvasVectorLayerRenderer(layer);
-        const projection = getProjection('EPSG:3857');
-        const projExtent = projection.getExtent();
-        const worldWidth = getWidth(projExtent);
-        /** @type {import("../../../../../../src/ol/Map").FrameState} */
-        const frameState = {
-          viewHints: [],
-          pixelRatio: 1,
-          layerStatesArray: [layer.getLayerState()],
-          layerIndex: 0,
-          size: [100, 100],
-          viewState: {
-            projection: projection,
-            resolution: 200,
-            rotation: 0,
-          },
-        };
-
-        function setExtent(extent) {
-          frameState.extent = extent;
-          frameState.viewState.center = getCenter(extent);
-        }
-
-        layer.getSource().addFeature(new Feature(new Point([0, 0])));
-        setExtent([-10000 - worldWidth, -10000, 10000 - worldWidth, 10000]);
-        if (renderer.prepareFrame(frameState)) {
-          renderer.renderFrame(frameState, null);
-          renderer.getFeatures([50, 50]).then((features) => {
-            const imageData = renderer.hitDetectionImageData_;
-            assert.instanceOf(imageData, ImageData);
-            assert.lengthOf(features, 1);
-
-            setExtent([
-              5e8 - worldWidth,
-              -10000,
-              5e8 + 20000 - worldWidth,
-              10000,
-            ]);
-            if (renderer.prepareFrame(frameState)) {
-              renderer.renderFrame(frameState);
-              renderer.getFeatures([50, 50]).then((features) => {
-                assert.instanceOf(renderer.hitDetectionImageData_, ImageData);
-                assert.strictEqual(
-                  renderer.hitDetectionImageData_ !== imageData,
-                  true,
-                );
-                assert.lengthOf(features, 0);
-                resolve();
-              });
-            }
-          });
-        }
-      }));
-  });
-
   describe('renderFrame', function () {
     const projection = getProjection('EPSG:3857');
     let renderer;

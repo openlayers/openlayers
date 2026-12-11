@@ -2,6 +2,10 @@
 
 ### Next release
 
+#### More accurate `layer.getFeatures(pixel)`
+
+`layer.getFeatures(pixel)` now uses the same hit detection as `map.forEachFeatureAtPixel()` and `map.getFeaturesAtPixel()`. It still resolves with the topmost feature only, but text is now hit, and icons are hit by their visible pixels instead of their bounding box.
+
 ### 10.11.0
 
 #### Fixed GeoJSON parsing of geometries with empty coordinate arrays

@@ -153,41 +153,6 @@ describe('ol.layer.VectorTile', function () {
             .catch(done);
         });
       }));
-
-    it('stores separate hit detection data for each layer that uses the source', () =>
-      new Promise((resolve, reject) => {
-        const done = (err) => (err ? reject(err) : resolve());
-        const layer2 = new VectorTileLayer({
-          source: layer.getSource(),
-        });
-        map.addLayer(layer2);
-        map.once('rendercomplete', function () {
-          const pixel = map.getPixelFromCoordinate(fromLonLat([-36, 0]));
-          Promise.all([layer.getFeatures(pixel), layer2.getFeatures(pixel)])
-            .then(function (result) {
-              const tile = layer
-                .getRenderer()
-                .tileCache_.get(
-                  `${getUid(layer.getSource())},${objectURL},0/0/0`,
-                );
-              assert.strictEqual(
-                Object.keys(tile.hitDetectionImageData).length,
-                1,
-              );
-              const tile2 = layer2
-                .getRenderer()
-                .tileCache_.get(
-                  `${getUid(layer.getSource())},${objectURL},0/0/0`,
-                );
-              assert.strictEqual(
-                Object.keys(tile2.hitDetectionImageData).length,
-                1,
-              );
-              done();
-            })
-            .catch(done);
-        });
-      }));
   });
 
   describe('getFeatuersInExtent', function () {
