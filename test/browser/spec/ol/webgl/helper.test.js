@@ -116,6 +116,28 @@ describe('ol/webgl/WebGLHelper', function () {
       });
     });
 
+    describe('when a WebGL context cannot be created', function () {
+      let originalGetContext;
+      beforeEach(function () {
+        originalGetContext = HTMLCanvasElement.prototype.getContext;
+      });
+      afterEach(function () {
+        HTMLCanvasElement.prototype.getContext = originalGetContext;
+      });
+
+      it('throws, and does not cache the failure for the shared key', function () {
+        HTMLCanvasElement.prototype.getContext = () => null;
+        assert.throws(
+          () => new WebGLHelper({canvasCacheKey: 'failing-context'}),
+          'Failed to create a WebGL context',
+        );
+
+        HTMLCanvasElement.prototype.getContext = originalGetContext;
+        h = new WebGLHelper({canvasCacheKey: 'failing-context'});
+        assert.instanceOf(h.getGL(), WebGLRenderingContext);
+      });
+    });
+
     describe('with empty post process array', function () {
       beforeEach(function () {
         h = new WebGLHelper({
