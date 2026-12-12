@@ -1013,5 +1013,55 @@ describe('ol/renderer/Map.js', function () {
         map.dispose();
       });
     });
+
+    [0, Math.PI / 4].forEach((rotation) => {
+      it(`fills the whole canvas and keeps its size when pixelRatio is not 1 (rotation=${rotation})`, function () {
+        const pixelRatio = 2;
+        const canvas = document.createElement('canvas');
+        canvas.width = 100 * pixelRatio;
+        canvas.height = 100 * pixelRatio;
+        canvas.getContext('2d').scale(pixelRatio, pixelRatio);
+        const feature = new Feature(fromExtent([-1e7, -1e7, 1e7, 1e7]));
+        const layer = new VectorLayer({
+          source: new VectorSource({features: [feature]}),
+          style: new Style({fill: new Fill({color: 'red'})}),
+        });
+        const map = new Map({
+          target: canvas,
+          pixelRatio,
+          layers: [layer],
+          view: new View({center: [0, 0], zoom: 1, rotation}),
+        });
+        map.renderSync();
+        const pixel = canvas.getContext('2d').getImageData(190, 190, 1, 1).data;
+        assert.deepEqual(Array.from(pixel), [255, 0, 0, 255]);
+        map.updateSize();
+        assert.deepEqual(map.getSize(), [100, 100]);
+        map.dispose();
+      });
+    });
+
+    it('fills the layer background over the whole canvas when the context scale is below 1', function () {
+      const canvas = document.createElement('canvas');
+      canvas.width = 100;
+      canvas.height = 100;
+      canvas.getContext('2d').scale(0.5, 0.5);
+      const feature = new Feature(fromExtent([-1e5, -1e5, 1e5, 1e5]));
+      const layer = new VectorLayer({
+        source: new VectorSource({features: [feature]}),
+        style: new Style({fill: new Fill({color: 'red'})}),
+        background: 'blue',
+      });
+      const map = new Map({
+        target: canvas,
+        pixelRatio: 1,
+        layers: [layer],
+        view: new View({center: [0, 0], zoom: 1}),
+      });
+      map.renderSync();
+      const pixel = canvas.getContext('2d').getImageData(95, 95, 1, 1).data;
+      assert.deepEqual(Array.from(pixel), [0, 0, 255, 255]);
+      map.dispose();
+    });
   });
 });
