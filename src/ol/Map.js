@@ -1924,10 +1924,8 @@ class Map extends BaseObject {
   /**
    * Set the target element to render this map into.
    *
-   * Pass `null` before removing the target element, for example when unmounting
-   * a component. This detaches the map viewport, removes listeners associated
-   * with the previous target, and stops rendering. The map keeps its layers
-   * and view, so you can render it again by setting a new target.
+   * To unbind event listeners and resize observers from the previous target,
+   * pass `null` before removing the target element.
    *
    * For accessibility (focus and keyboard events for map navigation), the `target` element must have a
    *  properly configured `tabindex` attribute. If the `target` element is inside a Shadow DOM, the
