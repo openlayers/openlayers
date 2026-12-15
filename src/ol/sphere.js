@@ -1,7 +1,7 @@
 /**
  * @module ol/sphere
  */
-import {toDegrees, toRadians} from './math.js';
+import {clamp, toDegrees, toRadians} from './math.js';
 
 /**
  * Object literal with options for the {@link getLength} or {@link getArea}
@@ -37,12 +37,15 @@ export function getDistance(c1, c2, radius) {
   const lat2 = toRadians(c2[1]);
   const deltaLatBy2 = (lat2 - lat1) / 2;
   const deltaLonBy2 = toRadians(c2[0] - c1[0]) / 2;
-  const a =
+  const a = clamp(
     Math.sin(deltaLatBy2) * Math.sin(deltaLatBy2) +
-    Math.sin(deltaLonBy2) *
       Math.sin(deltaLonBy2) *
-      Math.cos(lat1) *
-      Math.cos(lat2);
+        Math.sin(deltaLonBy2) *
+        Math.cos(lat1) *
+        Math.cos(lat2),
+    0,
+    1,
+  );
   return 2 * radius * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 

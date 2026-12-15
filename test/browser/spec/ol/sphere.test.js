@@ -5,7 +5,12 @@ import LineString from '../../../../src/ol/geom/LineString.js';
 import MultiLineString from '../../../../src/ol/geom/MultiLineString.js';
 import MultiPoint from '../../../../src/ol/geom/MultiPoint.js';
 import Point from '../../../../src/ol/geom/Point.js';
-import {getArea, getDistance, getLength} from '../../../../src/ol/sphere.js';
+import {
+  DEFAULT_RADIUS,
+  getArea,
+  getDistance,
+  getLength,
+} from '../../../../src/ol/sphere.js';
 
 describe('ol/sphere', function () {
   describe('getDistance()', function () {
@@ -14,6 +19,11 @@ describe('ol/sphere', function () {
         c1: [0, 0],
         c2: [0, 0],
         distance: 0,
+      },
+      {
+        c1: [-180, -87.5],
+        c2: [0, 87.5],
+        distance: Math.PI * DEFAULT_RADIUS,
       },
       {
         c1: [0, 0],
@@ -99,6 +109,14 @@ describe('ol/sphere', function () {
       {
         geometry: new Point([0, 0]),
         length: 0,
+      },
+      {
+        geometry: new LineString([
+          [-180, -87.5],
+          [0, 87.5],
+        ]),
+        options: {projection: 'EPSG:4326'},
+        length: Math.PI * DEFAULT_RADIUS,
       },
       {
         geometry: new MultiPoint([
