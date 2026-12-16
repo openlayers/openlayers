@@ -141,7 +141,7 @@ map.on('pointermove', function (evt) {
   pointerOutside = false;
   worker.postMessage({
     action: 'requestFeatures',
-    pixel: evt.pixel,
+    coordinate: evt.coordinate,
   });
 });
 

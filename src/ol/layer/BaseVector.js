@@ -162,11 +162,6 @@ class BaseVectorLayer extends Layer {
    * that resolves with an array of features. The array will either contain the topmost feature
    * when a hit was detected, or it will be empty.
    *
-   * The hit detection algorithm used for this method is optimized for performance, but is less
-   * accurate than the one used in [map.getFeaturesAtPixel()]{@link import("../Map.js").default#getFeaturesAtPixel}.
-   * Text is not considered, and icons are only represented by their bounding box instead of the exact
-   * image.
-   *
    * @param {import("../pixel.js").Pixel} pixel Pixel.
    * @return {Promise<Array<import("../Feature.js").FeatureLike>>} Promise that resolves with an array of features.
    * @api

@@ -2,7 +2,6 @@
  * @module ol/renderer/canvas/VectorLayer
  */
 import ViewHint from '../../ViewHint.js';
-import {equals} from '../../array.js';
 import {wrapX as wrapCoordinateX} from '../../coordinate.js';
 import {createCanvasContext2D, releaseCanvas} from '../../dom.js';
 import {
@@ -28,11 +27,6 @@ import ExecutorGroup, {
   DECLUTTER,
   NON_DECLUTTER,
 } from '../../render/canvas/ExecutorGroup.js';
-import {
-  HIT_DETECT_RESOLUTION,
-  createHitDetectionImageData,
-  hitDetect,
-} from '../../render/canvas/hitdetect.js';
 import {getUid} from '../../util.js';
 import {
   defaultOrder as defaultRenderOrder,
@@ -66,18 +60,6 @@ class CanvasVectorLayerRenderer extends CanvasLayerRenderer {
 
     /**
      * @private
-     * @type {boolean}
-     */
-    this.animatingOrInteracting_;
-
-    /**
-     * @private
-     * @type {ImageData|null}
-     */
-    this.hitDetectionImageData_ = null;
-
-    /**
-     * @private
      * @type {import("../../extent.js").Extent|null}
      */
     this.clipExtent_ = null;
@@ -89,12 +71,6 @@ class CanvasVectorLayerRenderer extends CanvasLayerRenderer {
      * @type {boolean}
      */
     this.extendX_ = false;
-
-    /**
-     * @private
-     * @type {Array<import("../../Feature.js").default>|null}
-     */
-    this.renderedFeatures_ = null;
 
     /**
      * @private
@@ -119,24 +95,6 @@ class CanvasVectorLayerRenderer extends CanvasLayerRenderer {
      * @type {import("../../extent.js").Extent}
      */
     this.wrappedRenderedExtent_ = createEmpty();
-
-    /**
-     * @private
-     * @type {number}
-     */
-    this.renderedRotation_;
-
-    /**
-     * @private
-     * @type {import("../../coordinate.js").Coordinate|null}
-     */
-    this.renderedCenter_ = null;
-
-    /**
-     * @private
-     * @type {import("../../proj/Projection.js").default|null}
-     */
-    this.renderedProjection_ = null;
 
     /**
      * @private
@@ -440,140 +398,10 @@ class CanvasVectorLayerRenderer extends CanvasLayerRenderer {
 
     this.postRender(context, frameState);
 
-    if (this.renderedRotation_ !== viewState.rotation) {
-      this.renderedRotation_ = viewState.rotation;
-      this.hitDetectionImageData_ = null;
-    }
     if (!frameState.declutter) {
       this.resetDrawContext_();
     }
     return /** @type {HTMLElement} */ (this.container);
-  }
-
-  /**
-   * Asynchronous layer level hit detection.
-   * @param {import("../../pixel.js").Pixel} pixel Pixel.
-   * @return {Promise<Array<import("../../Feature.js").default>>} Promise
-   * that resolves with an array of features.
-   * @override
-   */
-  getFeatures(pixel) {
-    return new Promise((resolve) => {
-      if (
-        this.frameState &&
-        !this.hitDetectionImageData_ &&
-        !this.animatingOrInteracting_
-      ) {
-        const size = this.frameState.size.slice();
-        const center = this.renderedCenter_;
-        const resolution = this.renderedResolution_;
-        const rotation = this.renderedRotation_;
-        const projection = this.renderedProjection_;
-        const extent = this.wrappedRenderedExtent_;
-        const layer = this.getLayer();
-        const transforms = [];
-        const width = size[0] * HIT_DETECT_RESOLUTION;
-        const height = size[1] * HIT_DETECT_RESOLUTION;
-        transforms.push(
-          this.getRenderTransform(
-            /** @type {import("../../coordinate.js").Coordinate} */ (center),
-            resolution,
-            rotation,
-            HIT_DETECT_RESOLUTION,
-            width,
-            height,
-            0,
-          ).slice(),
-        );
-        const source =
-          /** @type {NonNullable<ReturnType<import("../../layer/Vector.js").default["getSource"]>>} */ (
-            layer.getSource()
-          );
-        const projectionExtent =
-          /** @type {import("../../proj/Projection.js").default} */ (
-            projection
-          ).getExtent();
-        if (
-          source.getWrapX() &&
-          /** @type {import("../../proj/Projection.js").default} */ (
-            projection
-          ).canWrapX() &&
-          !containsExtent(projectionExtent, extent)
-        ) {
-          let startX = extent[0];
-          const worldWidth = getWidth(projectionExtent);
-          let world = 0;
-          let offsetX;
-          while (startX < projectionExtent[0]) {
-            --world;
-            offsetX = worldWidth * world;
-            transforms.push(
-              this.getRenderTransform(
-                /** @type {import("../../coordinate.js").Coordinate} */ (
-                  center
-                ),
-                resolution,
-                rotation,
-                HIT_DETECT_RESOLUTION,
-                width,
-                height,
-                offsetX,
-              ).slice(),
-            );
-            startX += worldWidth;
-          }
-          world = 0;
-          startX = extent[2];
-          while (startX > projectionExtent[2]) {
-            ++world;
-            offsetX = worldWidth * world;
-            transforms.push(
-              this.getRenderTransform(
-                /** @type {import("../../coordinate.js").Coordinate} */ (
-                  center
-                ),
-                resolution,
-                rotation,
-                HIT_DETECT_RESOLUTION,
-                width,
-                height,
-                offsetX,
-              ).slice(),
-            );
-            startX -= worldWidth;
-          }
-        }
-        const userProjection = getUserProjection();
-        this.hitDetectionImageData_ = createHitDetectionImageData(
-          size,
-          transforms,
-          /** @type {Array<import("../../Feature.js").default>} */ (
-            this.renderedFeatures_
-          ),
-          layer.getStyleFunction(),
-          extent,
-          resolution,
-          rotation,
-          getSquaredRenderTolerance(resolution, this.renderedPixelRatio_),
-          userProjection
-            ? /** @type {import("../../proj/Projection.js").default} */ (
-                projection
-              )
-            : /** @type {import("../../proj/Projection.js").default|undefined} */ (
-                /** @type {unknown} */ (null)
-              ),
-        );
-      }
-      resolve(
-        hitDetect(
-          pixel,
-          /** @type {Array<import("../../Feature.js").default>} */ (
-            this.renderedFeatures_
-          ),
-          /** @type {ImageData} */ (this.hitDetectionImageData_),
-        ),
-      );
-    });
   }
 
   /**
@@ -694,10 +522,8 @@ class CanvasVectorLayerRenderer extends CanvasLayerRenderer {
       (this.ready && !updateWhileAnimating && animating) ||
       (!updateWhileInteracting && interacting)
     ) {
-      this.animatingOrInteracting_ = true;
       return true;
     }
-    this.animatingOrInteracting_ = false;
 
     const frameStateExtent = frameState.extent;
     const viewState = frameState.viewState;
@@ -790,11 +616,7 @@ class CanvasVectorLayerRenderer extends CanvasLayerRenderer {
       this.renderedFrameDeclutter_ === !!frameState.declutter &&
       containsExtent(this.wrappedRenderedExtent_, extent)
     ) {
-      if (!equals(this.renderedExtent_, renderedExtent)) {
-        this.hitDetectionImageData_ = null;
-        this.renderedExtent_ = renderedExtent;
-      }
-      this.renderedCenter_ = center;
+      this.renderedExtent_ = renderedExtent;
       this.replayGroupChanged = false;
       return true;
     }
@@ -870,7 +692,6 @@ class CanvasVectorLayerRenderer extends CanvasLayerRenderer {
     for (let i = 0, ii = features.length; i < ii; ++i) {
       render(features[i], i);
     }
-    this.renderedFeatures_ = features;
     this.ready = ready;
 
     const replayGroupInstructions = replayGroup.finish();
@@ -890,11 +711,8 @@ class CanvasVectorLayerRenderer extends CanvasLayerRenderer {
     this.renderedFrameDeclutter_ = !!frameState.declutter;
     this.renderedExtent_ = renderedExtent;
     this.wrappedRenderedExtent_ = extent;
-    this.renderedCenter_ = center;
-    this.renderedProjection_ = projection;
     this.renderedPixelRatio_ = pixelRatio;
     this.replayGroup_ = executorGroup;
-    this.hitDetectionImageData_ = null;
 
     this.replayGroupChanged = true;
     return true;

@@ -4,14 +4,11 @@
 import TileState from '../../TileState.js';
 import ViewHint from '../../ViewHint.js';
 import {ascending} from '../../array.js';
-import {wrapX} from '../../coordinate.js';
 import {
   boundingExtent,
   buffer,
-  containsExtent,
   equals,
   getIntersection,
-  getTopLeft,
   intersects,
   subtractExtents,
 } from '../../extent.js';
@@ -21,12 +18,6 @@ import CanvasExecutorGroup, {
   DECLUTTER,
 } from '../../render/canvas/ExecutorGroup.js';
 import ZIndexContext from '../../render/canvas/ZIndexContext.js';
-import {
-  createHitDetectionImageData,
-  HIT_DETECT_RESOLUTION,
-  hitDetect,
-} from '../../render/canvas/hitdetect.js';
-import {toSize} from '../../size.js';
 import {
   apply as applyTransform,
   create as createTransform,
@@ -83,18 +74,6 @@ class CanvasVectorTileLayerRenderer extends CanvasTileLayerRenderer {
      * @type {number}
      */
     this.renderedLayerRevision_;
-
-    /**
-     * @private
-     * @type {import("../../transform.js").Transform|null}
-     */
-    this.renderedPixelToCoordinateTransform_ = null;
-
-    /**
-     * @private
-     * @type {number}
-     */
-    this.renderedRotation_;
 
     /**
      * @private
@@ -241,7 +220,6 @@ class CanvasVectorTileLayerRenderer extends CanvasTileLayerRenderer {
 
     const sourceTiles = source.getSourceTiles(pixelRatio, projection, tile);
     const layerUid = getUid(layer);
-    delete tile.hitDetectionImageData[layerUid];
     tile.executorGroups[layerUid] = [];
     builderState.dirty = false;
     for (let t = 0, tt = sourceTiles.length; t < tt; ++t) {
@@ -466,104 +444,6 @@ class CanvasVectorTileLayerRenderer extends CanvasTileLayerRenderer {
       }
     }
     return found;
-  }
-
-  /**
-   * Asynchronous layer level hit detection.
-   * @param {import("../../pixel.js").Pixel} pixel Pixel.
-   * @return {Promise<Array<import("../../Feature.js").FeatureLike>>} Promise that resolves with an array of features.
-   * @override
-   */
-  getFeatures(pixel) {
-    if (this.renderedTiles.length === 0) {
-      return Promise.resolve([]);
-    }
-    return new Promise((resolve, reject) => {
-      const layer = this.getLayer();
-      const source = layer.getSource();
-      const projection = this.renderedProjection;
-      if (!source || !projection || !this.renderedPixelToCoordinateTransform_) {
-        resolve([]);
-        return;
-      }
-      const projectionExtent = projection.getExtent();
-      const resolution = this.renderedResolution;
-      const tileGrid = source.getTileGridForProjection(projection);
-      const coordinate = applyTransform(
-        this.renderedPixelToCoordinateTransform_,
-        pixel.slice(),
-      );
-      const tileCoordString = tileGrid
-        .getTileCoordForCoordAndResolution(coordinate, resolution)
-        .toString();
-      const tile =
-        /** @type {Array<import("../../VectorRenderTile.js").default>} */ (
-          this.renderedTiles
-        ).find(
-          (tile) =>
-            tile.tileCoord.toString() === tileCoordString &&
-            tile.getState() === TileState.LOADED,
-        );
-      if (!tile || tile.loadingSourceTiles > 0) {
-        resolve([]);
-        return;
-      }
-      if (
-        source.getWrapX() &&
-        projection.canWrapX() &&
-        !containsExtent(
-          projectionExtent,
-          tileGrid.getTileCoordExtent(tile.tileCoord),
-        )
-      ) {
-        wrapX(coordinate, projection);
-      }
-      const layerUid = getUid(layer);
-      const extent = tileGrid.getTileCoordExtent(tile.wrappedTileCoord);
-      const corner = getTopLeft(extent);
-      const tilePixel = [
-        (coordinate[0] - corner[0]) / resolution,
-        (corner[1] - coordinate[1]) / resolution,
-      ];
-      const features = tile
-        .getSourceTiles()
-        .reduce(
-          (accumulator, sourceTile) =>
-            accumulator.concat(sourceTile.getFeatures() ?? []),
-          /** @type {Array<import("../../Feature.js").FeatureLike>} */ ([]),
-        );
-      let hitDetectionImageData = tile.hitDetectionImageData[layerUid];
-      if (!hitDetectionImageData) {
-        const tileSize = toSize(
-          tileGrid.getTileSize(
-            tileGrid.getZForResolution(resolution, source.zDirection),
-          ),
-        );
-        const rotation = this.renderedRotation_;
-        const transforms = [
-          this.getRenderTransform(
-            tileGrid.getTileCoordCenter(tile.wrappedTileCoord),
-            resolution,
-            0,
-            HIT_DETECT_RESOLUTION,
-            tileSize[0] * HIT_DETECT_RESOLUTION,
-            tileSize[1] * HIT_DETECT_RESOLUTION,
-            0,
-          ),
-        ];
-        hitDetectionImageData = createHitDetectionImageData(
-          tileSize,
-          transforms,
-          features,
-          layer.getStyleFunction(),
-          tileGrid.getTileCoordExtent(tile.wrappedTileCoord),
-          tile.getReplayState(layer).renderedResolution,
-          rotation,
-        );
-        tile.hitDetectionImageData[layerUid] = hitDetectionImageData;
-      }
-      resolve(hitDetect(tilePixel, features, hitDetectionImageData));
-    });
   }
 
   /**
@@ -859,9 +739,6 @@ class CanvasVectorTileLayerRenderer extends CanvasTileLayerRenderer {
       viewHints[ViewHint.ANIMATING] || viewHints[ViewHint.INTERACTING]
     );
 
-    this.renderedPixelToCoordinateTransform_ =
-      frameState.pixelToCoordinateTransform.slice();
-    this.renderedRotation_ = frameState.viewState.rotation;
     this.renderedOpacity_ =
       frameState.layerStatesArray[frameState.layerIndex].opacity;
 

@@ -41,43 +41,6 @@ export const NON_DECLUTTER = ALL.filter(
   (builderType) => !DECLUTTER.includes(builderType),
 );
 
-/** @type {boolean|undefined} */
-let willReadFrequently = false;
-
-/** @type {boolean|undefined} */
-let canvasReadsBenchmarked = false;
-
-/** Determine if canvas read operations are faster with willReadFrequently set to true or false */
-function benchmarkCanvasReads() {
-  let bestResult = 0;
-  /**
-   * @param {boolean|undefined} willReadFrequently Will read frequently.
-   * @return {number} Operation count.
-   */
-  const measure = (willReadFrequently) => {
-    const context = createCanvasContext2D(1, 1, /** @type {?} */ (null), {
-      willReadFrequently,
-    });
-    let count = 0;
-    const start = performance.now();
-    for (; performance.now() - start < 50; ++count) {
-      context.fillStyle = `rgba(255,0,${count % 256},1)`;
-      context.fillRect(0, 0, 1, 1);
-      context.getImageData(0, 0, 1, 1);
-    }
-    bestResult = count > bestResult ? count : bestResult;
-    return count;
-  };
-
-  const measures = {
-    [measure(true)]: true,
-    [measure(false)]: false,
-    [measure(undefined)]: undefined,
-  };
-  willReadFrequently = measures[bestResult];
-  canvasReadsBenchmarked = true;
-}
-
 class ExecutorGroup {
   /**
    * @param {import("../../extent.js").Extent|null} maxExtent Max extent for clipping. When a
@@ -241,10 +204,6 @@ class ExecutorGroup {
     callback,
     declutteredFeatures,
   ) {
-    if (canvasReadsBenchmarked === false) {
-      benchmarkCanvasReads();
-    }
-
     hitTolerance = Math.round(hitTolerance);
     const contextSize = hitTolerance * 2 + 1;
     const transform = composeTransform(
@@ -264,7 +223,7 @@ class ExecutorGroup {
         contextSize,
         contextSize,
         /** @type {?} */ (null),
-        {willReadFrequently},
+        {willReadFrequently: true},
       );
     }
     const context =
