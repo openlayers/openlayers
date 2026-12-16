@@ -64,6 +64,12 @@ import BaseTileLayer from './BaseTile.js';
  * be visible.
  * @property {number} [preload=0] Preload. Load low-resolution tiles up to `preload` levels. `0`
  * means no preloading.
+ * @property {number} [lookAhead=0] Load tiles of the current zoom level outside the viewport, so they are ready when
+ * the view pans there, those ahead of the last pan first. No such tile is requested while `lookAhead` or more tiles of
+ * the map are queued or loading, so a small number such as `4` is suitable. During an interaction or animation, the
+ * limit is at most 4. `0` means that only tiles in the viewport are loaded. The tiles use at most half of the
+ * `cacheSize`, together with those in view, and `rendercomplete` and `loadend` wait for them. Has no effect while the
+ * layer renders, or may fall back to, more than one of its `sources`.
  * @property {SourceType} [source] Source for this layer.
  * @property {Array<SourceType>|function(import("../extent.js").Extent, number):Array<SourceType>} [sources] Array
  * of sources for this layer. Takes precedence over `source`. Can either be an array of sources, or a function that
@@ -540,13 +546,17 @@ class WebGLTileLayer extends BaseTileLayer {
   /**
    * @param {import("../Map.js").FrameState} frameState Frame state.
    * @param {Array<SourceType>} sources Sources.
+   * @param {number} [lookAhead] The `lookAhead` limit to render with. Must be 0 for
+   * multiple sources: they share a cache, so tiles ahead in one could expire tiles in
+   * view of another.
    * @return {HTMLElement} Canvas.
    */
-  renderSources(frameState, sources) {
+  renderSources(frameState, sources, lookAhead = 0) {
     const layerRenderer = this.getRenderer();
     if (!layerRenderer) {
       return /** @type {HTMLElement} */ (document.createElement('div'));
     }
+    layerRenderer.lookAhead = lookAhead;
     let canvas;
     for (let i = 0, ii = sources.length; i < ii; ++i) {
       this.renderedSource_ = sources[i];
@@ -605,7 +615,16 @@ class WebGLTileLayer extends BaseTileLayer {
       }
       ready = ready && sourceState == 'ready';
     }
-    const canvas = this.renderSources(frameState, sources);
+    // The fallback below adds tiles to the cache after those ahead
+    const mayUseAltSources =
+      typeof this.sources_ === 'function' &&
+      this.renderedResolution_ !== viewState.resolution &&
+      this.renderedResolution_ > 0.5 * viewState.resolution;
+    const canvas = this.renderSources(
+      frameState,
+      sources,
+      sources.length === 1 && !mayUseAltSources ? this.get('lookAhead') : 0,
+    );
     const renderer = this.getRenderer();
     if (renderer?.renderComplete && ready) {
       // Fully rendered, done.
