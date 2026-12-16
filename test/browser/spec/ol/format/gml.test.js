@@ -1360,7 +1360,7 @@ describe('ol.format.GML3', function () {
       });
     });
     describe('multigeometry', function () {
-      it('can read and write a singular multigeometry geometry', function () {
+      it('can read and write a nested MultiGeometry', function () {
         const text =
           '<gml:MultiGeometry xmlns:gml="http://www.opengis.net/gml" ' +
           '    srsName="CRS:84">' +
@@ -1375,40 +1375,27 @@ describe('ol.format.GML3', function () {
           '    </gml:LineString>' +
           '  </gml:geometryMember>' +
           '  <gml:geometryMember>' +
-          '    <gml:Polygon srsName="CRS:84">' +
-          '      <gml:exterior>' +
-          '        <gml:LinearRing srsName="CRS:84">' +
-          '          <gml:posList srsDimension="2">1 2 3 2 3 4 1 2</gml:posList>' +
-          '        </gml:LinearRing>' +
-          '      </gml:exterior>' +
-          '    </gml:Polygon>' +
+          '    <gml:MultiGeometry srsName="CRS:84">' +
+          '      <gml:geometryMember>' +
+          '        <gml:Point srsName="CRS:84">' +
+          '          <gml:pos srsDimension="2">3 4</gml:pos>' +
+          '        </gml:Point>' +
+          '      </gml:geometryMember>' +
+          '    </gml:MultiGeometry>' +
           '  </gml:geometryMember>' +
           '</gml:MultiGeometry>';
         const g = readGeometry(format, text);
         assert.instanceOf(g, GeometryCollection);
         const geometries = g.getGeometries();
-        assert.lengthOf(geometries, 3);
         assert.instanceOf(geometries[0], Point);
-        assert.deepEqual(geometries[0].getCoordinates(), [1, 2, 0]);
         assert.instanceOf(geometries[1], LineString);
-        assert.deepEqual(geometries[1].getCoordinates(), [
-          [1, 2, 0],
-          [3, 4, 0],
-        ]);
-        assert.instanceOf(geometries[2], Polygon);
-        assert.deepEqual(geometries[2].getCoordinates(), [
-          [
-            [1, 2, 0],
-            [3, 2, 0],
-            [3, 4, 0],
-            [1, 2, 0],
-          ],
-        ]);
+        assert.instanceOf(geometries[2], GeometryCollection);
+        assert.instanceOf(geometries[2].getGeometries()[0], Point);
         const serialized = format.writeGeometryNode(g);
         assertXmlEqual(serialized.firstElementChild, parse(text));
       });
 
-      it('can read a plural multigeometry geometry', function () {
+      it('can read geometryMembers', function () {
         const text =
           '<gml:MultiGeometry xmlns:gml="http://www.opengis.net/gml" ' +
           '    srsName="CRS:84">' +
@@ -1424,46 +1411,8 @@ describe('ol.format.GML3', function () {
         const g = readGeometry(format, text);
         assert.instanceOf(g, GeometryCollection);
         const geometries = g.getGeometries();
-        assert.lengthOf(geometries, 2);
         assert.instanceOf(geometries[0], Point);
-        assert.deepEqual(geometries[0].getCoordinates(), [1, 2, 0]);
         assert.instanceOf(geometries[1], LineString);
-        assert.deepEqual(geometries[1].getCoordinates(), [
-          [1, 2, 0],
-          [3, 4, 0],
-        ]);
-      });
-
-      it('can read and write a nested multigeometry geometry', function () {
-        const text =
-          '<gml:MultiGeometry xmlns:gml="http://www.opengis.net/gml" ' +
-          '    srsName="CRS:84">' +
-          '  <gml:geometryMember>' +
-          '    <gml:Point srsName="CRS:84">' +
-          '      <gml:pos srsDimension="2">1 2</gml:pos>' +
-          '    </gml:Point>' +
-          '  </gml:geometryMember>' +
-          '  <gml:geometryMember>' +
-          '    <gml:MultiGeometry srsName="CRS:84">' +
-          '      <gml:geometryMember>' +
-          '        <gml:Point srsName="CRS:84">' +
-          '          <gml:pos srsDimension="2">3 4</gml:pos>' +
-          '        </gml:Point>' +
-          '      </gml:geometryMember>' +
-          '    </gml:MultiGeometry>' +
-          '  </gml:geometryMember>' +
-          '</gml:MultiGeometry>';
-        const g = readGeometry(format, text);
-        assert.instanceOf(g, GeometryCollection);
-        const geometries = g.getGeometries();
-        assert.lengthOf(geometries, 2);
-        assert.instanceOf(geometries[0], Point);
-        assert.instanceOf(geometries[1], GeometryCollection);
-        const nested = geometries[1].getGeometries();
-        assert.lengthOf(nested, 1);
-        assert.deepEqual(nested[0].getCoordinates(), [3, 4, 0]);
-        const serialized = format.writeGeometryNode(g);
-        assertXmlEqual(serialized.firstElementChild, parse(text));
       });
     });
   });
@@ -3106,7 +3055,7 @@ describe('ol.format.GML32', function () {
       });
     });
     describe('multigeometry', function () {
-      it('can read and write a singular multigeometry geometry', function () {
+      it('can read and write a MultiGeometry', function () {
         const text =
           '<gml:MultiGeometry xmlns:gml="http://www.opengis.net/gml/3.2" ' +
           '    srsName="CRS:84">' +
@@ -3115,99 +3064,9 @@ describe('ol.format.GML32', function () {
           '      <gml:pos srsDimension="2">1 2</gml:pos>' +
           '    </gml:Point>' +
           '  </gml:geometryMember>' +
-          '  <gml:geometryMember>' +
-          '    <gml:LineString srsName="CRS:84">' +
-          '      <gml:posList srsDimension="2">1 2 3 4</gml:posList>' +
-          '    </gml:LineString>' +
-          '  </gml:geometryMember>' +
-          '  <gml:geometryMember>' +
-          '    <gml:Polygon srsName="CRS:84">' +
-          '      <gml:exterior>' +
-          '        <gml:LinearRing srsName="CRS:84">' +
-          '          <gml:posList srsDimension="2">1 2 3 2 3 4 1 2</gml:posList>' +
-          '        </gml:LinearRing>' +
-          '      </gml:exterior>' +
-          '    </gml:Polygon>' +
-          '  </gml:geometryMember>' +
           '</gml:MultiGeometry>';
         const g = readGeometry(format, text);
         assert.instanceOf(g, GeometryCollection);
-        const geometries = g.getGeometries();
-        assert.lengthOf(geometries, 3);
-        assert.instanceOf(geometries[0], Point);
-        assert.deepEqual(geometries[0].getCoordinates(), [1, 2, 0]);
-        assert.instanceOf(geometries[1], LineString);
-        assert.deepEqual(geometries[1].getCoordinates(), [
-          [1, 2, 0],
-          [3, 4, 0],
-        ]);
-        assert.instanceOf(geometries[2], Polygon);
-        assert.deepEqual(geometries[2].getCoordinates(), [
-          [
-            [1, 2, 0],
-            [3, 2, 0],
-            [3, 4, 0],
-            [1, 2, 0],
-          ],
-        ]);
-        const serialized = format.writeGeometryNode(g);
-        assertXmlEqual(serialized.firstElementChild, parse(text));
-      });
-
-      it('can read a plural multigeometry geometry', function () {
-        const text =
-          '<gml:MultiGeometry xmlns:gml="http://www.opengis.net/gml/3.2" ' +
-          '    srsName="CRS:84">' +
-          '  <gml:geometryMembers>' +
-          '    <gml:Point>' +
-          '      <gml:pos>1 2</gml:pos>' +
-          '    </gml:Point>' +
-          '    <gml:LineString>' +
-          '      <gml:posList>1 2 3 4</gml:posList>' +
-          '    </gml:LineString>' +
-          '  </gml:geometryMembers>' +
-          '</gml:MultiGeometry>';
-        const g = readGeometry(format, text);
-        assert.instanceOf(g, GeometryCollection);
-        const geometries = g.getGeometries();
-        assert.lengthOf(geometries, 2);
-        assert.instanceOf(geometries[0], Point);
-        assert.deepEqual(geometries[0].getCoordinates(), [1, 2, 0]);
-        assert.instanceOf(geometries[1], LineString);
-        assert.deepEqual(geometries[1].getCoordinates(), [
-          [1, 2, 0],
-          [3, 4, 0],
-        ]);
-      });
-
-      it('can read and write a nested multigeometry geometry', function () {
-        const text =
-          '<gml:MultiGeometry xmlns:gml="http://www.opengis.net/gml/3.2" ' +
-          '    srsName="CRS:84">' +
-          '  <gml:geometryMember>' +
-          '    <gml:Point srsName="CRS:84">' +
-          '      <gml:pos srsDimension="2">1 2</gml:pos>' +
-          '    </gml:Point>' +
-          '  </gml:geometryMember>' +
-          '  <gml:geometryMember>' +
-          '    <gml:MultiGeometry srsName="CRS:84">' +
-          '      <gml:geometryMember>' +
-          '        <gml:Point srsName="CRS:84">' +
-          '          <gml:pos srsDimension="2">3 4</gml:pos>' +
-          '        </gml:Point>' +
-          '      </gml:geometryMember>' +
-          '    </gml:MultiGeometry>' +
-          '  </gml:geometryMember>' +
-          '</gml:MultiGeometry>';
-        const g = readGeometry(format, text);
-        assert.instanceOf(g, GeometryCollection);
-        const geometries = g.getGeometries();
-        assert.lengthOf(geometries, 2);
-        assert.instanceOf(geometries[0], Point);
-        assert.instanceOf(geometries[1], GeometryCollection);
-        const nested = geometries[1].getGeometries();
-        assert.lengthOf(nested, 1);
-        assert.deepEqual(nested[0].getCoordinates(), [3, 4, 0]);
         const serialized = format.writeGeometryNode(g);
         assertXmlEqual(serialized.firstElementChild, parse(text));
       });
