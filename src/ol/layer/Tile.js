@@ -125,6 +125,7 @@ class TileLayer extends BaseTileLayer {
   /**
    * Get the tile color style. WebGPU only.
    * @return {import("../expr/wgsl.js").TileStyle|undefined} Style.
+   * @api
    */
   getStyle() {
     return this.style_;
@@ -133,6 +134,7 @@ class TileLayer extends BaseTileLayer {
   /**
    * Set the tile color style. WebGPU only.
    * @param {import("../expr/wgsl.js").TileStyle} style Style.
+   * @api
    */
   setStyle(style) {
     this.styleVariables_ = style.variables || {};
@@ -141,7 +143,9 @@ class TileLayer extends BaseTileLayer {
   }
 
   /**
+   * Get the current style variables. WebGPU only.
    * @return {Object<string, number|string>} Current style variables.
+   * @api
    */
   getStyleVariables() {
     return this.styleVariables_;
@@ -150,6 +154,7 @@ class TileLayer extends BaseTileLayer {
   /**
    * Update any variables used by the layer style and trigger a re-render. WebGPU only.
    * @param {Object<string, number|string>} variables Variables to update.
+   * @api
    */
   updateStyleVariables(variables) {
     Object.assign(this.styleVariables_, variables);

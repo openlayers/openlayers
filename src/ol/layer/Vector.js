@@ -138,6 +138,7 @@ class VectorLayer extends BaseVectorLayer {
   /**
    * Update any variables used by the layer style and trigger a re-render. WebGPU only.
    * @param {import('../style/flat.js').StyleVariables} variables Variables to update.
+   * @api
    */
   updateStyleVariables(variables) {
     Object.assign(this.styleVariables_, variables);
