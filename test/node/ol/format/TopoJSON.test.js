@@ -3,6 +3,7 @@ import fse from 'fs-extra';
 import Feature from '../../../../src/ol/Feature.js';
 import FeatureFormat from '../../../../src/ol/format/Feature.js';
 import TopoJSON from '../../../../src/ol/format/TopoJSON.js';
+import GeometryCollection from '../../../../src/ol/geom/GeometryCollection.js';
 import MultiPolygon from '../../../../src/ol/geom/MultiPolygon.js';
 import Polygon from '../../../../src/ol/geom/Polygon.js';
 import {transform} from '../../../../src/ol/proj.js';
@@ -63,6 +64,42 @@ const nullGeometry = {
   },
 };
 
+const geometryCollection = {
+  type: 'Topology',
+  transform: {
+    scale: [0.5, 0.25],
+    translate: [100, -10],
+  },
+  objects: {
+    foobar: {
+      type: 'GeometryCollection',
+      geometries: [
+        {
+          type: 'GeometryCollection',
+          geometries: [
+            {type: 'Point', coordinates: [4, 8]},
+            {type: 'LineString', arcs: [0]},
+            {
+              type: 'GeometryCollection',
+              geometries: [{type: 'Point', coordinates: [2, 0]}, {type: null}],
+            },
+          ],
+          properties: {
+            prop0: 'value0',
+          },
+          id: 533,
+        },
+      ],
+    },
+  },
+  arcs: [
+    [
+      [0, 0],
+      [4, 4],
+    ],
+  ],
+};
+
 describe('ol/format/TopoJSON.js', function () {
   let format;
   beforeAll(function () {
@@ -117,6 +154,31 @@ describe('ol/format/TopoJSON.js', function () {
       assert.strictEqual(feature.getGeometry(), null);
       assert.strictEqual(feature.getId(), 533);
       assert.strictEqual(feature.get('prop0'), 'value0');
+    });
+
+    it('can read a feature with a geometry collection', function () {
+      const features = format.readFeaturesFromObject(geometryCollection);
+      assert.lengthOf(features, 1);
+
+      const feature = features[0];
+      assert.strictEqual(feature.getId(), 533);
+      assert.strictEqual(feature.get('prop0'), 'value0');
+
+      const geometry = feature.getGeometry();
+      assert.instanceOf(geometry, GeometryCollection);
+      const geometries = geometry.getGeometries();
+      assert.deepEqual(
+        geometries.map((g) => g.getType()),
+        ['Point', 'LineString', 'GeometryCollection'],
+      );
+      assert.deepEqual(geometries[0].getCoordinates(), [102, -8]);
+      assert.deepEqual(geometries[1].getCoordinates(), [
+        [100, -10],
+        [102, -9],
+      ]);
+      const nested = geometries[2].getGeometries();
+      assert.lengthOf(nested, 1);
+      assert.deepEqual(nested[0].getCoordinates(), [101, -10]);
     });
   });
 

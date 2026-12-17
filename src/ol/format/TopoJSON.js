@@ -2,6 +2,7 @@
  * @module ol/format/TopoJSON
  */
 import Feature from '../Feature.js';
+import GeometryCollection from '../geom/GeometryCollection.js';
 import LineString from '../geom/LineString.js';
 import MultiLineString from '../geom/MultiLineString.js';
 import MultiPoint from '../geom/MultiPoint.js';
@@ -322,6 +323,37 @@ function readMultiPolygonGeometry(object, arcs) {
 }
 
 /**
+ * Create a geometry from a TopoJSON geometry object.
+ *
+ * @param {TopoJSONGeometry} object TopoJSON object.
+ * @param {Array<Array<import("../coordinate.js").Coordinate>>} arcs Array of arcs.
+ * @param {Array<number>|null} scale Scale for each dimension.
+ * @param {Array<number>|null} translate Translation for each dimension.
+ * @return {import("../geom/Geometry.js").default|null} Geometry.
+ */
+function readGeometry(object, arcs, scale, translate) {
+  const type = object.type;
+  if (!type) {
+    return null;
+  }
+  if (type === 'GeometryCollection') {
+    const geometries = [];
+    for (const member of object.geometries) {
+      const geometry = readGeometry(member, arcs, scale, translate);
+      if (geometry) {
+        geometries.push(geometry);
+      }
+    }
+    return new GeometryCollection(geometries);
+  }
+  const geometryReader = GEOMETRY_READERS[type];
+  if (type === 'Point' || type === 'MultiPoint') {
+    return geometryReader(object, scale, translate);
+  }
+  return geometryReader(object, arcs);
+}
+
+/**
  * Create features from a TopoJSON GeometryCollection object.
  *
  * @param {TopoJSONGeometryCollection} collection TopoJSON Geometry
@@ -382,15 +414,8 @@ function readFeatureFromGeometry(
   name,
   options,
 ) {
-  let geometry = null;
-  const type = object.type;
-  if (type) {
-    const geometryReader = GEOMETRY_READERS[type];
-    if (type === 'Point' || type === 'MultiPoint') {
-      geometry = geometryReader(object, scale, translate);
-    } else {
-      geometry = geometryReader(object, arcs);
-    }
+  let geometry = readGeometry(object, arcs, scale, translate);
+  if (geometry) {
     geometry = transformGeometryWithOptions(geometry, false, options);
   }
   const feature = new Feature();
