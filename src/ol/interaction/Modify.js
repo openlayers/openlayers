@@ -495,10 +495,10 @@ class Modify extends PointerInteraction {
     );
 
     /**
-     * The topmost feature under the pointer, as last reported by each layer
-     * that reports features asynchronously.
+     * The last `featurehover` event with a feature of each layer that reports
+     * features asynchronously.
      * @private
-     * @type {Map<import("../layer/Layer.js").default, import("../Feature.js").FeatureLike>}
+     * @type {Map<import("../layer/Layer.js").default, import("../layer/FeatureEvent.js").default>}
      */
     this.hoveredFeatures_ = new Map();
 
@@ -737,7 +737,7 @@ class Modify extends PointerInteraction {
    */
   handleFeatureEvent_(event) {
     if (event.feature) {
-      this.hoveredFeatures_.set(event.layer, event.feature);
+      this.hoveredFeatures_.set(event.layer, event);
     } else {
       this.hoveredFeatures_.delete(event.layer);
     }
@@ -1630,9 +1630,14 @@ class Modify extends PointerInteraction {
       );
       if (!nodes) {
         for (const layer of this.asyncFeatures_.getLayers()) {
-          const feature = this.hoveredFeatures_.get(layer);
-          if (feature) {
-            checkHit(feature, undefined);
+          const hovered = this.hoveredFeatures_.get(layer);
+          if (hovered) {
+            checkHit(
+              /** @type {import("../Feature.js").FeatureLike} */ (
+                hovered.feature
+              ),
+              hovered.geometry,
+            );
             break;
           }
         }

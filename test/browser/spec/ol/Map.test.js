@@ -893,6 +893,20 @@ describe('ol/Map', function () {
       assert.instanceOf(features[0], Feature);
     });
 
+    it('returns promises with the promise option', async function () {
+      const feature = layer.getSource().getFeatures()[0];
+      const options = {promise: true};
+      assert.deepEqual(await map.getFeaturesAtPixel([50, 50], options), [
+        feature,
+      ]);
+      assert.strictEqual(await map.hasFeatureAtPixel([50, 50], options), true);
+      assert.strictEqual(
+        await map.forEachFeatureAtPixel([50, 50], (f) => f, options),
+        feature,
+      );
+      assert.strictEqual(await map.hasFeatureAtPixel([0, 0], options), false);
+    });
+
     it('respects options', function () {
       const otherLayer = new VectorLayer({
         source: new VectorSource(),

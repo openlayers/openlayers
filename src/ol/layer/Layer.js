@@ -339,10 +339,12 @@ class Layer extends BaseLayer {
     if (!map) {
       return Promise.resolve([]);
     }
-    const feature = map.forEachFeatureAtPixel(pixel, (feature) => feature, {
-      layerFilter: (layer) => layer === this,
-    });
-    return Promise.resolve(feature ? [feature] : []);
+    return map
+      .forEachFeatureAtPixel(pixel, (feature) => feature, {
+        layerFilter: (layer) => layer === this,
+        promise: true,
+      })
+      .then((feature) => (feature ? [feature] : []));
   }
 
   /**

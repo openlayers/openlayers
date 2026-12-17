@@ -288,20 +288,23 @@ class FeatureEventController {
   run_(request) {
     const layer = this.layer_;
     const renderer = layer.hasRenderer() ? layer.getRenderer() : null;
+    /** @type {Array<import("../geom/SimpleGeometry.js").default>} */
+    const geometries = [];
     const result = renderer
       ? renderer.queryFeatures(
           request.mapBrowserEvent.pixel,
           layer.getHitTolerance(),
           request.type !== FeatureEventType.HOVER,
+          geometries,
         )
       : [];
     if (Array.isArray(result)) {
-      this.deliver_(request, result);
+      this.deliver_(request, result, geometries[0]);
       return;
     }
     this.inFlight_ = true;
     result.then(
-      (features) => this.settle_(request, features),
+      (features) => this.settle_(request, features, geometries[0]),
       () => this.settle_(request, null),
     );
   }
@@ -310,12 +313,14 @@ class FeatureEventController {
    * @param {QueryRequest} request Request.
    * @param {Array<import("../Feature.js").FeatureLike>|null} features Features,
    *     or null if the query failed.
+   * @param {import("../geom/SimpleGeometry.js").default} [geometry] Geometry
+   *     the topmost feature was drawn with.
    * @private
    */
-  settle_(request, features) {
+  settle_(request, features, geometry) {
     this.inFlight_ = false;
     if (features && !this.disposed_) {
-      this.deliver_(request, features);
+      this.deliver_(request, features, geometry);
     }
     this.drain_();
   }
@@ -342,9 +347,11 @@ class FeatureEventController {
   /**
    * @param {QueryRequest} request Request.
    * @param {Array<import("../Feature.js").FeatureLike>} features Features, topmost first.
+   * @param {import("../geom/SimpleGeometry.js").default} [geometry] Geometry
+   *     the topmost feature was drawn with.
    * @private
    */
-  deliver_(request, features) {
+  deliver_(request, features, geometry) {
     const layer = this.layer_;
     if (!layer.hasListener(request.type)) {
       return;
@@ -356,6 +363,8 @@ class FeatureEventController {
           layer,
           features,
           request.mapBrowserEvent,
+          undefined,
+          geometry,
         ),
       );
       return;
@@ -373,6 +382,7 @@ class FeatureEventController {
         features,
         request.mapBrowserEvent,
         previous,
+        geometry,
       ),
     );
   }

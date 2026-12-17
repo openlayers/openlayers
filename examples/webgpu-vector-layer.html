@@ -5,8 +5,9 @@ shortdesc: Vector layer with decluttered labels rendered using WebGPU.
 docs: >
   Ecoregions are loaded from a GeoJSON file and labeled with the same decluttering
   rules as the Canvas vector layer example. The ecoregion under the pointer is
-  outlined, and its name is shown on hover and click. WebGPU is required; there is
-  no silent fallback.
+  outlined, and its name is shown on hover and click. Areas, the outline and the
+  labels are separate layers that share one source, so hovering a label reports
+  the area below it, and changing the outline leaves the labels as they are.
 tags: "webgpu, vector, declutter, labels"
 experimental: true
 ---

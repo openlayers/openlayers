@@ -2,6 +2,7 @@
  * @module ol/renderer/Map
  */
 import Disposable from '../Disposable.js';
+import {warn} from '../console.js';
 import {wrapX} from '../coordinate.js';
 import {getWidth} from '../extent.js';
 import {TRUE} from '../functions.js';
@@ -19,6 +20,13 @@ import {abstract} from '../util.js';
  * @property {number} distanceSq Squared distance.
  * @property {import("./vector.js").FeatureCallback<T>} callback Callback.
  */
+
+/**
+ * Whether a synchronous query has warned that it left out layers that can only
+ * be queried asynchronously.
+ * @type {boolean}
+ */
+let warnedAsyncLayers = false;
 
 /**
  * @abstract
@@ -145,6 +153,15 @@ class MapRenderer extends Disposable {
         ) {
           const layerRenderer = layer.getRenderer();
           const source = layer.getSource();
+          if (layerRenderer?.hasAsyncHitDetection()) {
+            if (!warnedAsyncLayers) {
+              warnedAsyncLayers = true;
+              warn(
+                'Feature detection at a pixel leaves out WebGPU layers unless the `promise: true` option is used.',
+              );
+            }
+            continue;
+          }
           if (layerRenderer && source) {
             const coordinates = source.getWrapX()
               ? translatedCoordinate
@@ -179,6 +196,91 @@ class MapRenderer extends Disposable {
       return (result = m.callback(m.feature, m.layer, m.geometry));
     });
     return result;
+  }
+
+  /**
+   * Like {@link module:ol/renderer/Map~MapRenderer#forEachFeatureAtCoordinate},
+   * but also asks the layers whose renderers can only find features
+   * asynchronously. Layers are asked from top to bottom.
+   * @param {import("../pixel.js").Pixel} pixel Pixel.
+   * @param {import("../coordinate.js").Coordinate} coordinate Coordinate.
+   * @param {import("../Map.js").FrameState} frameState FrameState.
+   * @param {number} hitTolerance Hit tolerance in pixels.
+   * @param {boolean} checkWrapped Check for wrapped geometries.
+   * @param {import("./vector.js").FeatureCallback<T>} callback Feature callback.
+   * @param {function(import("../layer/Layer.js").default): boolean} layerFilter Layer filter.
+   * @return {Promise<T|undefined>} Callback result.
+   * @template T
+   */
+  async forEachFeatureAtPixelAsync(
+    pixel,
+    coordinate,
+    frameState,
+    hitTolerance,
+    checkWrapped,
+    callback,
+    layerFilter,
+  ) {
+    const viewState = frameState.viewState;
+    const layerStates = frameState.layerStatesArray;
+    /** @type {Set<import("../layer/Layer.js").default>} */
+    const syncLayers = new Set();
+    const askSyncLayers = () => {
+      if (syncLayers.size === 0) {
+        return undefined;
+      }
+      const result = this.forEachFeatureAtCoordinate(
+        coordinate,
+        frameState,
+        hitTolerance,
+        checkWrapped,
+        callback,
+        null,
+        (layer) => syncLayers.has(layer),
+        null,
+      );
+      syncLayers.clear();
+      return result;
+    };
+    for (let i = layerStates.length - 1; i >= 0; --i) {
+      const layerState = layerStates[i];
+      const layer = /** @type {import("../layer/Layer.js").default} */ (
+        layerState.layer
+      );
+      if (
+        !layer.hasRenderer() ||
+        !inView(layerState, viewState) ||
+        !layerFilter(layer)
+      ) {
+        continue;
+      }
+      const renderer = layer.getRenderer();
+      if (!renderer || !layer.getSource()) {
+        continue;
+      }
+      if (!renderer.hasAsyncHitDetection()) {
+        syncLayers.add(layer);
+        continue;
+      }
+      let result = askSyncLayers();
+      if (result) {
+        return result;
+      }
+      const resultLayer = layerState.managed
+        ? layer
+        : /** @type {import("../layer/Layer.js").default} */ (
+            /** @type {unknown} */ (null)
+          );
+      result = await renderer.forEachFeatureAtPixel(
+        pixel,
+        hitTolerance,
+        (feature, geometry) => callback(feature, resultLayer, geometry),
+      );
+      if (result) {
+        return result;
+      }
+    }
+    return askSyncLayers();
   }
 
   /**

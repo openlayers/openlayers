@@ -97,9 +97,11 @@ class LayerRenderer extends Observable {
    * features cover at the pixel are wanted too. A renderer that has to ask the
    * GPU can answer faster without them. The default implementation always
    * includes them.
+   * @param {Array<import("../geom/SimpleGeometry.js").default>} [geometries]
+   * Filled with the geometries the features were drawn with, in their order.
    * @return {Array<import("../Feature.js").FeatureLike>|Promise<Array<import("../Feature.js").FeatureLike>>} Features.
    */
-  queryFeatures(pixel, hitTolerance, includeOccluded) {
+  queryFeatures(pixel, hitTolerance, includeOccluded, geometries) {
     const layer = this.getLayer();
     const map = layer.getMapInternal();
     /** @type {Array<import("../Feature.js").FeatureLike>} */
@@ -109,12 +111,39 @@ class LayerRenderer extends Observable {
     }
     map.forEachFeatureAtPixel(
       pixel,
-      (feature) => {
+      (feature, layer, geometry) => {
         features.push(feature);
+        geometries?.push(geometry);
       },
       {layerFilter: (candidate) => candidate === layer, hitTolerance},
     );
     return features;
+  }
+
+  /**
+   * Whether this renderer can only find features asynchronously, with
+   * {@link module:ol/renderer/Layer~LayerRenderer#forEachFeatureAtPixel}
+   * instead of `forEachFeatureAtCoordinate`.
+   * @return {boolean} Hit detection is asynchronous.
+   */
+  hasAsyncHitDetection() {
+    return false;
+  }
+
+  /**
+   * Calls back with the features of this layer at a pixel, topmost first. Only
+   * used when {@link module:ol/renderer/Layer~LayerRenderer#hasAsyncHitDetection}
+   * is `true`.
+   * @param {import("../pixel.js").Pixel} pixel Pixel relative to the map viewport.
+   * @param {number} hitTolerance Hit tolerance in pixels.
+   * @param {function(import("../Feature.js").FeatureLike, import("../geom/SimpleGeometry.js").default): T} callback
+   * Called with each feature and the geometry it was drawn with. A truthy
+   * return value ends the query.
+   * @return {Promise<T|undefined>} The first truthy callback result.
+   * @template T
+   */
+  forEachFeatureAtPixel(pixel, hitTolerance, callback) {
+    return Promise.resolve(undefined);
   }
 
   /**

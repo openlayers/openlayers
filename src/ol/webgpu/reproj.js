@@ -23,31 +23,6 @@ export function needsReprojection(source, viewProj) {
 }
 
 /**
- * Map a view-CRS coordinate into the feature (source) CRS for hit tests.
- * Geometries stay in the source CRS; the pointer is in the view CRS.
- *
- * @param {import("../coordinate.js").Coordinate} coordinate View coordinate.
- * @param {import("../proj/Projection.js").default|null} sourceProj Feature CRS.
- * @param {import("../proj/Projection.js").default} viewProj View projection.
- * @return {import("../coordinate.js").Coordinate|null} Source coordinate, or
- *     the input when the CRS match, or null if the inverse transform fails.
- */
-export function viewCoordinateToSource(coordinate, sourceProj, viewProj) {
-  if (!sourceProj || !viewProj || equivalent(sourceProj, viewProj)) {
-    return coordinate;
-  }
-  const inverse = getTransform(viewProj, sourceProj);
-  if (!inverse) {
-    return null;
-  }
-  const projected = inverse(coordinate);
-  if (!projected || !isFinite(projected[0]) || !isFinite(projected[1])) {
-    return null;
-  }
-  return [projected[0], projected[1]];
-}
-
-/**
  * Samples per axis a tile is meshed with at its own zoom level.
  * @type {number}
  */

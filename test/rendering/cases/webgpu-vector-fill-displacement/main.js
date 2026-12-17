@@ -96,22 +96,27 @@ if (!navigator.gpu || !(await navigator.gpu.requestAdapter())) {
     }),
   });
 
-  map.on('rendercomplete', function onComplete() {
+  map.on('rendercomplete', async function onComplete() {
     if (layers.some((layer) => !layer.getRenderer()?.buffers_)) {
       return;
     }
+    map.un('rendercomplete', onComplete);
     const originalPixel = map.getPixelFromCoordinateInternal([65, -65]);
     const shiftedPixel = [originalPixel[0] + 24, originalPixel[1]];
-    const originalHit = map.forEachFeatureAtPixel(originalPixel, (feature) => {
-      return feature;
-    });
-    const shiftedHit = map.forEachFeatureAtPixel(shiftedPixel, (feature) => {
-      return feature;
-    });
+    const options = {promise: true};
+    const originalHit = await map.forEachFeatureAtPixel(
+      originalPixel,
+      (feature) => feature,
+      options,
+    );
+    const shiftedHit = await map.forEachFeatureAtPixel(
+      shiftedPixel,
+      (feature) => feature,
+      options,
+    );
     if (originalHit || shiftedHit !== hitFeature) {
       throw new Error('Fill hit detection does not match its displacement');
     }
-    map.un('rendercomplete', onComplete);
     render({
       message:
         'map- and viewport-anchored solid and pattern fills are displaced',

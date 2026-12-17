@@ -7,13 +7,22 @@ import VectorSource from '../src/ol/source/Vector.js';
 
 preferRenderer('webgpu');
 
+const source = new VectorSource({
+  url: 'https://openlayers.org/data/vector/ecoregions.json',
+  format: new GeoJSON(),
+});
+
 const vectorLayer = new VectorLayer({
-  source: new VectorSource({
-    url: 'https://openlayers.org/data/vector/ecoregions.json',
-    format: new GeoJSON(),
-  }),
+  source,
   style: {
     'fill-color': ['string', ['get', 'COLOR'], '#eee'],
+  },
+});
+
+// Labels in their own layer are not hit when hovering the areas below them.
+const labelLayer = new VectorLayer({
+  source,
+  style: {
     'text-value': ['coalesce', ['get', 'ECO_NAME'], ''],
     'text-font': 'bold 12px "Open Sans", "Arial Unicode MS", sans-serif',
     'text-max-width': 120,
@@ -38,7 +47,7 @@ const highlightLayer = new VectorLayer({
 });
 
 const map = new Map({
-  layers: [vectorLayer, highlightLayer],
+  layers: [vectorLayer, highlightLayer, labelLayer],
   target: 'map',
   view: new View({
     center: [0, 0],

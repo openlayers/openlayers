@@ -117,7 +117,9 @@ where('WebGPU').describe('ol/layer/WebGPUVector', function () {
     );
     await renderComplete(map);
     const pixel = map.getPixelFromCoordinate(fromLonLat([1, 1]));
-    const hit = map.forEachFeatureAtPixel(pixel, (f) => f);
+    const hit = await map.forEachFeatureAtPixel(pixel, (f) => f, {
+      promise: true,
+    });
     assert.strictEqual(hit, feature);
   });
 
@@ -147,9 +149,11 @@ where('WebGPU').describe('ol/layer/WebGPUVector', function () {
     );
     await renderComplete(map);
 
-    assert.isUndefined(map.forEachFeatureAtPixel([50, 50], (f) => f));
+    assert.isUndefined(
+      await map.forEachFeatureAtPixel([50, 50], (f) => f, {promise: true}),
+    );
     assert.strictEqual(
-      map.forEachFeatureAtPixel([80, 50], (f) => f),
+      await map.forEachFeatureAtPixel([80, 50], (f) => f, {promise: true}),
       feature,
     );
   });
@@ -246,15 +250,15 @@ where('WebGPU').describe('ol/layer/WebGPUVector', function () {
     source.addFeature(right);
     await renderComplete(map);
     assert.strictEqual(
-      map.forEachFeatureAtPixel([20, 50], (f) => f),
+      await map.forEachFeatureAtPixel([20, 50], (f) => f, {promise: true}),
       left,
     );
     assert.strictEqual(
-      map.forEachFeatureAtPixel([50, 50], (f) => f),
+      await map.forEachFeatureAtPixel([50, 50], (f) => f, {promise: true}),
       middle,
     );
     assert.strictEqual(
-      map.forEachFeatureAtPixel([80, 50], (f) => f),
+      await map.forEachFeatureAtPixel([80, 50], (f) => f, {promise: true}),
       right,
     );
   });
@@ -452,7 +456,7 @@ where('WebGPU').describe('ol/layer/WebGPUVector', function () {
     newSource.addFeature(feature);
     await renderComplete(map);
     assert.strictEqual(
-      map.forEachFeatureAtPixel([50, 50], (f) => f),
+      await map.forEachFeatureAtPixel([50, 50], (f) => f, {promise: true}),
       feature,
     );
   });
@@ -491,7 +495,7 @@ where('WebGPU').describe('ol/layer/WebGPUVector', function () {
     await renderComplete(map);
     assert.strictEqual(layer.getRenderer(), renderer);
     assert.strictEqual(
-      map.forEachFeatureAtPixel([50, 50], (f) => f),
+      await map.forEachFeatureAtPixel([50, 50], (f) => f, {promise: true}),
       feature,
     );
   });

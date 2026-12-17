@@ -52,7 +52,6 @@ import ViewHint from '../../ViewHint.js';
 import FontAtlas from '../../webgpu/FontAtlas.js';
 import ImageAtlas from '../../webgpu/ImageAtlas.js';
 import {commandsToHit, hitModeForTile, queryHits} from './hitQuery.js';
-import {hitFeatures} from './hitTest.js';
 import LabelFades from './LabelFades.js';
 import LabelRenderer from './LabelRenderer.js';
 import LabelView from './LabelView.js';
@@ -2106,23 +2105,67 @@ class WebGPUVectorTileLayerRenderer extends WebGPULayerRenderer {
   }
 
   /**
-   * Features of this layer at a pixel, found with a hit pass on the GPU. The
-   * pass draws the tiles as the last frame did, so the answer is what the user
-   * is looking at, in every world it repeats in. Labels and symbols of tiles
-   * kept only for decluttering count, as they are drawn. Text is not hit. The
-   * result is empty before the layer has painted, while it is not visible, and
-   * when `disableHitDetection` is set. A tile with more than 65535 features
-   * cannot be told apart from others by a query, and is skipped.
+   * Features of this layer at a pixel, found with a hit pass on the GPU.
    *
    * @param {import("../../pixel.js").Pixel} pixel Pixel relative to the map viewport.
    * @param {number} hitTolerance Hit tolerance in pixels.
    * @param {boolean} [includeOccluded] Whether to also look for features
    * that other features cover at the pixel, which takes another pass for
    * every layer of them.
+   * @param {Array<import("../../geom/SimpleGeometry.js").default>} [geometries]
+   * Filled with the geometries the features were drawn with, in their order.
    * @return {Promise<Array<import("../../Feature.js").FeatureLike>>} Features.
    * @override
    */
-  queryFeatures(pixel, hitTolerance, includeOccluded = true) {
+  async queryFeatures(
+    pixel,
+    hitTolerance,
+    includeOccluded = true,
+    geometries = undefined,
+  ) {
+    /** @type {Array<import("../../Feature.js").FeatureLike>} */
+    const features = [];
+    await this.forEachFeatureAtPixel(
+      pixel,
+      hitTolerance,
+      (feature, geometry) => {
+        features.push(feature);
+        geometries?.push(geometry);
+      },
+      includeOccluded,
+    );
+    return features;
+  }
+
+  /**
+   * @return {boolean} Hit detection is asynchronous.
+   * @override
+   */
+  hasAsyncHitDetection() {
+    return true;
+  }
+
+  /**
+   * Calls back with the features of this layer at a pixel, found with hit
+   * passes on the GPU. A pass draws the tiles as the last frame did, so the
+   * answer is what the user is looking at, in every world it repeats in. Labels
+   * and symbols of tiles kept only for decluttering count, as they are drawn.
+   * Nothing is found before the layer has painted, while it is
+   * not visible, and when `disableHitDetection` is set. A tile with more than
+   * 65535 features cannot be told apart from others by a query, and is skipped.
+   *
+   * @param {import("../../pixel.js").Pixel} pixel Pixel relative to the map viewport.
+   * @param {number} hitTolerance Hit tolerance in pixels.
+   * @param {function(import("../../Feature.js").FeatureLike, import("../../geom/SimpleGeometry.js").default): T} callback
+   * Called with each feature and the geometry it was drawn with, topmost
+   * first. A truthy return value ends the query.
+   * @param {boolean} [includeOccluded] Whether to also look for features
+   * that other features cover at the pixel.
+   * @return {Promise<T|undefined>} The first truthy callback result.
+   * @template T
+   * @override
+   */
+  forEachFeatureAtPixel(pixel, hitTolerance, callback, includeOccluded = true) {
     const helper = this.helper;
     const frameState = this.paintedFrameState_;
     if (
@@ -2132,22 +2175,28 @@ class WebGPUVectorTileLayerRenderer extends WebGPULayerRenderer {
       !this.hitDetectionEnabled_ ||
       !this.getLayer().isVisible()
     ) {
-      return Promise.resolve([]);
+      return Promise.resolve(undefined);
     }
     const rendered = this.renderedBatches_;
     const declutter = this.declutterBatches_;
-    return queryHits(helper, frameState, pixel, {
-      hitTolerance,
-      includeOccluded,
-      batched: true,
-      draw: (excluded) => this.paintSorted_(frameState, {excluded}),
-      resolve: (batch, ref) =>
-        (batch < rendered.length ? rendered[batch] : declutter[batch])?.buffers
-          .featuresByRef[ref],
-      isStale: () =>
-        this.renderedBatches_ !== rendered ||
-        this.declutterBatches_ !== declutter,
-    });
+    return queryHits(
+      helper,
+      frameState,
+      pixel,
+      {
+        hitTolerance,
+        includeOccluded,
+        batched: true,
+        draw: (excluded) => this.paintSorted_(frameState, {excluded}),
+        buffers: (batch) =>
+          (batch < rendered.length ? rendered[batch] : declutter[batch])
+            ?.buffers,
+        isStale: () =>
+          this.renderedBatches_ !== rendered ||
+          this.declutterBatches_ !== declutter,
+      },
+      callback,
+    );
   }
 
   /**
@@ -2600,86 +2649,6 @@ class WebGPUVectorTileLayerRenderer extends WebGPULayerRenderer {
       this.visibility_ = visibility;
     }
     this.updateFades_(frameState, previousVisibility);
-  }
-
-  /**
-   * Walk the paint order from the top, across the tiles currently drawn.
-   * Labels from tiles kept only for declutter are included. Geometry uses
-   * containment. Icons and text use their label boxes.
-   *
-   * @param {import("../../coordinate.js").Coordinate} coordinate Coordinate.
-   * @param {import("../../Map.js").FrameState} frameState Frame state.
-   * @param {number} hitTolerance Hit tolerance.
-   * @param {import("../vector.js").FeatureCallback<T>} callback Callback.
-   * @param {Array<import("../Map.js").HitMatch<T>>} matches Matches.
-   * @return {T|undefined} Result.
-   * @template T
-   * @override
-   */
-  forEachFeatureAtCoordinate(
-    coordinate,
-    frameState,
-    hitTolerance,
-    callback,
-    matches,
-  ) {
-    if (!this.hitDetectionEnabled_) {
-      return undefined;
-    }
-    /** @type {Array<import("./hitTest.js").HitItem>} */
-    const items = [];
-    const batchCount = this.declutterGroup_
-      ? this.declutterBatches_.length
-      : this.renderedBatches_.length;
-    const batches = this.declutterGroup_
-      ? this.declutterBatches_
-      : this.renderedBatches_;
-    for (let i = 0; i < batchCount; ++i) {
-      const batch = batches[i];
-      const commands = batch.buffers.commands || [];
-      const labelsOnly = i >= this.renderedBatches_.length;
-      for (let c = 0; c < commands.length; ++c) {
-        const command = commands[c];
-        if (
-          labelsOnly &&
-          command.pipeline !== 'glyph' &&
-          command.pipeline !== 'symbol' &&
-          command.pipeline !== 'icon'
-        ) {
-          continue;
-        }
-        items.push({
-          command,
-          buffers: batch.buffers,
-          worldOffset: batch.worldOffset || 0,
-          labelOffset: this.labelView_.starts[i] || 0,
-          tileOrder: i,
-        });
-      }
-    }
-    const features = hitFeatures(
-      items,
-      coordinate,
-      frameState,
-      hitTolerance,
-      this.visibility_,
-      coordinate,
-      (viewCoordinate) => viewCoordinate,
-    );
-    for (let i = 0; i < features.length; ++i) {
-      const feature = features[i];
-      const result = callback(
-        feature,
-        this.getLayer(),
-        /** @type {import("../../geom/SimpleGeometry.js").default} */ (
-          feature.getGeometry()
-        ),
-      );
-      if (result) {
-        return result;
-      }
-    }
-    return undefined;
   }
 
   /**

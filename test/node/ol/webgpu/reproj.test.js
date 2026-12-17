@@ -1,8 +1,7 @@
 import {assert} from 'chai';
 import proj4 from 'proj4';
 import {getWidth} from '../../../../src/ol/extent.js';
-import Polygon from '../../../../src/ol/geom/Polygon.js';
-import {fromLonLat, get as getProjection} from '../../../../src/ol/proj.js';
+import {get as getProjection} from '../../../../src/ol/proj.js';
 import {register} from '../../../../src/ol/proj/proj4.js';
 import OSM from '../../../../src/ol/source/OSM.js';
 import {createXYZ} from '../../../../src/ol/tilegrid.js';
@@ -15,7 +14,6 @@ import {
   reprojMeshCacheKey,
   reprojMeshSamples,
   sourceResolutionForView,
-  viewCoordinateToSource,
 } from '../../../../src/ol/webgpu/reproj.js';
 
 proj4.defs(
@@ -534,34 +532,6 @@ describe('ol/webgpu/reproj', () => {
       getWidth(/** @type {*} */ (extent)),
       getWidth(getProjection('EPSG:3857').getExtent()) / 4,
     );
-  });
-
-  it('maps a view coordinate into the feature CRS for hit tests', () => {
-    const geographic = /** @type {*} */ (getProjection('EPSG:4326'));
-    const mercator = /** @type {*} */ (getProjection('EPSG:3857'));
-    const polygon = new Polygon([
-      [
-        [0, 0],
-        [2, 0],
-        [2, 2],
-        [0, 2],
-        [0, 0],
-      ],
-    ]);
-    const viewCoord = fromLonLat([1, 1]);
-    assert.isFalse(polygon.containsXY(viewCoord[0], viewCoord[1]));
-    const sourceCoord = viewCoordinateToSource(viewCoord, geographic, mercator);
-    assert.isNotNull(sourceCoord);
-    assert.closeTo(/** @type {number} */ (sourceCoord?.[0]), 1, 1e-6);
-    assert.closeTo(/** @type {number} */ (sourceCoord?.[1]), 1, 1e-6);
-    assert.isTrue(
-      polygon.containsXY(
-        /** @type {number} */ (sourceCoord?.[0]),
-        /** @type {number} */ (sourceCoord?.[1]),
-      ),
-    );
-    const sameCrs = viewCoordinateToSource([1, 1], geographic, geographic);
-    assert.deepEqual(sameCrs, [1, 1]);
   });
 
   it('maps a 4326 view resolution onto a mercator tile Z near the world scale', () => {
