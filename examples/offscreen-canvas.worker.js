@@ -1,197 +1,65 @@
-import {stylefunction} from 'ol-mapbox-style';
-import TileQueue, {
-  getTilePriority as tilePriorityFunction,
-} from '../src/ol/TileQueue.js';
-import MVT from '../src/ol/format/MVT.js';
-import {inView} from '../src/ol/layer/Layer.js';
-import VectorTileLayer from '../src/ol/layer/VectorTile.js';
-import {get} from '../src/ol/proj.js';
-import VectorTileSource from '../src/ol/source/VectorTile.js';
+import {apply} from 'ol-mapbox-style';
+import Map from '../src/ol/Map.js';
+import View from '../src/ol/View.js';
 
 const key = 'get_your_own_D6rA4zTHduk6KOKTXzGB';
 
 /** @type {any} */
 const worker = self;
 
-let frameState, pixelRatio, rendererTransform;
 const canvas = new OffscreenCanvas(1, 1);
-// OffscreenCanvas does not have a style, so we mock it
-canvas.style = {};
 const context = canvas.getContext('2d');
+const map = new Map({
+  target: canvas,
+  view: new View(),
+});
+apply(map, 'https://api.maptiler.com/maps/streets-v2/style.json?key=' + key);
 
-const sources = {
-  maptiler_planet: new VectorTileSource({
-    format: new MVT({layerName: 'mvt:layer'}),
-    maxZoom: 14,
-    url: 'https://api.maptiler.com/tiles/v3/{z}/{x}/{y}.pbf?key=' + key,
-  }),
-};
-const layers = [];
-
-// Font replacement so we do not need to load web fonts in the worker
-function getFont(font) {
-  return font[0].replace('Noto Sans', 'serif').replace('Roboto', 'sans-serif');
-}
-
-function loadStyles() {
-  const styleUrl =
-    'https://api.maptiler.com/maps/streets-v2/style.json?key=' + key;
-
-  fetch(styleUrl)
-    .then((data) => data.json())
-    .then((styleJson) => {
-      const buckets = [];
-      let currentSource;
-      styleJson.layers.forEach((layer) => {
-        if (!layer.source) {
-          return;
-        }
-        if (currentSource !== layer.source) {
-          currentSource = layer.source;
-          buckets.push({
-            source: layer.source,
-            layers: [],
-          });
-        }
-        buckets[buckets.length - 1].layers.push(layer.id);
-      });
-
-      const spriteUrl =
-        styleJson.sprite + (pixelRatio > 1 ? '@2x' : '') + '.json';
-      const spriteImageUrl =
-        styleJson.sprite + (pixelRatio > 1 ? '@2x' : '') + '.png';
-      fetch(spriteUrl)
-        .then((data) => data.json())
-        .then((spriteJson) => {
-          buckets.forEach((bucket) => {
-            const source = sources[bucket.source];
-            if (!source) {
-              return;
-            }
-            const layer = new VectorTileLayer({
-              declutter: true,
-              source,
-              minZoom: source.getTileGrid().getMinZoom(),
-            });
-            layer.getRenderer().useContainer = function (target, transform) {
-              this.containerReused = this.getLayer() !== layers[0];
-              this.canvas = canvas;
-              this.context = context;
-              this.container = {
-                firstElementChild: canvas,
-                style: {
-                  opacity: String(layer.getOpacity()),
-                },
-              };
-              rendererTransform = transform;
-            };
-            stylefunction(
-              layer,
-              styleJson,
-              bucket.layers,
-              undefined,
-              spriteJson,
-              spriteImageUrl,
-              getFont,
-            );
-            layers.push(layer);
-          });
-          worker.postMessage({action: 'requestRender'});
-        });
-    });
-}
-
-// Minimal map-like functionality for rendering
-const tileQueue = new TileQueue(
-  (tile, tileSourceKey, tileCenter, tileResolution) =>
-    tilePriorityFunction(
-      frameState,
-      tile,
-      tileSourceKey,
-      tileCenter,
-      tileResolution,
-    ),
-  () => worker.postMessage({action: 'requestRender'}),
-);
-
-const maxTotalLoading = 8;
-const maxNewLoads = 2;
-
-worker.addEventListener('message', (event) => {
-  if (event.data.action === 'requestFeatures') {
-    const layersInView = layers.filter((l) =>
-      inView(l.getLayerState(), frameState.viewState),
-    );
-    const {coordinate} = event.data;
-    const features = [];
-    layersInView.forEach((l) => {
-      const feature = l
-        .getRenderer()
-        .forEachFeatureAtCoordinate(coordinate, frameState, 0, (f) => f, []);
-      if (feature) {
-        features.push(feature.getProperties());
-      }
-    });
-    worker.postMessage({action: 'getFeatures', features});
+map.on('postrender', (event) => {
+  if (!event.frameState) {
     return;
   }
-
-  if (event.data.action !== 'render') {
-    return;
-  }
-  frameState = event.data.frameState;
-  if (!pixelRatio) {
-    pixelRatio = frameState.pixelRatio;
-    loadStyles();
-  }
-  frameState.tileQueue = tileQueue;
-  frameState.viewState.projection = get('EPSG:3857');
-  frameState.layerStatesArray = layers.map((l) => l.getLayerState());
-  layers.forEach((layer) => {
-    if (inView(layer.getLayerState(), frameState.viewState)) {
-      const renderer = layer.getRenderer();
-      if (!renderer.prepareFrame(frameState)) {
-        return;
-      }
-      if (layer.getDeclutter() && !frameState.declutter) {
-        frameState.declutter = {};
-      }
-      renderer.renderFrame(frameState, canvas);
-    }
-  });
-  layers.forEach((layer) => {
-    if (!layer.getRenderer().context) {
-      return;
-    }
-    layer.renderDeclutter(frameState, layer.getLayerState());
-    layer.renderDeferred(frameState);
-  });
-  frameState.postRenderFunctions.forEach((fn) => fn(null, frameState));
-  if (tileQueue.getTilesLoading() < maxTotalLoading) {
-    tileQueue.reprioritize();
-    tileQueue.loadMoreTiles(maxTotalLoading, maxNewLoads);
-  }
+  const viewState = event.frameState.viewState;
   const imageData = canvas.transferToImageBitmap();
   worker.postMessage(
     {
       action: 'rendered',
-      imageData: imageData,
-      transform: rendererTransform,
-      frameState: {
-        viewState: {
-          center: frameState.viewState.center.slice(0),
-          resolution: frameState.viewState.resolution,
-          rotation: frameState.viewState.rotation,
-        },
-        pixelRatio: frameState.pixelRatio,
-        size: frameState.size.slice(0),
-        extent: frameState.extent.slice(0),
-        coordinateToPixelTransform:
-          frameState.coordinateToPixelTransform.slice(0),
-        pixelToCoordinateTransform:
-          frameState.pixelToCoordinateTransform.slice(0),
+      imageData,
+      viewState: {
+        center: viewState.center,
+        resolution: viewState.resolution,
+        rotation: viewState.rotation,
       },
     },
     [imageData],
   );
+});
+
+worker.addEventListener('message', ({data}) => {
+  if (data.action === 'requestFeatures') {
+    worker.postMessage({
+      action: 'getFeatures',
+      features: map
+        .getFeaturesAtPixel(data.pixel)
+        .map((feature) => feature.getProperties()),
+    });
+    return;
+  }
+  if (data.action !== 'render') {
+    return;
+  }
+  const {size, pixelRatio, viewState} = data;
+  const width = size[0] * pixelRatio;
+  const height = size[1] * pixelRatio;
+  if (canvas.width !== width || canvas.height !== height) {
+    canvas.width = width;
+    canvas.height = height;
+    context.scale(pixelRatio, pixelRatio);
+    map.setPixelRatio(pixelRatio);
+    map.updateSize();
+  }
+  const view = map.getView();
+  view.setCenter(viewState.center);
+  view.setResolution(viewState.resolution);
+  view.setRotation(viewState.rotation);
 });

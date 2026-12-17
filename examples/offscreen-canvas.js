@@ -15,101 +15,53 @@ const worker = new Worker(
   {type: 'module'},
 );
 
-let container,
-  transformContainer,
-  canvas,
-  rendering,
-  workerFrameState,
-  mainThreadFrameState;
+const canvas = document.createElement('canvas');
+canvas.style.position = 'absolute';
+canvas.style.width = '100%';
+canvas.style.height = '100%';
 
-// Transform the container to account for the difference between the (newer)
-// main thread frameState and the (older) worker frameState
-function updateContainerTransform() {
-  if (workerFrameState) {
-    const viewState = mainThreadFrameState.viewState;
-    const renderedViewState = workerFrameState.viewState;
-    const center = viewState.center;
-    const resolution = viewState.resolution;
-    const rotation = viewState.rotation;
-    const renderedCenter = renderedViewState.center;
-    const renderedResolution = renderedViewState.resolution;
-    const renderedRotation = renderedViewState.rotation;
-    const transform = create();
-    const dx = renderedCenter[0] - center[0];
-    const dy = renderedCenter[1] - center[1];
-    compose(
-      transform,
-      (Math.cos(rotation) * dx + Math.sin(rotation) * dy) / resolution,
-      (Math.sin(rotation) * dx - Math.cos(rotation) * dy) / resolution,
-      renderedResolution / resolution,
-      renderedResolution / resolution,
-      rotation - renderedRotation,
-      0,
-      0,
-    );
-    transformContainer.style.transform = toTransformString(transform);
+let renderedViewState, viewState;
+
+// Transform the canvas to account for the difference between the (newer)
+// main thread view state and the (older) worker view state
+function updateCanvasTransform() {
+  if (!renderedViewState) {
+    return;
   }
+  const {center, resolution, rotation} = viewState;
+  const dx = renderedViewState.center[0] - center[0];
+  const dy = renderedViewState.center[1] - center[1];
+  const scale = renderedViewState.resolution / resolution;
+  const transform = compose(
+    create(),
+    (Math.cos(rotation) * dx + Math.sin(rotation) * dy) / resolution,
+    (Math.sin(rotation) * dx - Math.cos(rotation) * dy) / resolution,
+    scale,
+    scale,
+    rotation - renderedViewState.rotation,
+    0,
+    0,
+  );
+  canvas.style.transform = toTransformString(transform);
 }
 
 const map = new Map({
   layers: [
     new Layer({
       render: function (frameState) {
-        if (!container) {
-          container = document.createElement('div');
-          container.style.position = 'absolute';
-          container.style.width = '100%';
-          container.style.height = '100%';
-          transformContainer = document.createElement('div');
-          transformContainer.style.position = 'absolute';
-          transformContainer.style.width = '100%';
-          transformContainer.style.height = '100%';
-          container.appendChild(transformContainer);
-          canvas = document.createElement('canvas');
-          canvas.style.position = 'absolute';
-          canvas.style.left = '0';
-          canvas.style.transformOrigin = 'top left';
-          transformContainer.appendChild(canvas);
-        }
-        mainThreadFrameState = frameState;
-        updateContainerTransform();
-        if (!rendering) {
-          rendering = true;
-          worker.postMessage({
-            action: 'render',
-            frameState: {
-              layerIndex: 0,
-              wantedTiles: {},
-              usedTiles: {},
-              viewHints: frameState.viewHints.slice(0),
-              postRenderFunctions: [],
-              viewState: {
-                center: frameState.viewState.center.slice(0),
-                resolution: frameState.viewState.resolution,
-                rotation: frameState.viewState.rotation,
-                zoom: frameState.viewState.zoom,
-              },
-              pixelRatio: frameState.pixelRatio,
-              size: frameState.size.slice(0),
-              extent: frameState.extent.slice(0),
-              coordinateToPixelTransform:
-                frameState.coordinateToPixelTransform.slice(0),
-              pixelToCoordinateTransform:
-                frameState.pixelToCoordinateTransform.slice(0),
-              layerStatesArray: frameState.layerStatesArray.map((l) => ({
-                zIndex: l.zIndex,
-                visible: l.visible,
-                extent: l.extent,
-                maxResolution: l.maxResolution,
-                minResolution: l.minResolution,
-                managed: l.managed,
-              })),
-            },
-          });
-        } else {
-          frameState.animate = true;
-        }
-        return container;
+        viewState = frameState.viewState;
+        updateCanvasTransform();
+        worker.postMessage({
+          action: 'render',
+          size: frameState.size,
+          pixelRatio: frameState.pixelRatio,
+          viewState: {
+            center: viewState.center,
+            resolution: viewState.resolution,
+            rotation: viewState.rotation,
+          },
+        });
+        return canvas;
       },
       source: new Source({
         attributions: [
@@ -129,8 +81,7 @@ const map = new Map({
 map.addControl(new FullScreen());
 
 let pointerOutside = true;
-const mapTarget = map.getTargetElement();
-mapTarget.addEventListener('pointerleave', () => {
+map.getTargetElement().addEventListener('pointerleave', () => {
   pointerOutside = true;
   showInfo([]);
 });
@@ -141,48 +92,32 @@ map.on('pointermove', function (evt) {
   pointerOutside = false;
   worker.postMessage({
     action: 'requestFeatures',
-    coordinate: evt.coordinate,
+    pixel: evt.pixel,
   });
 });
 
-// Worker messaging and actions
-worker.addEventListener('message', (message) => {
-  if (message.data.action === 'loadImage') {
+worker.addEventListener('message', ({data}) => {
+  if (data.action === 'loadImage') {
     // Image loader for ol-mapbox-style
     const image = new Image();
     image.crossOrigin = 'anonymous';
-    image.addEventListener('load', function () {
-      createImageBitmap(image, 0, 0, image.width, image.height).then(
-        (imageBitmap) => {
-          worker.postMessage(
-            {
-              action: 'imageLoaded',
-              image: imageBitmap,
-              src: message.data.src,
-            },
-            [imageBitmap],
-          );
-        },
+    image.addEventListener('load', async () => {
+      const imageBitmap = await createImageBitmap(image);
+      worker.postMessage(
+        {action: 'imageLoaded', image: imageBitmap, src: data.src},
+        [imageBitmap],
       );
     });
-    image.src = message.data.src;
-  } else if (message.data.action === 'getFeatures') {
-    showInfo(message.data.features);
-  } else if (message.data.action === 'requestRender') {
-    // Worker requested a new render frame
-    map.render();
-  } else if (canvas && message.data.action === 'rendered') {
-    // Worker provides a new render frame
-    requestAnimationFrame(function () {
-      const imageData = message.data.imageData;
-      canvas.width = imageData.width;
-      canvas.height = imageData.height;
-      canvas.getContext('2d').drawImage(imageData, 0, 0);
-      canvas.style.transform = message.data.transform;
-      workerFrameState = message.data.frameState;
-      updateContainerTransform();
-    });
-    rendering = false;
+    image.src = data.src;
+  } else if (data.action === 'getFeatures') {
+    showInfo(data.features);
+  } else if (data.action === 'rendered') {
+    const imageData = data.imageData;
+    canvas.width = imageData.width;
+    canvas.height = imageData.height;
+    canvas.getContext('2d').drawImage(imageData, 0, 0);
+    renderedViewState = data.viewState;
+    updateCanvasTransform();
   }
 });
 
