@@ -1051,12 +1051,16 @@ function appendStyledGeometry(
     text &&
     placement === 'line' &&
     (type === 'LineString' || type === 'MultiLineString');
+  /** @type {Array<number>} */
+  const anchorParts = [];
   const imageAnchors =
     image && (type === 'Point' || type === 'MultiPoint')
-      ? getAnchors(/** @type {any} */ (geom), reproj)
+      ? getAnchors(/** @type {any} */ (geom), reproj, anchorParts)
       : [];
   const textAnchors =
-    text && !linePlacement ? getAnchors(/** @type {any} */ (geom), reproj) : [];
+    text && !linePlacement
+      ? getAnchors(/** @type {any} */ (geom), reproj, anchorParts)
+      : [];
   if (image?.getPlacement?.() === 'line' && LINE_IMAGE_TYPES.has(type)) {
     state.viewDependent = true;
     const placed = lineImageAnchors(geom, image, state.resolution, reproj);
@@ -1073,7 +1077,7 @@ function appendStyledGeometry(
         id: labelId,
         pairId: undefined,
         optional: undefined,
-        identityKey: `${featureKey}|${styleKey}|line|${a}|image`,
+        identityKey: `${featureKey}|${styleKey}|line|${placed[a].part}|image`,
         rotation: placed[a].rotation,
       });
     }
@@ -1103,7 +1107,7 @@ function appendStyledGeometry(
         id: labelId,
         pairId: pid,
         optional: pid ? imageOptional : undefined,
-        identityKey: `${featureKey}|${styleKey}|${a}|${pid ? 'pair' : 'image'}`,
+        identityKey: `${featureKey}|${styleKey}|${anchorParts[a]}|${pid ? 'pair' : 'image'}`,
       });
     }
     if (!text || !textAnchors[a]) {
@@ -1147,7 +1151,7 @@ function appendStyledGeometry(
       corners: [x1, y1, x2, y1, x2, y2, x1, y2],
       rotation: text.getRotation() || 0,
       rotateWithView: !!text.getRotateWithView(),
-      identityKey: `${featureKey}|${styleKey}|${a}|${pid ? 'pair' : 'text'}`,
+      identityKey: `${featureKey}|${styleKey}|${anchorParts[a]}|${pid ? 'pair' : 'text'}`,
     });
   }
   if (!linePlacement) {
@@ -1166,8 +1170,9 @@ function appendStyledGeometry(
   const projectToTarget =
     reproj?.projectAnchorsToTarget || reproj?.projectToTarget;
   let offset = 0;
-  let pathIndex = 0;
+  let lineIndex = 0;
   for (const end of ends) {
+    ++lineIndex;
     const lineStart = offset;
     const line = [];
     for (let i = offset; i < end; i += stride) {
@@ -1193,6 +1198,7 @@ function appendStyledGeometry(
           )
         : [0];
     for (const shift of shifts) {
+      let pathIndex = 0;
       let placed = line;
       if (projectToTarget) {
         placed = projectLine(
@@ -1260,7 +1266,7 @@ function appendStyledGeometry(
           glyphCount: count,
           text: textKey,
           anchor: middle ? [middle.x, middle.y] : undefined,
-          identityKey: `${featureKey}|${styleKey}|line|${pathIndex}`,
+          identityKey: `${featureKey}|${styleKey}|line|${lineIndex}|${pathIndex}`,
         });
         ++pathIndex;
       }
@@ -1624,12 +1630,14 @@ function wrapGridCenterX(reproj) {
  *
  * @param {import("../../geom/Geometry.js").default} geometry Geometry.
  * @param {Array<import("../../coordinate.js").Coordinate>} anchors Anchors, not modified.
- * @param {VectorReprojOptions} [reproj] Reprojection.
+ * @param {VectorReprojOptions|undefined} reproj Reprojection.
+ * @param {Array<number>} parts Filled with the index in `anchors` of each anchor returned.
  * @return {Array<import("../../coordinate.js").Coordinate>} Anchors in the drawn world.
  */
-function wrapAnchors(geometry, anchors, reproj) {
+function wrapAnchors(geometry, anchors, reproj, parts) {
   const gridCenterX = wrapGridCenterX(reproj);
   if (gridCenterX === undefined) {
+    anchors.forEach((anchor, i) => parts.push(i));
     return anchors;
   }
   const worldWidth = /** @type {number} */ (reproj?.worldWidth);
@@ -1648,7 +1656,8 @@ function wrapAnchors(geometry, anchors, reproj) {
   }
   /** @type {Array<import("../../coordinate.js").Coordinate>} */
   const wrapped = [];
-  for (const anchor of anchors) {
+  for (let a = 0; a < anchors.length; ++a) {
+    const anchor = anchors[a];
     const shifts = worldCopyShifts(
       minX ?? anchor[0],
       maxX ?? anchor[0],
@@ -1659,6 +1668,7 @@ function wrapAnchors(geometry, anchors, reproj) {
     );
     for (const shift of shifts) {
       wrapped.push(shift ? [anchor[0] + shift, anchor[1]] : anchor);
+      parts.push(a);
     }
   }
   return wrapped;
@@ -1693,7 +1703,7 @@ function projectLine(flat, start, end, stride, shift, projectToTarget) {
  * @param {import("../../style/Image.js").default} image Image style.
  * @param {number} resolution Resolution.
  * @param {VectorReprojOptions} [reproj] Reprojection.
- * @return {Array<{anchor: import("../../coordinate.js").Coordinate, rotation: number}>} Anchors.
+ * @return {Array<{anchor: import("../../coordinate.js").Coordinate, rotation: number, part: string}>} Anchors, with `part` the same for all world copies.
  */
 function lineImageAnchors(geometry, image, resolution, reproj) {
   const type = geometry.getType();
@@ -1727,7 +1737,7 @@ function lineImageAnchors(geometry, image, resolution, reproj) {
   const clipExtent = reproj?.clipExtent;
   const projectToTarget =
     reproj?.projectAnchorsToTarget || reproj?.projectToTarget;
-  /** @type {Array<{anchor: import("../../coordinate.js").Coordinate, rotation: number}>} */
+  /** @type {Array<{anchor: import("../../coordinate.js").Coordinate, rotation: number, part: string}>} */
   const result = [];
   for (let r = 0; r < ranges.length; r += 2) {
     const start = ranges[r];
@@ -1787,7 +1797,11 @@ function lineImageAnchors(geometry, image, resolution, reproj) {
         const rotation = rotateWithView
           ? anchors[i + 2] + image.getRotation()
           : image.getRotation();
-        result.push({anchor: [anchors[i] + dx, anchors[i + 1]], rotation});
+        result.push({
+          anchor: [anchors[i] + dx, anchors[i + 1]],
+          rotation,
+          part: `${r}|${i}`,
+        });
       }
     }
   }
@@ -1796,10 +1810,12 @@ function lineImageAnchors(geometry, image, resolution, reproj) {
 
 /**
  * @param {import("../../geom/Geometry.js").default} geometry Geometry.
- * @param {VectorReprojOptions} [reproj] Reprojection.
+ * @param {VectorReprojOptions|undefined} reproj Reprojection.
+ * @param {Array<number>} parts Filled with the part each anchor belongs to,
+ *     the same for all world copies of it.
  * @return {Array<import("../../coordinate.js").Coordinate>} Anchors.
  */
-function getAnchors(geometry, reproj) {
+function getAnchors(geometry, reproj, parts) {
   const type = geometry.getType();
   /** @type {Array<import("../../coordinate.js").Coordinate>} */
   let anchors;
@@ -1813,7 +1829,8 @@ function getAnchors(geometry, reproj) {
     const extent = geometry.getExtent();
     anchors = [[(extent[0] + extent[2]) / 2, (extent[1] + extent[3]) / 2]];
   }
-  anchors = wrapAnchors(geometry, anchors, reproj);
+  parts.length = 0;
+  anchors = wrapAnchors(geometry, anchors, reproj, parts);
   // Labels are drawn in view coordinates, so their anchors are projected here
   // even when the geometry is left in the source projection for a GPU warp.
   const projectToTarget =
@@ -1823,12 +1840,15 @@ function getAnchors(geometry, reproj) {
   }
   /** @type {Array<import("../../coordinate.js").Coordinate>} */
   const projected = [];
-  for (const anchor of anchors) {
-    const p = projectToTarget(anchor);
+  let kept = 0;
+  for (let i = 0; i < anchors.length; ++i) {
+    const p = projectToTarget(anchors[i]);
     if (p && isFinite(p[0]) && isFinite(p[1])) {
       projected.push(p);
+      parts[kept++] = parts[i];
     }
   }
+  parts.length = kept;
   return projected;
 }
 

@@ -197,6 +197,10 @@ export function estimateSourceExtent(
   // past the edge of the world rather than wrapping around it.
   const reference =
     worldWidth > 0 && isFinite(centerSource[0]) ? centerSource[0] : null;
+  // A view wider than one world needs samples that keep their distance from
+  // the centre.
+  const viewWorld = viewProj.canWrapX() ? viewProj.getExtent() : null;
+  const worldsPerViewX = viewWorld ? worldWidth / getWidth(viewWorld) : 0;
 
   /**
    * @param {number} x View x.
@@ -206,8 +210,9 @@ export function estimateSourceExtent(
     const sourceCoord = inverse([x, y], undefined, undefined, 2);
     if (isFinite(sourceCoord[0]) && isFinite(sourceCoord[1])) {
       if (reference !== null) {
+        const expected = reference + (x - centerX) * worldsPerViewX;
         sourceCoord[0] -=
-          worldWidth * Math.round((sourceCoord[0] - reference) / worldWidth);
+          worldWidth * Math.round((sourceCoord[0] - expected) / worldWidth);
       }
       extendCoordinate(extent, sourceCoord);
       count += 1;

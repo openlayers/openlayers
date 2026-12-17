@@ -1124,6 +1124,25 @@ describe('ol/render/webgpu/buffers', () => {
     );
   });
 
+  it('gives all world copies of a symbol the same identity key', () => {
+    const image = new CircleStyle({
+      radius: 3,
+      fill: new Fill({color: '#000'}),
+    });
+    const keys = (clipExtent) =>
+      buildVectorRequest(
+        [new Feature(new Point([10, 0]))],
+        () => new Style({image}),
+        1,
+        /** @type {any} */ ({}),
+        {clipExtent, worldWidth: 400},
+      ).labelData.labels.map((label) => label.identityKey);
+
+    const [key] = keys([-500, -10, 500, 10]);
+    assert.deepEqual(keys([-500, -10, 500, 10]), [key, key, key]);
+    assert.deepEqual(keys([300, -10, 500, 10]), [key]);
+  });
+
   it('repeats a stroke in each world the grid covers', () => {
     const buffers = buildVectorBuffers(
       [
