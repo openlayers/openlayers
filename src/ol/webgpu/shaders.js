@@ -1222,6 +1222,7 @@ struct FrameUniforms {
 
 @group(0) @binding(0) var<uniform> uniforms: FrameUniforms;
 ${LAYER_EXTENT_FUNCTION}
+${HIT_OUTPUT_FUNCTION}
 @group(0) @binding(1) var atlasSampler: sampler;
 @group(0) @binding(2) var atlasTexture: texture_2d<f32>;
 
@@ -1306,10 +1307,13 @@ fn fs_halo(in: VertexOut) -> @location(0) vec4<f32> {
   if (!insideLayerExtent(in.position.xy)) {
     discard;
   }
-  if (uniforms.hitDetection > 0.5) {
-    discard;
-  }
   // Atlas red stores halo coverage.
+  if (uniforms.hitDetection > 0.5) {
+    if (atlas.r < 0.01) {
+      discard;
+    }
+    return hitOutput(in.hitColor, uniforms.hitDetection);
+  }
   var color = in.strokeColor;
   color.a = color.a * atlas.r * uniforms.globalAlpha;
   if (color.a < 0.01) {
@@ -1328,10 +1332,13 @@ fn fs_fill(in: VertexOut) -> @location(0) vec4<f32> {
   if (!insideLayerExtent(in.position.xy)) {
     discard;
   }
-  if (uniforms.hitDetection > 0.5) {
-    discard;
-  }
   // Atlas green stores fill coverage.
+  if (uniforms.hitDetection > 0.5) {
+    if (atlas.g < 0.01) {
+      discard;
+    }
+    return hitOutput(in.hitColor, uniforms.hitDetection);
+  }
   var color = in.fillColor;
   color.a = color.a * atlas.g * uniforms.globalAlpha;
   if (color.a < 0.01) {

@@ -47,11 +47,9 @@ import {
   needsReprojection,
   poleInView,
   sourceResolutionForView,
-  viewCoordinateToSource,
 } from '../../webgpu/reproj.js';
 import {getSquaredTolerance as getSquaredRenderTolerance} from '../vector.js';
 import {commandsToHit, HIT_MODE_FEATURE, queryHits} from './hitQuery.js';
-import {hitFeatures} from './hitTest.js';
 import LabelFades from './LabelFades.js';
 import LabelRenderer from './LabelRenderer.js';
 import LabelView from './LabelView.js';
@@ -1591,22 +1589,66 @@ class WebGPUVectorLayerRenderer extends WebGPULayerRenderer {
   }
 
   /**
-   * Features of this layer at a pixel, found with a hit pass on the GPU. The
-   * pass draws the layer as the last frame did, so the answer is what the user
-   * is looking at. Text is not hit. The result is empty before the layer has
-   * painted, while it is not visible, and when `disableHitDetection` is set.
-   * Right after the layer's features changed, the query waits for the frame that
-   * shows them.
+   * Features of this layer at a pixel, found with a hit pass on the GPU.
    *
    * @param {import("../../pixel.js").Pixel} pixel Pixel relative to the map viewport.
    * @param {number} hitTolerance Hit tolerance in pixels.
    * @param {boolean} [includeOccluded] Whether to also look for features
    * that other features cover at the pixel, which takes another pass for
    * every layer of them.
+   * @param {Array<import("../../geom/SimpleGeometry.js").default>} [geometries]
+   * Filled with the geometries the features were drawn with, in their order.
    * @return {Promise<Array<import("../../Feature.js").FeatureLike>>} Features.
    * @override
    */
-  queryFeatures(pixel, hitTolerance, includeOccluded = true) {
+  async queryFeatures(
+    pixel,
+    hitTolerance,
+    includeOccluded = true,
+    geometries = undefined,
+  ) {
+    /** @type {Array<import("../../Feature.js").FeatureLike>} */
+    const features = [];
+    await this.forEachFeatureAtPixel(
+      pixel,
+      hitTolerance,
+      (feature, geometry) => {
+        features.push(feature);
+        geometries?.push(geometry);
+      },
+      includeOccluded,
+    );
+    return features;
+  }
+
+  /**
+   * @return {boolean} Hit detection is asynchronous.
+   * @override
+   */
+  hasAsyncHitDetection() {
+    return true;
+  }
+
+  /**
+   * Calls back with the features of this layer at a pixel, found with hit
+   * passes on the GPU. A pass draws the layer as the last frame did, so the
+   * answer is what the user is looking at. Nothing is found
+   * before the layer has painted, while it is not visible, and when
+   * `disableHitDetection` is set. Right after the layer's features changed, the
+   * query waits for the frame that shows them.
+   *
+   * @param {import("../../pixel.js").Pixel} pixel Pixel relative to the map viewport.
+   * @param {number} hitTolerance Hit tolerance in pixels.
+   * @param {function(import("../../Feature.js").FeatureLike, import("../../geom/SimpleGeometry.js").default): T} callback
+   * Called with each feature and the geometry it was drawn with, topmost
+   * first. A truthy return value ends the query.
+   * @param {boolean} [includeOccluded] Whether to also look for features
+   * that other features cover at the pixel.
+   * @return {Promise<T|undefined>} The first truthy callback result.
+   * @template T
+   * @override
+   */
+  forEachFeatureAtPixel(pixel, hitTolerance, callback, includeOccluded = true) {
     const helper = this.helper;
     const uniforms = this.uniforms_;
     const buffers = this.buffers_;
@@ -1620,29 +1662,37 @@ class WebGPUVectorLayerRenderer extends WebGPULayerRenderer {
       !this.hitDetectionEnabled_ ||
       !this.getLayer().isVisible()
     ) {
-      return Promise.resolve([]);
+      return Promise.resolve(undefined);
     }
     if (!gpu) {
       return new Promise((resolve, reject) => {
         this.queriesAwaitingPaint_.push({
           run: () =>
-            this.queryFeatures(pixel, hitTolerance, includeOccluded).then(
-              resolve,
-              reject,
-            ),
-          cancel: () => resolve([]),
+            this.forEachFeatureAtPixel(
+              pixel,
+              hitTolerance,
+              callback,
+              includeOccluded,
+            ).then(resolve, reject),
+          cancel: () => resolve(undefined),
         });
         this.getLayer().getMapInternal()?.render();
       });
     }
-    return queryHits(helper, frameState, pixel, {
-      hitTolerance,
-      includeOccluded,
-      batched: false,
-      draw: (excluded) => this.paintSorted_(frameState, {excluded}),
-      resolve: (batch, ref) => buffers.featuresByRef[ref],
-      isStale: () => this.buffers_ !== buffers || this.gpu_ !== gpu,
-    });
+    return queryHits(
+      helper,
+      frameState,
+      pixel,
+      {
+        hitTolerance,
+        includeOccluded,
+        batched: false,
+        draw: (excluded) => this.paintSorted_(frameState, {excluded}),
+        buffers: () => buffers,
+        isStale: () => this.buffers_ !== buffers || this.gpu_ !== gpu,
+      },
+      callback,
+    );
   }
 
   /**
@@ -1852,81 +1902,6 @@ class WebGPUVectorLayerRenderer extends WebGPULayerRenderer {
    */
   labelPlacementKey_(frameState) {
     return placementKey(this.labelVersion_, frameState);
-  }
-
-  /**
-   * Walk the paint order from the top. Geometry uses containment. Icons and
-   * text use their label boxes, so a click on text returns that feature.
-   *
-   * @param {import("../../coordinate.js").Coordinate} coordinate Coordinate.
-   * @param {import("../../Map.js").FrameState} frameState Frame state.
-   * @param {number} hitTolerance Hit tolerance.
-   * @param {import("../vector.js").FeatureCallback<T>} callback Callback.
-   * @param {Array<import("../Map.js").HitMatch<T>>} matches Matches.
-   * @return {T|undefined} Result.
-   * @template T
-   * @override
-   */
-  forEachFeatureAtCoordinate(
-    coordinate,
-    frameState,
-    hitTolerance,
-    callback,
-    matches,
-  ) {
-    const buffers = this.buffers_;
-    if (!this.hitDetectionEnabled_ || !buffers) {
-      return undefined;
-    }
-    const source =
-      /** @type {import("../../source/Vector.js").default|null} */ (
-        this.getLayer().getSource()
-      );
-    const featureCoord = viewCoordinateToSource(
-      coordinate,
-      source?.getProjection() || null,
-      frameState.viewState.projection,
-    );
-    /** @type {Array<import("./hitTest.js").HitItem>} */
-    const items = [];
-    const commands = buffers.commands || [];
-    for (let i = 0; i < commands.length; ++i) {
-      items.push({
-        command: commands[i],
-        buffers,
-        worldOffset: 0,
-        labelOffset: 0,
-        tileOrder: 0,
-      });
-    }
-    const features = hitFeatures(
-      items,
-      coordinate,
-      frameState,
-      hitTolerance,
-      this.visibility_,
-      featureCoord,
-      (viewCoordinate) =>
-        viewCoordinateToSource(
-          viewCoordinate,
-          source?.getProjection() || null,
-          frameState.viewState.projection,
-        ),
-    );
-    for (let i = 0; i < features.length; ++i) {
-      const feature = features[i];
-      const result = callback(
-        feature,
-        this.getLayer(),
-        /** @type {import("../../geom/SimpleGeometry.js").default} */ (
-          feature.getGeometry()
-        ),
-      );
-      if (result) {
-        return result;
-      }
-    }
-    return undefined;
   }
 
   /**

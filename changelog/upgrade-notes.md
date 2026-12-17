@@ -8,7 +8,11 @@
 
 #### New `featurehover`, `featureclick` and `featuresingleclick` layer events
 
-Layers dispatch these events with the features under the pointer, and WebGPU vector layers answer them with an on-demand GPU query that does not hit text, so use them in place of `map.forEachFeatureAtPixel()` with these layers.
+Layers dispatch these events with the features under the pointer. WebGPU vector layers answer them with a query on the GPU.
+
+#### New `promise` option for the map's feature detection methods
+
+With `{promise: true}`, `map.forEachFeatureAtPixel()`, `map.getFeaturesAtPixel()` and `map.hasFeatureAtPixel()` return a promise. WebGPU layers can only be queried this way. Without the option, they are not included in the result.
 
 ### 10.11.0
 

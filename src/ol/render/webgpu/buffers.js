@@ -229,6 +229,8 @@ function toRgba(color) {
  * @property {Array<import("./glyphLayout.js").GlyphInstance>} glyphs Glyphs.
  * @property {Array<import("./declutter.js").Label>} labels Declutter labels.
  * @property {Object<number, import("../../Feature.js").FeatureLike>} featuresByRef Hit refs.
+ * @property {Object<number, import("../../geom/Geometry.js").default|import("../../render/Feature.js").default>} geometriesByRef
+ * Geometries the hit refs were drawn with, where it is not the feature's own.
  * @property {Array<import("../../webgpu/ImageAtlas.js").ImageAtlasEntry>} imageEntries Image atlas entries the icons and pattern fills are drawn from.
  * @property {Array<import("./drawOrder.js").DrawCommand>} commands Paint order.
  */
@@ -439,6 +441,8 @@ function boundsOf(features) {
  * @property {Array<import("./glyphLayout.js").GlyphInstance>} glyphs Glyphs.
  * @property {Array<import("./declutter.js").Label>} labels Declutter labels.
  * @property {Object<number, import("../../Feature.js").FeatureLike>} featuresByRef Hit refs.
+ * @property {Object<number, import("../../geom/Geometry.js").default|import("../../render/Feature.js").default>} geometriesByRef
+ * Geometries the hit refs were drawn with, where it is not the feature's own.
  * @property {Array<import("../../style/Image.js").default|import("../../style/Fill.js").default>} pendingImageStyles Images and pattern fills being loaded.
  * @property {Array<import("../../webgpu/ImageAtlas.js").ImageAtlasEntry>} imageEntries Image atlas entries the icons and pattern fills are drawn from.
  * @property {import("./collision.js").CollisionRecords} [collisions] Collision
@@ -567,6 +571,33 @@ export class VectorRequestBuilder {
 
     /**
      * @private
+     * @type {Object<number, import("../../geom/Geometry.js").default|import("../../render/Feature.js").default>}
+     */
+    this.geometriesByRef_ = {};
+
+    /**
+     * Geometries of the feature being processed, in ref order.
+     * @private
+     * @type {Array<import("../../geom/Geometry.js").default|import("../../render/Feature.js").default>}
+     */
+    this.featureGeometries_ = [];
+
+    /**
+     * Indices into `featureGeometries_`, for features with many geometries.
+     * @private
+     * @type {Map<import("../../geom/Geometry.js").default|import("../../render/Feature.js").default, number>}
+     */
+    this.featureGeometryIndices_ = new Map();
+
+    /**
+     * Hit colors of the feature being processed, by ref.
+     * @private
+     * @type {Array<Array<number>>}
+     */
+    this.featureHits_ = [];
+
+    /**
+     * @private
      * @type {number}
      */
     this.featureIndex_ = 0;
@@ -620,28 +651,44 @@ export class VectorRequestBuilder {
         styleCache?.set(feature, resolved);
       }
       if (resolved.length) {
-        const ref = ++this.featureIndex_;
-        this.featuresByRef_[ref] = feature;
-        const hit = encodeHitColor(ref);
         const labelId = Number(getUid(feature));
         state.anchorExtent = reproj?.anchorExtents?.get(feature);
+        const firstRef = this.featureIndex_ + 1;
+        let lastGeometry = null;
+        let lastRef = 0;
+        /** @type {Array<number>|null} */
+        let lastHit = null;
 
         for (const item of resolved) {
+          const geometry = item.geometry;
           if (
             reproj?.filterExtent &&
-            !intersects(item.geometry.getExtent(), reproj.filterExtent)
+            !intersects(geometry.getExtent(), reproj.filterExtent)
           ) {
             continue;
           }
+          if (geometry !== lastGeometry) {
+            lastRef =
+              lastGeometry === null
+                ? this.addRef_(feature, geometry)
+                : this.refForGeometry_(feature, geometry, firstRef);
+            lastHit = this.featureHits_[lastRef - firstRef];
+            lastGeometry = geometry;
+          }
           appendStyledGeometry(
             state,
-            item.geometry,
+            geometry,
             item.style,
             item.key,
-            hit,
+            /** @type {Array<number>} */ (lastHit),
             labelId,
-            ref,
+            lastRef,
           );
+        }
+        this.featureHits_.length = 0;
+        if (this.featureGeometries_.length) {
+          this.featureGeometries_.length = 0;
+          this.featureGeometryIndices_.clear();
         }
       }
       if (deadline !== Infinity && performance.now() >= deadline) {
@@ -650,6 +697,60 @@ export class VectorRequestBuilder {
     }
     this.collisions_?.add(state.labels, state.glyphs);
     return this.position_ >= sorted.length;
+  }
+
+  /**
+   * Give a geometry of a feature the next hit ref.
+   * @param {import("../../Feature.js").FeatureLike} feature Feature.
+   * @param {import("../../geom/Geometry.js").default|import("../../render/Feature.js").default} geometry Geometry.
+   * @return {number} Ref.
+   * @private
+   */
+  addRef_(feature, geometry) {
+    const ref = ++this.featureIndex_;
+    this.featuresByRef_[ref] = feature;
+    if (geometry !== feature.getGeometry()) {
+      this.geometriesByRef_[ref] = geometry;
+    }
+    this.featureHits_.push(encodeHitColor(ref));
+    return ref;
+  }
+
+  /**
+   * The hit ref of a geometry of a feature that draws more than one.
+   * @param {import("../../Feature.js").FeatureLike} feature Feature.
+   * @param {import("../../geom/Geometry.js").default|import("../../render/Feature.js").default} geometry Geometry.
+   * @param {number} firstRef Ref of the feature's first geometry.
+   * @return {number} Ref.
+   * @private
+   */
+  refForGeometry_(feature, geometry, firstRef) {
+    const geometries = this.featureGeometries_;
+    const indices = this.featureGeometryIndices_;
+    if (!geometries.length) {
+      geometries.push(
+        this.geometriesByRef_[firstRef] ||
+          /** @type {import("../../geom/Geometry.js").default} */ (
+            feature.getGeometry()
+          ),
+      );
+    }
+    const index =
+      geometries.length > 16
+        ? (indices.get(geometry) ?? -1)
+        : geometries.indexOf(geometry);
+    if (index !== -1) {
+      return firstRef + index;
+    }
+    geometries.push(geometry);
+    if (geometries.length === 17) {
+      for (let i = 0; i < geometries.length; ++i) {
+        indices.set(geometries[i], i);
+      }
+    } else if (geometries.length > 17) {
+      indices.set(geometry, geometries.length - 1);
+    }
+    return this.addRef_(feature, geometry);
   }
 
   /**
@@ -734,6 +835,7 @@ export class VectorRequestBuilder {
         glyphs,
         labels,
         featuresByRef: this.featuresByRef_,
+        geometriesByRef: this.geometriesByRef_,
         pendingImageStyles: Array.from(pendingImageStyles),
         imageEntries: Array.from(imageEntries),
         collisions,
@@ -1392,6 +1494,7 @@ export function combineVectorBuffers(geometry, labelData) {
     glyphs: labelData.glyphs,
     labels: labelData.labels,
     featuresByRef: labelData.featuresByRef,
+    geometriesByRef: labelData.geometriesByRef,
     imageEntries: labelData.imageEntries,
     commands,
   };

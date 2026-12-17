@@ -10,6 +10,8 @@ import VectorTileLayer from '../../../../../src/ol/layer/VectorTile.js';
 import {preferRenderer} from '../../../../../src/ol/renderer.js';
 import VectorSource from '../../../../../src/ol/source/Vector.js';
 import VectorTileSource from '../../../../../src/ol/source/VectorTile.js';
+import Fill from '../../../../../src/ol/style/Fill.js';
+import Style from '../../../../../src/ol/style/Style.js';
 import {createXYZ} from '../../../../../src/ol/tilegrid.js';
 
 beforeAll(() => {
@@ -110,6 +112,21 @@ where('WebGPU').describe('WebGPU layer feature queries', function () {
       assert.deepEqual(events[0].pixel, [50, 50]);
     });
 
+    it('reports the geometry the topmost feature was drawn with', async function () {
+      const drawn = rectangle(35, -45, 45, -35);
+      alone.setStyle(
+        new Style({geometry: drawn, fill: new Fill({color: 'blue'})}),
+      );
+      await renderComplete(map);
+      const clicked = new Promise((resolve) =>
+        layer.once('featureclick', resolve),
+      );
+      simulateEvent('click', 90, 90);
+      const event = await clicked;
+      assert.strictEqual(event.feature, alone);
+      assert.strictEqual(event.geometry, drawn);
+    });
+
     it('dispatches featurehover when the topmost feature changes', async function () {
       const events = [];
       layer.on('featurehover', (event) => events.push(event));
@@ -149,6 +166,62 @@ where('WebGPU').describe('WebGPU layer feature queries', function () {
         rejected = true;
       }
       assert.isTrue(rejected);
+    });
+  });
+
+  describe('map queries with the promise option', function () {
+    it('finds the topmost feature first, then those it covers', async function () {
+      const features = await map.getFeaturesAtPixel([50, 50], {promise: true});
+      assert.deepEqual(features, [above, below]);
+    });
+
+    it('stops drawing hit passes when the callback returns a truthy value', async function () {
+      const beginHitPass = vi.spyOn(layer.getRenderer().helper, 'beginHitPass');
+      const result = await map.forEachFeatureAtPixel([50, 50], (f) => f, {
+        promise: true,
+      });
+      assert.strictEqual(result, above);
+      assert.lengthOf(beginHitPass.mock.calls, 1);
+    });
+
+    it('passes the geometry that was drawn', async function () {
+      const drawn = rectangle(35, -45, 45, -35);
+      alone.setStyle([
+        new Style({fill: new Fill({color: 'red'})}),
+        new Style({geometry: drawn, fill: new Fill({color: 'blue'})}),
+      ]);
+      await renderComplete(map);
+      const options = {promise: true};
+      const geometryAt = (pixel) =>
+        map.forEachFeatureAtPixel(pixel, (f, l, geometry) => geometry, options);
+      assert.strictEqual(await geometryAt([10, 10]), alone.getGeometry());
+      assert.strictEqual(await geometryAt([90, 90]), drawn);
+    });
+
+    it('asks layers from top to bottom across renderers', async function () {
+      const canvasFeature = new Feature(rectangle(-5, -5, 5, 5));
+      const canvasLayer = new VectorLayer({
+        renderer: 'canvas',
+        source: new VectorSource({features: [canvasFeature]}),
+        style: {'fill-color': 'blue'},
+      });
+      map.addLayer(canvasLayer);
+      await renderComplete(map);
+      const options = {promise: true};
+      assert.deepEqual(await map.getFeaturesAtPixel([50, 50], options), [
+        canvasFeature,
+        above,
+        below,
+      ]);
+      assert.isTrue(await map.hasFeatureAtPixel([10, 10], options));
+      assert.isFalse(await map.hasFeatureAtPixel([95, 5], options));
+    });
+  });
+
+  describe('layer.getFeatures()', function () {
+    it('resolves with the topmost feature', async function () {
+      assert.deepEqual(await layer.getFeatures([50, 50]), [above]);
+      assert.deepEqual(await layer.getFeatures([95, 5]), []);
     });
   });
 
@@ -192,17 +265,19 @@ where('WebGPU').describe('WebGPU layer feature queries', function () {
       assert.strictEqual(canvas.toDataURL(), before);
     });
 
-    it('does not hit text', async function () {
-      layer.setSource(
-        new VectorSource({features: [new Feature(new Point([0, 0]))]}),
-      );
+    it('hits text', async function () {
+      const labelled = new Feature(new Point([0, 0]));
+      layer.setSource(new VectorSource({features: [labelled]}));
       layer.setStyle({
-        'text-value': 'hello world',
-        'text-font': '30px sans-serif',
+        'text-value': 'WWWW',
+        'text-font': 'bold 40px sans-serif',
       });
       await renderComplete(map);
       const renderer = layer.getRenderer();
-      assert.deepEqual(await renderer.queryFeatures([50, 50], 0, true), []);
+      assert.deepEqual(await renderer.queryFeatures([50, 50], 4, true), [
+        labelled,
+      ]);
+      assert.deepEqual(await renderer.queryFeatures([5, 95], 0, true), []);
     });
   });
 });
