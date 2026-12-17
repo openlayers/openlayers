@@ -3,9 +3,9 @@ import Map from '../src/ol/Map.js';
 import View from '../src/ol/View.js';
 import Link from '../src/ol/interaction/Link.js';
 import {fromLonLat, toLonLat} from '../src/ol/proj.js';
-import {setDefaultRenderer} from '../src/ol/renderer.js';
+import {preferRenderer} from '../src/ol/renderer.js';
 
-setDefaultRenderer('webgpu');
+preferRenderer('webgpu');
 
 const styleUrl =
   'https://tiles.versatiles.org/assets/styles/colorful/style.json';
