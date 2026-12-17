@@ -356,6 +356,16 @@ describe('ol/webgpu/reproj', () => {
     assert.isAbove(/** @type {number} */ (extent?.[2]), 0);
   });
 
+  it('covers a view wider than one world', () => {
+    const extent = estimateSourceExtent(
+      [-30000000, -10000000, 30000000, 10000000],
+      /** @type {*} */ (getProjection('EPSG:4326')),
+      /** @type {*} */ (getProjection('EPSG:3857')),
+    );
+    assert.isBelow(/** @type {number} */ (extent?.[0]), -269);
+    assert.isAbove(/** @type {number} */ (extent?.[2]), 269);
+  });
+
   it('clips polar 4326 samples to the mercator world so tile queries stay valid', () => {
     const mercator = /** @type {*} */ (getProjection('EPSG:3857'));
     const geographic = /** @type {*} */ (getProjection('EPSG:4326'));
