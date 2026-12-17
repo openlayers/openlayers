@@ -178,11 +178,17 @@ class WebGLLayerRenderer extends LayerRenderer {
       ) {
         this.removeHelper();
 
-        this.helper = new WebGLHelper({
-          postProcesses: this.postProcesses_,
-          uniforms: this.uniforms_,
-          canvasCacheKey: canvasCacheKey,
-        });
+        try {
+          this.helper = new WebGLHelper({
+            postProcesses: this.postProcesses_,
+            uniforms: this.uniforms_,
+            canvasCacheKey: canvasCacheKey,
+          });
+        } catch {
+          // No WebGL context available right now: skip this layer for this frame instead of
+          // aborting the whole map render. The helper is created again on the next frame.
+          return false;
+        }
 
         if (className) {
           this.helper.getCanvas().className = className;
