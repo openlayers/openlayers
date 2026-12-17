@@ -75,8 +75,17 @@ class FeatureEvent extends Event {
    *     map event that triggered the query.
    * @param {import("../Feature.js").FeatureLike} [previousFeature] The previous
    *     topmost feature, for `featurehover`.
+   * @param {import("../geom/SimpleGeometry.js").default} [geometry] The
+   *     geometry the topmost feature was drawn with.
    */
-  constructor(type, layer, features, mapBrowserEvent, previousFeature) {
+  constructor(
+    type,
+    layer,
+    features,
+    mapBrowserEvent,
+    previousFeature,
+    geometry,
+  ) {
     super(type);
 
     /**
@@ -92,6 +101,15 @@ class FeatureEvent extends Event {
      * @api
      */
     this.feature = features[0];
+
+    /**
+     * The geometry the topmost feature was drawn with. It differs from the
+     * feature's own geometry when a style draws another one, or when the
+     * feature's geometry is a collection.
+     * @type {import("../geom/SimpleGeometry.js").default|undefined}
+     * @api
+     */
+    this.geometry = geometry;
 
     /**
      * All features of the layer under the pointer, topmost first. A WebGPU

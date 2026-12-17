@@ -86,9 +86,7 @@ export function commandsToHit(commands, batch, excluded) {
     return commands;
   }
   return commands.filter(
-    (command) =>
-      command.pipeline !== 'glyph' &&
-      !excluded.has(hitKey(batch, command.featureRef)),
+    (command) => !excluded.has(hitKey(batch, command.featureRef)),
   );
 }
 
@@ -201,38 +199,45 @@ export function decodeHits(pixels, region, batched) {
  * @property {function(Set<number>|null): void} draw Draws the layer into the
  * helper's render pass. The set holds the keys of features to leave out, and is
  * `null` in the first pass, which can use what a frame cached.
- * @property {function(number, number): (import("../../Feature.js").FeatureLike|undefined)} resolve
- * Finds a feature from a batch index and a feature reference.
+ * @property {function(number): (import("../../render/webgpu/buffers.js").VectorBuffers|undefined)} buffers
+ * Finds the buffers of a batch, which map its feature references to features
+ * and the geometries they were drawn with.
  * @property {function(): boolean} isStale Tells whether the layer has since
  * replaced what `draw` draws, so that no further pass can be made from it.
  */
 
 /**
- * Features at a pixel, found by drawing the layer with hit colors and reading
- * back what lands near the pointer. A hit pass draws to an offscreen texture,
- * so the canvas is left as it was.
+ * Calls back with the features at a pixel, found by drawing the layer with hit
+ * colors and reading back what lands near the pointer. A hit pass draws to an
+ * offscreen texture, so the canvas is left as it was.
  *
  * A pass shows the topmost feature of each pixel. With `includeOccluded`, the
  * query goes on drawing without the features it has found, until no more come
- * up, so that the result also holds the features they were covering.
+ * up or the callback returns a truthy value, so that it also reaches the
+ * features they were covering.
  *
  * @param {import("../../webgpu/Helper.js").default} helper Helper.
  * @param {import("../../Map.js").FrameState} frameState Frame state of the
  * frame being shown.
  * @param {import("../../pixel.js").Pixel} pixel Pointer, in CSS pixels.
  * @param {HitQuery} query Query.
- * @return {Promise<Array<import("../../Feature.js").FeatureLike>>} Features,
- * the nearest to the pointer first and the ones beneath them after. Rejects
- * when the device is lost.
+ * @param {function(import("../../Feature.js").FeatureLike, import("../../geom/SimpleGeometry.js").default): T} callback
+ * Called with each feature and the geometry it was drawn with, the nearest to
+ * the pointer first and the ones beneath them after. A feature drawn with more
+ * than one geometry is only called back with the first one found. A truthy
+ * return value ends the query.
+ * @return {Promise<T|undefined>} The first truthy callback result. Rejects when
+ * the device is lost.
+ * @template T
  */
-export async function queryHits(helper, frameState, pixel, query) {
+export async function queryHits(helper, frameState, pixel, query, callback) {
   assert(!helper.needsToBeRecreated(), 'The WebGPU device was lost');
   const region = hitRegion(pixel, query.hitTolerance, frameState);
-  /** @type {Array<import("../../Feature.js").FeatureLike>} */
-  const features = [];
   if (!region) {
-    return features;
+    return undefined;
   }
+  /** @type {Set<import("../../Feature.js").FeatureLike>} */
+  const seen = new Set();
   /** @type {Set<number>} */
   const excluded = new Set();
   for (let pass = 0; pass < MAX_PASSES; ++pass) {
@@ -245,14 +250,25 @@ export async function queryHits(helper, frameState, pixel, query) {
     const hits = decodeHits(pixels, region, query.batched);
     for (const hit of hits) {
       excluded.add(hit.key);
-      const feature = query.resolve(hit.batch, hit.ref);
-      if (feature && !features.includes(feature)) {
-        features.push(feature);
+      const buffers = query.buffers(hit.batch);
+      const feature = buffers?.featuresByRef[hit.ref];
+      if (!feature || seen.has(feature)) {
+        continue;
+      }
+      seen.add(feature);
+      const result = callback(
+        feature,
+        /** @type {import("../../geom/SimpleGeometry.js").default} */ (
+          buffers.geometriesByRef[hit.ref] || feature.getGeometry()
+        ),
+      );
+      if (result) {
+        return result;
       }
     }
     if (!hits.length || !query.includeOccluded) {
       break;
     }
   }
-  return features;
+  return undefined;
 }

@@ -96,6 +96,9 @@ import {getUid} from './util.js';
  * inside the radius around the given position will be checked for features.
  * @property {boolean} [checkWrapped=true] Check-Wrapped Will check for wrapped geometries inside the range of
  *   +/- 1 world width. Works only if a projection is used that can be wrapped.
+ * @property {boolean} [promise=false] Return a promise that resolves with the result, instead of the
+ * result itself. Code that uses this option also works with renderers that can only detect features
+ * asynchronously.
  */
 
 /**
@@ -732,6 +735,26 @@ class Map extends BaseObject {
 
   /**
    * Detect features that intersect a pixel on the viewport, and execute a
+   * callback with each intersecting feature.
+   * @overload
+   * @param {import("./pixel.js").Pixel} pixel Pixel.
+   * @param {function(import("./Feature.js").FeatureLike, import("./layer/Layer.js").default<import("./source/Source.js").default>, import("./geom/SimpleGeometry.js").default): T} callback Feature callback.
+   * @param {AtPixelOptions & {promise: true}} options Options.
+   * @return {Promise<T|undefined>} Callback result.
+   * @template T
+   */
+  /**
+   * Detect features that intersect a pixel on the viewport, and execute a
+   * callback with each intersecting feature.
+   * @overload
+   * @param {import("./pixel.js").Pixel} pixel Pixel.
+   * @param {function(import("./Feature.js").FeatureLike, import("./layer/Layer.js").default<import("./source/Source.js").default>, import("./geom/SimpleGeometry.js").default): T} callback Feature callback.
+   * @param {AtPixelOptions} [options] Options.
+   * @return {T|undefined} Callback result.
+   * @template T
+   */
+  /**
+   * Detect features that intersect a pixel on the viewport, and execute a
    * callback with each intersecting feature. Layers included in the detection can
    * be configured through the `layerFilter` option in `options`.
    * For polygons without a fill, only the stroke will be used for hit detection.
@@ -746,12 +769,52 @@ class Map extends BaseObject {
    *     unmanaged layers. To stop detection, callback functions can return a
    *     truthy value.
    * @param {AtPixelOptions} [options] Optional options.
-   * @return {T|undefined} Callback result, i.e. the return value of last
-   * callback execution, or the first truthy callback return value.
+   * @return {T|undefined|Promise<T|undefined>} Callback result, i.e. the return value of last
+   * callback execution, or the first truthy callback return value. With the `promise` option, a
+   * promise that resolves with it.
    * @template T
    * @api
    */
   forEachFeatureAtPixel(pixel, callback, options) {
+    return options?.promise
+      ? this.forEachFeatureAtPixelAsync_(pixel, callback, options)
+      : this.forEachFeatureAtPixel_(pixel, callback, options);
+  }
+
+  /**
+   * @param {import("./pixel.js").Pixel} pixel Pixel.
+   * @param {function(import("./Feature.js").FeatureLike, import("./layer/Layer.js").default<import("./source/Source.js").default>, import("./geom/SimpleGeometry.js").default): T} callback Feature callback.
+   * @param {AtPixelOptions} options Options.
+   * @return {Promise<T|undefined>} Callback result.
+   * @template T
+   * @private
+   */
+  forEachFeatureAtPixelAsync_(pixel, callback, options) {
+    if (!this.frameState_ || !this.renderer_) {
+      return Promise.resolve(undefined);
+    }
+    return this.renderer_.forEachFeatureAtPixelAsync(
+      pixel,
+      /** @type {import("./coordinate.js").Coordinate} */ (
+        this.getCoordinateFromPixelInternal(pixel)
+      ),
+      this.frameState_,
+      options.hitTolerance ?? 0,
+      options.checkWrapped !== false,
+      callback,
+      options.layerFilter ?? TRUE,
+    );
+  }
+
+  /**
+   * @param {import("./pixel.js").Pixel} pixel Pixel.
+   * @param {function(import("./Feature.js").FeatureLike, import("./layer/Layer.js").default<import("./source/Source.js").default>, import("./geom/SimpleGeometry.js").default): T} callback Feature callback.
+   * @param {AtPixelOptions} [options] Optional options.
+   * @return {T|undefined} Callback result.
+   * @template T
+   * @private
+   */
+  forEachFeatureAtPixel_(pixel, callback, options) {
     if (!this.frameState_ || !this.renderer_) {
       return;
     }
@@ -776,25 +839,44 @@ class Map extends BaseObject {
 
   /**
    * Get all features that intersect a pixel on the viewport.
+   * @overload
+   * @param {import("./pixel.js").Pixel} pixel Pixel.
+   * @param {AtPixelOptions & {promise: true}} options Options.
+   * @return {Promise<Array<import("./Feature.js").FeatureLike>>} Features.
+   */
+  /**
+   * Get all features that intersect a pixel on the viewport.
+   * @overload
+   * @param {import("./pixel.js").Pixel} pixel Pixel.
+   * @param {AtPixelOptions} [options] Options.
+   * @return {Array<import("./Feature.js").FeatureLike>} Features.
+   */
+  /**
+   * Get all features that intersect a pixel on the viewport.
    * For polygons without a fill, only the stroke will be used for hit detection.
    * Polygons must have a fill style applied to ensure that pixels inside a polygon are detected.
    * The fill can be transparent.
    * @param {import("./pixel.js").Pixel} pixel Pixel.
    * @param {AtPixelOptions} [options] Optional options.
-   * @return {Array<import("./Feature.js").FeatureLike>} The detected features or
-   * an empty array if none were found.
+   * @return {Array<import("./Feature.js").FeatureLike>|Promise<Array<import("./Feature.js").FeatureLike>>} The detected features or
+   * an empty array if none were found. With the `promise` option, a promise that resolves with them.
    * @api
    */
   getFeaturesAtPixel(pixel, options) {
     /** @type {Array<import("./Feature.js").FeatureLike>} */
     const features = [];
-    this.forEachFeatureAtPixel(
-      pixel,
-      function (feature) {
-        features.push(feature);
-      },
-      options,
-    );
+    /**
+     * @param {import("./Feature.js").FeatureLike} feature Feature.
+     */
+    const callback = (feature) => {
+      features.push(feature);
+    };
+    if (options?.promise) {
+      return this.forEachFeatureAtPixelAsync_(pixel, callback, options).then(
+        () => features,
+      );
+    }
+    this.forEachFeatureAtPixel_(pixel, callback, options);
     return features;
   }
 
@@ -825,6 +907,20 @@ class Map extends BaseObject {
   }
 
   /**
+   * Detect if features intersect a pixel on the viewport.
+   * @overload
+   * @param {import("./pixel.js").Pixel} pixel Pixel.
+   * @param {AtPixelOptions & {promise: true}} options Options.
+   * @return {Promise<boolean>} Is there a feature at the given pixel?
+   */
+  /**
+   * Detect if features intersect a pixel on the viewport.
+   * @overload
+   * @param {import("./pixel.js").Pixel} pixel Pixel.
+   * @param {AtPixelOptions} [options] Options.
+   * @return {boolean} Is there a feature at the given pixel?
+   */
+  /**
    * Detect if features intersect a pixel on the viewport. Layers included in the
    * detection can be configured through the `layerFilter` option.
    * For polygons without a fill, only the stroke will be used for hit detection.
@@ -832,10 +928,26 @@ class Map extends BaseObject {
    * The fill can be transparent.
    * @param {import("./pixel.js").Pixel} pixel Pixel.
    * @param {AtPixelOptions} [options] Optional options.
-   * @return {boolean} Is there a feature at the given pixel?
+   * @return {boolean|Promise<boolean>} Is there a feature at the given pixel? With the `promise`
+   * option, a promise that resolves with the answer.
    * @api
    */
   hasFeatureAtPixel(pixel, options) {
+    if (!options?.promise) {
+      return this.hasFeatureAtPixel_(pixel, options);
+    }
+    return this.forEachFeatureAtPixelAsync_(pixel, TRUE, options).then(
+      (result) => result !== undefined,
+    );
+  }
+
+  /**
+   * @param {import("./pixel.js").Pixel} pixel Pixel.
+   * @param {AtPixelOptions} [options] Optional options.
+   * @return {boolean} Is there a feature at the given pixel?
+   * @private
+   */
+  hasFeatureAtPixel_(pixel, options) {
     if (!this.frameState_ || !this.renderer_) {
       return false;
     }
