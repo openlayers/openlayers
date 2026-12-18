@@ -2,10 +2,15 @@ import {expect} from 'vitest';
 import Feature from '../../../../../../src/ol/Feature.js';
 import Polygon from '../../../../../../src/ol/geom/Polygon.js';
 import {
+  clearUserProjection,
   fromLonLat,
   get as getProjection,
+  useGeographic,
 } from '../../../../../../src/ol/proj.js';
-import {featuresForExtent} from '../../../../../../src/ol/renderer/webgpu/VectorLayer.js';
+import {
+  featuresForExtent,
+  getFeatureProjection,
+} from '../../../../../../src/ol/renderer/webgpu/VectorLayer.js';
 import VectorSource from '../../../../../../src/ol/source/Vector.js';
 
 describe('ol/renderer/webgpu/VectorLayer', () => {
@@ -55,6 +60,32 @@ describe('ol/renderer/webgpu/VectorLayer', () => {
       expect(
         featuresForExtent(source, [0, 0, 1, 1], getProjection('EPSG:3857')),
       ).to.have.length(1);
+    });
+  });
+
+  describe('getFeatureProjection()', () => {
+    afterEach(() => {
+      clearUserProjection();
+    });
+
+    it('is the source projection, else the view projection', () => {
+      const view = getProjection('EPSG:3857');
+      const source = new VectorSource();
+      expect(getFeatureProjection(source, view)).to.equal(view);
+
+      source.setProjection(getProjection('EPSG:4326'));
+      expect(getFeatureProjection(source, view).getCode()).to.equal(
+        'EPSG:4326',
+      );
+    });
+
+    it('is the user projection when one is set', () => {
+      useGeographic();
+      const source = new VectorSource();
+      source.setProjection(getProjection('EPSG:3857'));
+      expect(
+        getFeatureProjection(source, getProjection('EPSG:3857')).getCode(),
+      ).to.equal('EPSG:4326');
     });
   });
 });

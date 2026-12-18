@@ -9,11 +9,10 @@ import {
   getWidth,
 } from '../../extent.js';
 import {
+  equivalent,
   get as getProjection,
   getTransform,
   getUserProjection,
-  toUserExtent,
-  toUserResolution,
 } from '../../proj.js';
 import {
   combineVectorBuffers,
@@ -44,7 +43,6 @@ import ImageAtlas from '../../webgpu/ImageAtlas.js';
 import {
   clipExtentToProjection,
   estimateSourceExtent,
-  needsReprojection,
   poleInView,
   sourceResolutionForView,
 } from '../../webgpu/reproj.js';
@@ -177,13 +175,12 @@ function mayStartBuild(frameState, layer) {
 }
 
 /**
- * Keep geometries in a fixed feature CRS so a view CRS change does not mutate
- * coordinates. Matches the webgl-reproj VectorLayer approach.
+ * Keep a source's features in the data projection of its format, so a view
+ * projection change does not mutate them.
  *
  * @param {import("../../source/Vector.js").default} source Source.
- * @param {import("../../Map.js").FrameState} frameState Frame.
  */
-function ensureFeatureProjection(source, frameState) {
+function ensureSourceProjection(source) {
   if (source.getProjection()) {
     return;
   }
@@ -194,6 +191,18 @@ function ensureFeatureProjection(source, frameState) {
   if (dataProjection) {
     source.setProjection(dataProjection);
   }
+}
+
+/**
+ * The projection of a source's feature coordinates: the user projection, else
+ * the source projection, else the view projection.
+ *
+ * @param {import("../../source/Vector.js").default} source Source.
+ * @param {import("../../proj/Projection.js").default} viewProj View projection.
+ * @return {import("../../proj/Projection.js").default} Projection.
+ */
+export function getFeatureProjection(source, viewProj) {
+  return getUserProjection() || source.getProjection() || viewProj;
 }
 
 /**
@@ -211,12 +220,12 @@ function loadSourceFeatures(source, frameState, buffered) {
     return null;
   }
   const viewState = frameState.viewState;
-  const sourceProj = source.getProjection();
   const viewProj = viewState.projection;
+  const sourceProj = getFeatureProjection(source, viewProj);
   let queryExtent = buffered;
   let queryResolution = viewState.resolution;
   let queryProj = viewProj;
-  if (needsReprojection(source, viewProj) && sourceProj) {
+  if (!equivalent(sourceProj, viewProj)) {
     const sourceExtent = estimateSourceExtent(buffered, sourceProj, viewProj);
     if (sourceExtent) {
       queryExtent = sourceExtent;
@@ -229,16 +238,6 @@ function loadSourceFeatures(source, frameState, buffered) {
       );
       queryProj = sourceProj;
     }
-  }
-  const userProjection = getUserProjection();
-  if (userProjection) {
-    const userExtent = toUserExtent(queryExtent, queryProj);
-    source.loadFeatures(
-      userExtent,
-      toUserResolution(queryResolution, queryProj),
-      userProjection,
-    );
-    return userExtent;
   }
   source.loadFeatures(queryExtent, queryResolution, queryProj);
   return queryExtent;
@@ -275,9 +274,9 @@ function chooseBuildExtent(source, frameState, onScreen, headroom) {
     frameState.viewState.resolution,
     headroom,
   );
-  const sourceProj = source.getProjection();
   const viewProj = frameState.viewState.projection;
-  if (!needsReprojection(source, viewProj) || !sourceProj) {
+  const sourceProj = getFeatureProjection(source, viewProj);
+  if (equivalent(sourceProj, viewProj)) {
     return padded;
   }
   const forPadded = estimateSourceExtent(
@@ -353,11 +352,10 @@ export function featuresForExtent(source, extent, projection) {
 function getBuildPlan(source, frameState, viewExtent, onScreen) {
   const viewState = frameState.viewState;
   const viewProj = viewState.projection;
-  const sourceProj = source.getProjection();
-  const transformFn =
-    needsReprojection(source, viewProj) && sourceProj
-      ? getTransform(sourceProj, viewProj)
-      : null;
+  const sourceProj = getFeatureProjection(source, viewProj);
+  const transformFn = !equivalent(sourceProj, viewProj)
+    ? getTransform(sourceProj, viewProj)
+    : null;
 
   if (!transformFn || !sourceProj) {
     // Source and view agree, so the clip extent doubles as the local grid.
@@ -908,7 +906,7 @@ class WebGPUVectorLayerRenderer extends WebGPULayerRenderer {
     if (!source) {
       return false;
     }
-    ensureFeatureProjection(source, frameState);
+    ensureSourceProjection(source);
     const extent = frameState.extent;
     if (extent) {
       loadSourceFeatures(
@@ -1221,12 +1219,12 @@ class WebGPUVectorLayerRenderer extends WebGPULayerRenderer {
       extent,
       zoomingOut ? ZOOM_OUT_HEADROOM : undefined,
     );
-    ensureFeatureProjection(source, frameState);
+    ensureSourceProjection(source);
     const queryExtent = loadSourceFeatures(source, frameState, buildExtent);
     const features = featuresForExtent(
       source,
       queryExtent || buildExtent,
-      source.getProjection() || frameState.viewState.projection,
+      getFeatureProjection(source, frameState.viewState.projection),
     );
     const plan = getBuildPlan(source, frameState, buildExtent, extent);
     if (!plan) {
