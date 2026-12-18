@@ -21,6 +21,7 @@ import {
   linearRingssAreOriented,
   orientLinearRingsArray,
 } from './flat/orient.js';
+import {shiftEnds} from './flat/segmentindex.js';
 import {quantizeMultiArray} from './flat/simplify.js';
 
 /**
@@ -473,6 +474,27 @@ class MultiPolygon extends SimpleGeometry {
         lastEnds.length === 0 ? 0 : lastEnds[lastEnds.length - 1];
     }
     this.changed();
+  }
+
+  /**
+   * @protected
+   * @return {Array<number>} Ends.
+   * @override
+   */
+  getSegmentEnds() {
+    return this.getEndss().flat();
+  }
+
+  /**
+   * @param {number} offset Flat offset.
+   * @param {number} delta Delta.
+   * @protected
+   * @override
+   */
+  shiftEnds(offset, delta) {
+    for (const ends of this.endss_) {
+      shiftEnds(ends, offset, delta);
+    }
   }
 }
 

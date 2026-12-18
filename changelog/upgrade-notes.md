@@ -6,6 +6,20 @@
 
 `layer.getFeatures(pixel)` now uses the same hit detection as `map.forEachFeatureAtPixel()` and `map.getFeaturesAtPixel()`. It still resolves with the topmost feature only, but text is now hit, and icons are hit by their visible pixels instead of their bounding box.
 
+#### Deprecation of `Snap#addFeature()` and `Snap#removeFeature()`
+
+`Snap#addFeature()` and `Snap#removeFeature()` were meant to add features to and remove them from the features Snap snaps to, but they only changed Snap's internal index, not its `features` collection or `source`. The index then got out of sync with them, and adding the interaction to a map again undid the calls. Snap now snaps to the features of its `features` collection or `source` directly, so these methods do nothing any more and log a deprecation warning. Add features to or remove them from the collection or source instead.
+
+```js
+// Before
+snap.addFeature(feature);
+```
+
+```js
+// After
+features.push(feature); // or source.addFeature(feature)
+```
+
 ### 10.11.0
 
 #### Fixed GeoJSON parsing of geometries with empty coordinate arrays

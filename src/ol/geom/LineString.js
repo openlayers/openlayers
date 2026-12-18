@@ -316,6 +316,15 @@ class LineString extends SimpleGeometry {
     );
     this.changed();
   }
+
+  /**
+   * @protected
+   * @return {Array<number>} Ends.
+   * @override
+   */
+  getSegmentEnds() {
+    return [this.flatCoordinates.length];
+  }
 }
 
 export default LineString;
