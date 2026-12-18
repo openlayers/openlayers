@@ -4,6 +4,10 @@
 import {createOrUpdateFromFlatCoordinates, getCenter} from '../extent.js';
 import {abstract} from '../util.js';
 import Geometry from './Geometry.js';
+import {
+  buildSegmentIndex,
+  forEachSegmentInExtent,
+} from './flat/segmentindex.js';
 import {rotate, scale, transform2D, translate} from './flat/transform.js';
 
 /**
@@ -35,6 +39,98 @@ class SimpleGeometry extends Geometry {
      * @type {Array<number>}
      */
     this.flatCoordinates;
+
+    /**
+     * @private
+     * @type {Float64Array|null}
+     */
+    this.segmentIndex_ = null;
+
+    /**
+     * @private
+     * @type {Array<number>|null}
+     */
+    this.segmentEnds_ = null;
+
+    /**
+     * @private
+     * @type {number}
+     */
+    this.segmentIndexRevision_ = -1;
+  }
+
+  /**
+   * Calls the callback for each segment whose extent intersects the given
+   * extent, with the flat offsets of its first and second vertex and of the
+   * start and end of its part. Points and circles have no segments. A truthy
+   * return value stops the iteration and is returned.
+   * @param {import("../extent.js").Extent} extent Extent.
+   * @param {import("./flat/segmentindex.js").SegmentCallback<T>} callback Callback.
+   * @return {T|undefined} The callback's first truthy return value.
+   * @template T
+   */
+  forEachSegmentInExtent(extent, callback) {
+    if (this.segmentIndexRevision_ !== this.getRevision()) {
+      const ends = this.getSegmentEnds();
+      this.segmentEnds_ = ends;
+      this.segmentIndex_ = ends
+        ? buildSegmentIndex(this.flatCoordinates, ends, this.stride)
+        : null;
+      this.segmentIndexRevision_ = this.getRevision();
+    }
+    if (!this.segmentIndex_ || !this.segmentEnds_) {
+      return undefined;
+    }
+    return forEachSegmentInExtent(
+      this.flatCoordinates,
+      this.segmentEnds_,
+      this.stride,
+      this.segmentIndex_,
+      extent,
+      callback,
+    );
+  }
+
+  /**
+   * Removes `removeCount` vertices at the flat offset and inserts the given
+   * flat coordinates there, like `Array#splice`. A part that ends at the offset
+   * takes inserted vertices.
+   * @param {number} offset Flat offset.
+   * @param {number} removeCount Number of vertices to remove.
+   * @param {Array<number>} [insert] Flat coordinates to insert.
+   */
+  spliceVertices(offset, removeCount, insert = []) {
+    const flatCoordinates = this.flatCoordinates;
+    const removed = removeCount * this.stride;
+    const delta = insert.length - removed;
+    const tail = flatCoordinates.slice(offset + removed);
+    flatCoordinates.length = offset;
+    for (let i = 0, ii = insert.length; i < ii; ++i) {
+      flatCoordinates.push(insert[i]);
+    }
+    for (let i = 0, ii = tail.length; i < ii; ++i) {
+      flatCoordinates.push(tail[i]);
+    }
+    this.shiftEnds(offset, delta);
+    this.changed();
+  }
+
+  /**
+   * Moves the ends after the flat offset by delta.
+   * @param {number} offset Flat offset.
+   * @param {number} delta Delta.
+   * @protected
+   */
+  shiftEnds(offset, delta) {}
+
+  /**
+   * Ends of the parts made of segments, or `null` for a geometry without
+   * segments.
+   * @protected
+   * @return {Array<number>|null} Ends.
+   */
+  getSegmentEnds() {
+    return null;
   }
 
   /**
