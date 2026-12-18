@@ -219,6 +219,24 @@ describe('ol/layer/WebGLVector', function () {
       });
     }));
 
+  it('renders the features of a source set after the first render', async () => {
+    const feature = new Feature(
+      new Polygon([
+        [
+          [-1e7, -1e7],
+          [1e7, -1e7],
+          [1e7, 1e7],
+          [-1e7, 1e7],
+          [-1e7, -1e7],
+        ],
+      ]),
+    );
+    layer.setSource(new VectorSource({features: [feature]}));
+    await new Promise((resolve) => map.once('rendercomplete', resolve));
+    const features = await layer.getFeatures([50, 50]);
+    assert.deepEqual(features, [feature]);
+  });
+
   describe('rotation expression', () => {
     /** @type {Map} */
     let rotationMap;
