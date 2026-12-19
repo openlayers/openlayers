@@ -1,6 +1,7 @@
 import {assert} from 'chai';
 import Feature from '../../../../src/ol/Feature.js';
 import WKT from '../../../../src/ol/format/WKT.js';
+import MultiPoint from '../../../../src/ol/geom/MultiPoint.js';
 import Point from '../../../../src/ol/geom/Point.js';
 import {transform} from '../../../../src/ol/proj.js';
 
@@ -1007,6 +1008,26 @@ describe('ol/format/WKT.js', function () {
     assert.strictEqual(coordinates.length, 2);
     assert.strictEqual(isNaN(coordinates[0]), true);
     assert.strictEqual(isNaN(coordinates[1]), true);
+    assert.deepEqual(format.writeGeometry(geom), wkt);
+    for (const dimInfo of ['Z', 'M', 'ZM']) {
+      const dimWkt = `POINT ${dimInfo} EMPTY`;
+      const dimGeom = format.readGeometry(dimWkt);
+      assert.isTrue(dimGeom.getCoordinates().every(isNaN));
+      assert.deepEqual(format.writeGeometry(dimGeom), dimWkt);
+    }
+    assert.deepEqual(
+      format.writeGeometry(
+        new MultiPoint([
+          [NaN, NaN],
+          [1, 2],
+        ]),
+      ),
+      'MULTIPOINT((1 2))',
+    );
+    assert.deepEqual(
+      format.writeGeometry(new MultiPoint([[NaN, NaN]])),
+      'MULTIPOINT EMPTY',
+    );
     const wkts = [
       'LINESTRING',
       'POLYGON',
