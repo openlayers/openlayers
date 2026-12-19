@@ -1214,6 +1214,14 @@ describe('ol/format/GeoJSON.js', function () {
         coordinates: coordinates,
       });
     });
+
+    it('writes an empty point with an empty coordinate array', function () {
+      const geometry = new Point([NaN, NaN]);
+      assert.deepEqual(format.writeGeometryObject(geometry), {
+        type: 'Point',
+        coordinates: [],
+      });
+    });
   });
 });
 
