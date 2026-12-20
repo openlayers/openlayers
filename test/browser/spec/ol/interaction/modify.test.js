@@ -2386,4 +2386,75 @@ describe('ol.interaction.Modify', function () {
       assert.deepEqual(finalCoords[0], finalCoords[finalCoords.length - 1]);
     });
   });
+
+  it('does not show a vertex for a feature added at the last tap', () => {
+    const collection = new Collection();
+    const modify = new Modify({features: collection});
+    map.addInteraction(modify);
+    simulateEvent('pointerdown', 30, 0, null, 0);
+    simulateEvent('pointerup', 30, 0, null, 0);
+    collection.push(new Feature(new Point([30, 0])));
+
+    assert.strictEqual(modify.vertexFeature_, null);
+  });
+
+  describe('with useGeographic()', () => {
+    /** @type {LineString} */
+    let line;
+    /** @type {Modify} */
+    let modify;
+    beforeEach(() => {
+      useGeographic();
+      map.setView(new View({center: [10, 10], resolution: 1000}));
+      map.renderSync();
+      line = new LineString([
+        [9, 10],
+        [11, 10],
+      ]);
+      modify = new Modify({features: new Collection([new Feature(line)])});
+      map.addInteraction(modify);
+    });
+
+    it('inserts a vertex on a horizontal edge', () => {
+      simulateEvent('pointermove', 20, 0, null, 0);
+      simulateEvent('pointerdown', 20, 0, null, 0);
+      simulateEvent('pointerdrag', 20, 30, null, 0);
+      simulateEvent('pointerup', 20, 30, null, 0);
+
+      assert.lengthOf(line.getCoordinates(), 3);
+    });
+
+    it('keeps the exact coordinate of a snapped vertex', () => {
+      const vertex = [10.123456789, 10.3456789];
+      map.addInteraction(
+        new Snap({features: new Collection([new Feature(new Point(vertex))])}),
+      );
+      const [startX, startY] = map.getPixelFromCoordinate([9, 10]);
+      const [endX, endY] = map.getPixelFromCoordinate(vertex);
+      const start = [startX - width / 2, startY - height / 2];
+      const end = [endX - width / 2, endY - height / 2];
+      simulateEvent('pointermove', ...start, null, 0);
+      simulateEvent('pointerdown', ...start, null, 0);
+      simulateEvent('pointerdrag', ...end, null, 0);
+      simulateEvent('pointerup', ...end, null, 0);
+
+      assert.deepEqual(line.getCoordinates(), [vertex, [11, 10]]);
+    });
+
+    it('returns the exact coordinate of an existing vertex', () => {
+      const vertex = [10.123456789, 10.3456789];
+      line.setCoordinates([vertex, [11, 10]]);
+      const [x, y] = map.getPixelFromCoordinate(vertex);
+      simulateEvent('pointermove', x - width / 2, y - height / 2, null, 0);
+
+      assert.deepEqual(modify.getPoint(), vertex);
+    });
+
+    it('inserts and removes a vertex programmatically', () => {
+      assert.isTrue(modify.insertPoint([10, 10]));
+      assert.approximately(modify.getPoint()[1], 10, 1e-9);
+      assert.isTrue(modify.removePoint([10, 10]));
+      assert.lengthOf(line.getCoordinates(), 2);
+    });
+  });
 });

@@ -30,7 +30,7 @@ import {
   disableCoordinateWarning,
   fromUserCoordinate,
   fromUserExtent,
-  getUserProjection,
+  fromUserGeometry,
   toUserCoordinate,
   toUserExtent,
 } from './proj.js';
@@ -1491,16 +1491,7 @@ class View extends BaseObject {
       geometry = polygonFromExtent(extent);
       geometry.rotate(this.getRotation(), getCenter(extent));
     } else {
-      const userProjection = getUserProjection();
-      if (userProjection) {
-        geometry = /** @type {import("./geom/SimpleGeometry.js").default} */ (
-          geometryOrExtent
-            .clone()
-            .transform(userProjection, this.getProjection())
-        );
-      } else {
-        geometry = geometryOrExtent;
-      }
+      geometry = fromUserGeometry(geometryOrExtent, this.getProjection());
     }
 
     this.fitInternal(geometry, options);

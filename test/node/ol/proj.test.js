@@ -1,6 +1,7 @@
 import {assert} from 'chai';
 import proj4 from 'proj4';
 import View from '../../../src/ol/View.js';
+import Point from '../../../src/ol/geom/Point.js';
 import Projection from '../../../src/ol/proj/Projection.js';
 import {METERS_PER_UNIT} from '../../../src/ol/proj/Units.js';
 import {HALF_SIZE} from '../../../src/ol/proj/epsg3857.js';
@@ -17,6 +18,7 @@ import {
   fromLonLat,
   fromUserCoordinate,
   fromUserExtent,
+  fromUserGeometry,
   fromUserResolution,
   getPointResolution,
   get as getProjection,
@@ -27,6 +29,7 @@ import {
   toLonLat,
   toUserCoordinate,
   toUserExtent,
+  toUserGeometry,
   toUserResolution,
   transform,
   transformExtent,
@@ -153,6 +156,39 @@ describe('ol/proj.js', function () {
       );
       const extent = fromUserExtent(user, 'EPSG:3857');
       assert.strictEqual(extent, user);
+    });
+  });
+
+  describe('toUserGeometry()', function () {
+    it('returns a geometry transformed to the user projection', function () {
+      useGeographic();
+      const geometry = new Point(fromLonLat([-110, 45]));
+      const user = toUserGeometry(geometry, 'EPSG:3857');
+      assert.deepEqual(
+        user.getCoordinates(),
+        toLonLat(geometry.getCoordinates()),
+      );
+      assert.deepEqual(geometry.getCoordinates(), fromLonLat([-110, 45]));
+    });
+
+    it('returns the original if no user projection is set', function () {
+      const geometry = new Point(fromLonLat([-110, 45]));
+      assert.strictEqual(toUserGeometry(geometry, 'EPSG:3857'), geometry);
+    });
+  });
+
+  describe('fromUserGeometry()', function () {
+    it('returns a geometry transformed from the user projection', function () {
+      useGeographic();
+      const user = new Point([-110, 45]);
+      const geometry = fromUserGeometry(user, 'EPSG:3857');
+      assert.deepEqual(geometry.getCoordinates(), fromLonLat([-110, 45]));
+      assert.deepEqual(user.getCoordinates(), [-110, 45]);
+    });
+
+    it('returns the original if no user projection is set', function () {
+      const user = new Point(fromLonLat([-110, 45]));
+      assert.strictEqual(fromUserGeometry(user, 'EPSG:3857'), user);
     });
   });
 

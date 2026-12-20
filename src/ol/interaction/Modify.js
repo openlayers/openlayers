@@ -10,7 +10,6 @@ import {
   distance as coordinateDistance,
   equals as coordinatesEqual,
   squaredDistance as squaredCoordinateDistance,
-  squaredDistanceToSegment,
 } from '../coordinate.js';
 import Event from '../events/Event.js';
 import {
@@ -24,18 +23,17 @@ import {
   boundingExtent,
   buffer as bufferExtent,
   containsXY,
-  createOrUpdateFromCoordinate as createExtent,
   intersects,
 } from '../extent.js';
+import Circle from '../geom/Circle.js';
 import Point from '../geom/Point.js';
-import {fromCircle} from '../geom/Polygon.js';
 import VectorLayer from '../layer/Vector.js';
 import {
   fromUserCoordinate,
-  fromUserExtent,
-  getUserProjection,
+  fromUserGeometry,
   toUserCoordinate,
   toUserExtent,
+  toUserGeometry,
 } from '../proj.js';
 import VectorSource from '../source/Vector.js';
 import VectorEventType from '../source/VectorEventType.js';
@@ -62,10 +60,6 @@ const CIRCLE_CENTER_INDEX = 0;
  * @type {number}
  */
 const CIRCLE_CIRCUMFERENCE_INDEX = 1;
-
-const tempExtent = [0, 0, 0, 0];
-/** @type {Array<import("../coordinate.js").Coordinate>} */
-const tempSegment = [];
 
 /**
  * @enum {string}
@@ -95,7 +89,8 @@ const ModifyEventType = {
  * @property {number} end Flat offset of the second vertex.
  * @property {number} partStart Flat offset where the line or ring starts.
  * @property {number} partEnd Flat offset where the line or ring ends.
- * @property {Array<Array<number>>} segment Segment.
+ * @property {Array<Array<number>>} segment Segment in the view projection.
+ * @property {Circle} [circle] Circle in the view projection. Only set for the circumference.
  */
 
 /**
@@ -176,7 +171,7 @@ const ModifyEventType = {
  * considered equal for vertex matching purposes. By default, all coordinate
  * dimensions are compared. This is useful when features have mixed coordinate
  * dimensions (e.g., XY and XYZ) but should still be treated as sharing vertices
- * at the same 2D position.
+ * at the same 2D position. The coordinates are in the view projection.
  */
 
 /**
@@ -318,6 +313,13 @@ class Modify extends PointerInteraction {
     this.vertexFeature_ = null;
 
     /**
+     * Coordinate of the editing vertex in the view projection.
+     * @type {import("../coordinate.js").Coordinate}
+     * @private
+     */
+    this.vertex_ = [0, 0];
+
+    /**
      * Segments intersecting {@link this.vertexFeature_} by segment uid.
      * @type {Object<string, boolean>|null}
      * @private
@@ -325,6 +327,14 @@ class Modify extends PointerInteraction {
     this.vertexSegments_ = null;
 
     /**
+     * Coordinate of the current pointer event in the view projection.
+     * @type {import("../coordinate.js").Coordinate}
+     * @private
+     */
+    this.pointerCoordinate_ = [0, 0];
+
+    /**
+     * Coordinate of the last pointer move in the view projection.
      * @type {import("../coordinate.js").Coordinate}
      * @private
      */
@@ -478,7 +488,7 @@ class Modify extends PointerInteraction {
     this.lastPointerEvent_ = null;
 
     /**
-     * Delta (x, y in map units) between matched vertex and pointer vertex.
+     * Delta (x, y in the view projection) between matched vertex and pointer vertex.
      * @type {Array<number>}
      * @private
      */
@@ -512,17 +522,22 @@ class Modify extends PointerInteraction {
   }
 
   /**
+   * @return {import("../proj/Projection.js").default} View projection.
+   * @private
+   */
+  getViewProjection_() {
+    return /** @type {import("../Map.js").default} */ (this.getMap())
+      .getView()
+      .getProjection();
+  }
+
+  /**
    * The features that may be modified and whose extent intersects the extent.
    * @param {import("../extent.js").Extent} extent Extent.
    * @return {Array<Feature>} Features.
    * @private
    */
   getFeaturesInExtent_(extent) {
-    const projection = /** @type {import("../Map.js").default} */ (
-      this.getMap()
-    )
-      .getView()
-      .getProjection();
     const features = this.source_
       ? this.source_.getFeaturesInExtent(extent)
       : /** @type {Collection<Feature>} */ (this.featuresCollection_)
@@ -531,7 +546,8 @@ class Modify extends PointerInteraction {
             const geometry = feature.getGeometry();
             return (
               !!geometry &&
-              intersects(extent, getModifyExtent(geometry, projection))
+              (geometry.getType() === 'Circle' ||
+                intersects(extent, geometry.getExtent()))
             );
           });
     return features.filter(this.filter_);
@@ -554,21 +570,33 @@ class Modify extends PointerInteraction {
   }
 
   /**
-   * The segments of modifiable features whose extent intersects the extent.
-   * @param {import("../extent.js").Extent} extent Extent.
+   * The segments of modifiable features close to a coordinate.
+   * @param {import("../coordinate.js").Coordinate} coordinate Coordinate in the view projection.
    * @return {Array<SegmentData>} Segments.
    * @private
    */
-  getSegmentsInExtent_(extent) {
+  getSegmentsAtCoordinate_(coordinate) {
+    const view = /** @type {import("../Map.js").default} */ (
+      this.getMap()
+    ).getView();
+    const projection = view.getProjection();
+    const viewExtent = bufferExtent(
+      boundingExtent([coordinate]),
+      /** @type {number} */ (view.getResolution()) *
+        Math.max(this.pixelTolerance_, 1),
+    );
+    const extent = toUserExtent(viewExtent, projection);
     /** @type {Array<SegmentData>} */
     const segments = [];
-    const projection = /** @type {import("../Map.js").default} */ (
-      this.getMap()
-    )
-      .getView()
-      .getProjection();
     for (const feature of this.getFeaturesInExtent_(extent)) {
-      addSegments(segments, feature, feature.getGeometry(), extent, projection);
+      addSegments(
+        segments,
+        feature,
+        feature.getGeometry(),
+        extent,
+        viewExtent,
+        projection,
+      );
     }
     return segments;
   }
@@ -710,14 +738,22 @@ class Modify extends PointerInteraction {
   }
 
   /**
-   * @param {import("../coordinate.js").Coordinate} coordinates Coordinates.
+   * @param {import("../coordinate.js").Coordinate} vertex Vertex in the view projection.
    * @param {Array<Feature>} features The features being modified.
    * @param {Array<import("../geom/SimpleGeometry.js").default>} geometries The geometries being modified.
    * @param {boolean} existing The vertex represents an existing vertex.
+   * @param {import("../coordinate.js").Coordinate} [coordinates] Pointer coordinate of the vertex.
    * @return {Feature} Vertex feature.
    * @private
    */
-  createOrUpdateVertexFeature_(coordinates, features, geometries, existing) {
+  createOrUpdateVertexFeature_(
+    vertex,
+    features,
+    geometries,
+    existing,
+    coordinates = toUserCoordinate(vertex, this.getViewProjection_()),
+  ) {
+    this.vertex_ = vertex;
     let vertexFeature = this.vertexFeature_;
     if (!vertexFeature) {
       vertexFeature = new Feature(new Point(coordinates));
@@ -746,6 +782,13 @@ class Modify extends PointerInteraction {
       return true;
     }
     this.lastPointerEvent_ = mapBrowserEvent;
+    // key events have no coordinate
+    if (mapBrowserEvent.type.startsWith('pointer')) {
+      this.pointerCoordinate_ = fromUserCoordinate(
+        mapBrowserEvent.coordinate,
+        this.getViewProjection_(),
+      );
+    }
 
     let handled;
     if (
@@ -753,7 +796,8 @@ class Modify extends PointerInteraction {
       mapBrowserEvent.type == MapBrowserEventType.POINTERMOVE &&
       !this.handlingDownUpSequence
     ) {
-      this.handlePointerMove_(mapBrowserEvent);
+      this.lastCoordinate_ = this.pointerCoordinate_;
+      this.handlePointerAtPixel_(this.lastCoordinate_);
     }
     if (this.vertexFeature_ && this.deleteCondition_(mapBrowserEvent)) {
       if (
@@ -774,7 +818,7 @@ class Modify extends PointerInteraction {
   }
 
   /**
-   * @param {import("../coordinate.js").Coordinate} pixelCoordinate Pixel coordinate.
+   * @param {import("../coordinate.js").Coordinate} pixelCoordinate Pixel coordinate in the view projection.
    * @return {Array<SegmentData>|undefined} Insert vertices and update drag segments.
    * @private
    */
@@ -782,24 +826,14 @@ class Modify extends PointerInteraction {
     this.handlePointerAtPixel_(pixelCoordinate);
     this.dragSegments_.length = 0;
     this.featuresBeingModified_ = null;
-    const vertexFeature = this.vertexFeature_;
-    if (!vertexFeature) {
+    if (!this.vertexFeature_) {
       return;
     }
 
-    const projection = /** @type {import("../Map.js").default} */ (
-      this.getMap()
-    )
-      .getView()
-      .getProjection();
     /** @type {Array<SegmentData>} */
     const insertVertices = [];
-    const vertex = /** @type {Point} */ (
-      vertexFeature.getGeometry()
-    ).getCoordinates();
-    const segmentDataMatches = this.getSegmentsInExtent_(
-      boundingExtent([vertex]),
-    );
+    const vertex = this.vertex_;
+    const segmentDataMatches = this.getSegmentsAtCoordinate_(vertex);
     /** @type {Object<string, Array<SegmentData|null>>} */
     const componentSegments = {};
     segmentDataMatches.sort(compareStarts);
@@ -813,22 +847,19 @@ class Modify extends PointerInteraction {
         componentSegments[uid] = new Array(2);
       }
 
-      if (type === 'Circle') {
-        if (segmentDataMatch.start === CIRCLE_CIRCUMFERENCE_INDEX) {
-          const closestVertex = closestOnSegmentData(
-            pixelCoordinate,
-            segmentDataMatch,
-            projection,
-          );
-          if (
-            this.coordinatesEqual_(closestVertex, vertex) &&
-            !componentSegments[uid][0]
-          ) {
-            this.dragSegments_.push([segmentDataMatch, 0]);
-            componentSegments[uid][0] = segmentDataMatch;
-          }
-          continue;
+      if (segmentDataMatch.circle) {
+        const closestVertex = closestOnSegmentData(
+          pixelCoordinate,
+          segmentDataMatch,
+        );
+        if (
+          this.coordinatesEqual_(closestVertex, vertex) &&
+          !componentSegments[uid][0]
+        ) {
+          this.dragSegments_.push([segmentDataMatch, 0]);
+          componentSegments[uid][0] = segmentDataMatch;
         }
+        continue;
       }
 
       if (
@@ -1025,7 +1056,7 @@ class Modify extends PointerInteraction {
       updatedTraceTarget.endIndex,
     );
     for (const dragSegment of this.dragSegments_) {
-      this.updateGeometry_(snappedVertex.slice(), dragSegment);
+      this.updateGeometry_(snappedVertex, dragSegment);
     }
     return snappedVertex;
   }
@@ -1255,28 +1286,23 @@ class Modify extends PointerInteraction {
   }
 
   /**
-   * @param {import('../coordinate.js').Coordinate} vertex Vertex.
+   * @param {import('../coordinate.js').Coordinate} coordinate Pointer coordinate.
    * @param {DragSegment} dragSegment Drag segment.
    * @private
    */
-  updateGeometry_(vertex, dragSegment) {
+  updateGeometry_(coordinate, dragSegment) {
     const [segmentData, index] = dragSegment;
-    const segment = segmentData.segment;
     const geometry = segmentData.geometry;
-
     const stride = geometry.getStride();
-    for (let i = 2; i < stride; ++i) {
-      vertex[i] = segment[index][i];
-    }
-    vertex.length = stride;
-    segment[index] = vertex;
-    if (segmentData.start === segmentData.end) {
-      segment[1 - index] = vertex;
-    }
+    const vertex = withDimensions(
+      coordinate,
+      stride,
+      segmentData.segment[index],
+    );
 
     if (geometry.getType() === 'Circle') {
       this.updateCircle_(
-        /** @type {import("../geom/Circle.js").default} */ (geometry),
+        /** @type {Circle} */ (geometry),
         segmentData.start,
         vertex,
       );
@@ -1303,7 +1329,7 @@ class Modify extends PointerInteraction {
   }
 
   /**
-   * @param {import("../geom/Circle.js").default} circle Circle.
+   * @param {Circle} circle Circle.
    * @param {number} index Center or circumference.
    * @param {import('../coordinate.js').Coordinate} vertex Vertex.
    * @private
@@ -1313,24 +1339,13 @@ class Modify extends PointerInteraction {
       circle.setCenter(vertex);
       return;
     }
-    const projection = /** @type {import("../Map.js").default} */ (
-      this.getMap()
-    )
-      .getView()
-      .getProjection();
-    let radius = coordinateDistance(
-      fromUserCoordinate(circle.getCenter(), projection),
-      fromUserCoordinate(vertex, projection),
+    const projection = this.getViewProjection_();
+    const center = fromUserCoordinate(circle.getCenter(), projection);
+    const viewCircle = new Circle(
+      center,
+      coordinateDistance(center, fromUserCoordinate(vertex, projection)),
     );
-    const userProjection = getUserProjection();
-    if (userProjection) {
-      const circleGeometry = circle
-        .clone()
-        .transform(userProjection, projection);
-      circleGeometry.setRadius(radius);
-      radius = circleGeometry.transform(projection, userProjection).getRadius();
-    }
-    circle.setRadius(radius);
+    circle.setRadius(toUserGeometry(viewCircle, projection).getRadius());
   }
 
   /**
@@ -1345,10 +1360,12 @@ class Modify extends PointerInteraction {
       this.dragSegments_.map(([segment]) => segment),
     );
 
-    const vertex = [
-      evt.coordinate[0] + this.delta_[0],
-      evt.coordinate[1] + this.delta_[1],
-    ];
+    let coordinate = evt.coordinate;
+    let vertex = this.pointerCoordinate_;
+    if (!this.snapToPointer_) {
+      vertex = [vertex[0] + this.delta_[0], vertex[1] + this.delta_[1]];
+      coordinate = toUserCoordinate(vertex, this.getViewProjection_());
+    }
     /** @type {Array<Feature>} */
     const features = [];
     /** @type {Array<import("../geom/SimpleGeometry.js").default>} */
@@ -1358,13 +1375,17 @@ class Modify extends PointerInteraction {
         ? this.traceState_.startCoord
         : null;
     if (startTraceCoord) {
+      const traceStart = fromUserCoordinate(
+        startTraceCoord,
+        this.getViewProjection_(),
+      );
       this.traceSegments_ = [];
       for (const dragSegment of this.dragSegments_) {
         const segmentData = dragSegment[0];
         const eligibleForTracing =
           coordinateDistance(
-            closestOnSegment(startTraceCoord, segmentData.segment),
-            startTraceCoord,
+            closestOnSegment(traceStart, segmentData.segment),
+            traceStart,
           ) /
             /** @type {number} */ (evt.map.getView().getResolution()) <
           1;
@@ -1393,16 +1414,19 @@ class Modify extends PointerInteraction {
         geometries.push(geometry);
       }
 
-      this.updateGeometry_(vertex, dragSegment);
+      this.updateGeometry_(coordinate, dragSegment);
     }
     // when tracing snaps the dragged vertex onto a target edge, show the vertex
     // marker at the snapped location rather than at the raw pointer
-    const snappedVertex = this.updateTrace_(evt);
+    const tracedCoordinate = this.updateTrace_(evt);
     this.createOrUpdateVertexFeature_(
-      snappedVertex || vertex,
+      tracedCoordinate
+        ? fromUserCoordinate(tracedCoordinate, this.getViewProjection_())
+        : vertex,
       features,
       geometries,
       true,
+      tracedCoordinate || coordinate,
     );
   }
 
@@ -1416,17 +1440,18 @@ class Modify extends PointerInteraction {
     if (!this.condition_(evt)) {
       return false;
     }
-    const pixelCoordinate = evt.coordinate;
-    const insertVertices =
-      this.findInsertVerticesAndUpdateDragSegments_(pixelCoordinate);
+    const insertVertices = this.findInsertVerticesAndUpdateDragSegments_(
+      this.pointerCoordinate_,
+    );
 
     if (insertVertices?.length && this.insertVertexCondition_(evt)) {
       this.willModifyFeatures_(evt, insertVertices);
 
       if (this.vertexFeature_) {
-        const vertex = /** @type {Point} */ (
-          this.vertexFeature_.getGeometry()
-        ).getCoordinates();
+        const vertex = toUserCoordinate(
+          this.vertex_,
+          this.getViewProjection_(),
+        );
         for (let j = insertVertices.length - 1; j >= 0; --j) {
           this.insertVertex_(insertVertices[j], vertex);
         }
@@ -1459,31 +1484,26 @@ class Modify extends PointerInteraction {
   }
 
   /**
-   * @param {import("../MapBrowserEvent.js").default} evt Event.
-   * @private
-   */
-  handlePointerMove_(evt) {
-    this.lastCoordinate_ = evt.coordinate;
-    this.handlePointerAtPixel_(this.lastCoordinate_);
-  }
-
-  /**
-   * @param {import("../coordinate.js").Coordinate} pixelCoordinate The pixel Coordinate.
+   * @param {import("../coordinate.js").Coordinate} pixelCoordinate The pixel coordinate in the view projection.
    * @private
    */
   handlePointerAtPixel_(pixelCoordinate) {
     const map = /** @type {import("../Map.js").default} */ (this.getMap());
-    const pixel = map.getPixelFromCoordinate(pixelCoordinate);
-    const projection = map.getView().getProjection();
+    const pixel = /** @type {import("../pixel.js").Pixel} */ (
+      map.getPixelFromCoordinateInternal(pixelCoordinate)
+    );
     const sortByDistance = (
       /** @type {SegmentData} */ a,
       /** @type {SegmentData} */ b,
-    ) => {
-      return (
-        projectedDistanceToSegmentDataSquared(pixelCoordinate, a, projection) -
-        projectedDistanceToSegmentDataSquared(pixelCoordinate, b, projection)
+    ) =>
+      squaredCoordinateDistance(
+        pixelCoordinate,
+        closestOnSegmentData(pixelCoordinate, a),
+      ) -
+      squaredCoordinateDistance(
+        pixelCoordinate,
+        closestOnSegmentData(pixelCoordinate, b),
       );
-    };
 
     /** @type {Array<SegmentData>|undefined} */
     let nodes;
@@ -1495,6 +1515,7 @@ class Modify extends PointerInteraction {
           ? (/** @type {import("../layer/Layer.js").default} */ layer) =>
               layer === this.hitDetection_
           : undefined;
+      const projection = this.getViewProjection_();
       map.forEachFeatureAtPixel(
         pixel,
         (feature, layer, geometry) => {
@@ -1516,9 +1537,12 @@ class Modify extends PointerInteraction {
             this.isModifiable_(feature)
           ) {
             hitPointGeometry = /** @type {Point} */ (geom);
-            const coordinate = /** @type {Point} */ (feature.getGeometry())
-              .getFlatCoordinates()
-              .slice(0, 2);
+            const coordinate = fromUserCoordinate(
+              /** @type {Point} */ (feature.getGeometry())
+                .getFlatCoordinates()
+                .slice(0, 2),
+              projection,
+            );
             nodes = [
               {
                 feature: /** @type {Feature} */ (feature),
@@ -1537,25 +1561,16 @@ class Modify extends PointerInteraction {
       );
     }
     if (!nodes) {
-      const viewExtent = fromUserExtent(
-        createExtent(pixelCoordinate, tempExtent),
-        projection,
-      );
-      const buffer =
-        /** @type {number} */ (map.getView().getResolution()) *
-        this.pixelTolerance_;
-      const box = toUserExtent(
-        bufferExtent(viewExtent, buffer, tempExtent),
-        projection,
-      );
-      nodes = this.getSegmentsInExtent_(box);
+      nodes = this.getSegmentsAtCoordinate_(pixelCoordinate);
     }
 
     if (nodes && nodes.length > 0) {
       const node = nodes.sort(sortByDistance)[0];
       const closestSegment = node.segment;
-      let vertex = closestOnSegmentData(pixelCoordinate, node, projection);
-      const vertexPixel = map.getPixelFromCoordinate(vertex);
+      let vertex = closestOnSegmentData(pixelCoordinate, node);
+      const vertexPixel = /** @type {import("../pixel.js").Pixel} */ (
+        map.getPixelFromCoordinateInternal(vertex)
+      );
       let dist = coordinateDistance(pixel, vertexPixel);
       if (hitPointGeometry || dist <= this.pixelTolerance_) {
         /** @type {Object<string, boolean>} */
@@ -1566,10 +1581,7 @@ class Modify extends PointerInteraction {
           this.delta_[0] = vertex[0] - pixelCoordinate[0];
           this.delta_[1] = vertex[1] - pixelCoordinate[1];
         }
-        if (
-          node.geometry.getType() === 'Circle' &&
-          node.start === CIRCLE_CIRCUMFERENCE_INDEX
-        ) {
+        if (node.circle) {
           this.snappedToVertex_ = true;
           this.createOrUpdateVertexFeature_(
             vertex,
@@ -1578,10 +1590,15 @@ class Modify extends PointerInteraction {
             this.snappedToVertex_,
           );
         } else {
-          const pixel1 = map.getPixelFromCoordinate(closestSegment[0]);
-          const pixel2 = map.getPixelFromCoordinate(closestSegment[1]);
-          const squaredDist1 = squaredCoordinateDistance(vertexPixel, pixel1);
-          const squaredDist2 = squaredCoordinateDistance(vertexPixel, pixel2);
+          const [squaredDist1, squaredDist2] = closestSegment.map(
+            (coordinate) =>
+              squaredCoordinateDistance(
+                vertexPixel,
+                /** @type {import("../pixel.js").Pixel} */ (
+                  map.getPixelFromCoordinateInternal(coordinate)
+                ),
+              ),
+          );
           dist = Math.sqrt(Math.min(squaredDist1, squaredDist2));
           this.snappedToVertex_ = dist <= this.pixelTolerance_;
           // Stop and cleanup overlay vertex feature if a segment was hit and new vertex creation is not allowed by the insertVertexCondition
@@ -1601,17 +1618,20 @@ class Modify extends PointerInteraction {
             }
             return;
           }
+          let coordinate;
           if (this.snappedToVertex_) {
-            vertex =
-              squaredDist1 > squaredDist2
-                ? closestSegment[1]
-                : closestSegment[0];
+            const index = squaredDist1 > squaredDist2 ? 1 : 0;
+            vertex = closestSegment[index];
+            if (!hitPointGeometry) {
+              coordinate = getStoredCoordinate(node, index);
+            }
           }
           this.createOrUpdateVertexFeature_(
             vertex,
             [node.feature],
             [node.geometry],
             this.snappedToVertex_,
+            coordinate,
           );
           /** @type {Object<string, boolean>} */
           const geometries = {};
@@ -1649,11 +1669,11 @@ class Modify extends PointerInteraction {
 
   /**
    * @param {SegmentData} segmentData Segment data.
-   * @param {import("../coordinate.js").Coordinate} vertex Vertex.
+   * @param {import("../coordinate.js").Coordinate} coordinate Pointer coordinate.
    * @return {boolean} A vertex was inserted.
    * @private
    */
-  insertVertex_(segmentData, vertex) {
+  insertVertex_(segmentData, coordinate) {
     const {segment, geometry, start, end} = segmentData;
     const type = geometry.getType();
     if (
@@ -1665,11 +1685,13 @@ class Modify extends PointerInteraction {
       return false;
     }
     const stride = geometry.getStride();
-    while (vertex.length < stride) {
-      vertex.push(0);
+    const inserted = coordinate.slice(0, stride);
+    while (inserted.length < stride) {
+      inserted.push(0);
     }
+    const vertex = fromUserCoordinate(inserted, this.getViewProjection_());
 
-    geometry.spliceVertices(end, 0, vertex.slice(0, stride));
+    geometry.spliceVertices(end, 0, inserted);
     this.shiftDragSegments_(geometry, end, stride);
 
     const partEnd = segmentData.partEnd + stride;
@@ -1698,15 +1720,11 @@ class Modify extends PointerInteraction {
 
   /**
    * @param {import("../coordinate.js").Coordinate} coordinate The coordinate.
-   * @return {import("../coordinate.js").Coordinate} The updated pointer coordinate.
    * @private
    */
   updatePointer_(coordinate) {
-    if (coordinate) {
-      this.findInsertVerticesAndUpdateDragSegments_(coordinate);
-    }
-    return /** @type {import("../coordinate.js").Coordinate} */ (
-      /** @type {Point} */ (this.vertexFeature_?.getGeometry()).getCoordinates()
+    this.findInsertVerticesAndUpdateDragSegments_(
+      fromUserCoordinate(coordinate, this.getViewProjection_()),
     );
   }
 
@@ -1715,21 +1733,11 @@ class Modify extends PointerInteraction {
    * @return {import("../coordinate.js").Coordinate | null} The current pointer coordinate.
    */
   getPoint() {
-    const coordinate =
-      /** @type {import("../coordinate.js").Coordinate|undefined} */ (
-        /** @type {{getGeometry: () => Point}} */ (this.vertexFeature_)
-          ?.getGeometry()
-          .getCoordinates()
-      );
-    if (!coordinate) {
-      return null;
-    }
-    return toUserCoordinate(
-      coordinate,
-      /** @type {import("../Map.js").default} */ (this.getMap())
-        .getView()
-        .getProjection(),
-    );
+    return this.vertexFeature_
+      ? /** @type {Point} */ (
+          this.vertexFeature_.getGeometry()
+        ).getCoordinates()
+      : null;
   }
 
   /**
@@ -1753,14 +1761,12 @@ class Modify extends PointerInteraction {
     ) {
       return false;
     }
-    const coordinate = /** @type {Point} */ (
-      this.vertexFeature_.getGeometry()
-    ).getCoordinates();
-    const segments = this.getSegmentsInExtent_(boundingExtent([coordinate]));
+    const vertex = this.vertex_;
+    const segments = this.getSegmentsAtCoordinate_(vertex);
     return segments.some(
       ({segment}) =>
-        this.coordinatesEqual_(segment[0], coordinate) ||
-        this.coordinatesEqual_(segment[1], coordinate),
+        this.coordinatesEqual_(segment[0], vertex) ||
+        this.coordinatesEqual_(segment[1], vertex),
     );
   }
 
@@ -1773,12 +1779,6 @@ class Modify extends PointerInteraction {
    */
   removePoint(coordinate) {
     if (coordinate) {
-      coordinate = fromUserCoordinate(
-        coordinate,
-        /** @type {import("../Map.js").default} */ (this.getMap())
-          .getView()
-          .getProjection(),
-      );
       this.updatePointer_(coordinate);
     }
     if (
@@ -1870,16 +1870,14 @@ class Modify extends PointerInteraction {
     ) {
       return false;
     }
-    const coordinate = /** @type {Point} */ (
-      this.vertexFeature_.getGeometry()
-    ).getCoordinates();
-    const segments = this.getSegmentsInExtent_(boundingExtent([coordinate]));
+    const vertex = this.vertex_;
+    const segments = this.getSegmentsAtCoordinate_(vertex);
     return segments.some(
-      ({segment}) =>
-        !(
-          this.coordinatesEqual_(segment[0], coordinate) ||
-          this.coordinatesEqual_(segment[1], coordinate)
-        ),
+      (segmentData) =>
+        segmentKey(segmentData) in
+          /** @type {Object<string, boolean>} */ (this.vertexSegments_) &&
+        !this.coordinatesEqual_(segmentData.segment[0], vertex) &&
+        !this.coordinatesEqual_(segmentData.segment[1], vertex),
     );
   }
 
@@ -1891,26 +1889,15 @@ class Modify extends PointerInteraction {
    * @api
    */
   insertPoint(coordinate) {
-    const pixelCoordinate = coordinate
-      ? fromUserCoordinate(
-          coordinate,
-          /** @type {import("../Map.js").default} */ (this.getMap())
-            .getView()
-            .getProjection(),
-        )
-      : /** @type {import("../coordinate.js").Coordinate} */ (
-          /** @type {Point} */ (
-            this.vertexFeature_?.getGeometry()
-          ).getCoordinates()
-        );
-    if (!pixelCoordinate) {
+    const vertex = coordinate || this.getPoint();
+    if (!vertex) {
       return false;
     }
-    const insertVertices =
-      this.findInsertVerticesAndUpdateDragSegments_(pixelCoordinate);
+    const insertVertices = this.findInsertVerticesAndUpdateDragSegments_(
+      fromUserCoordinate(vertex, this.getViewProjection_()),
+    );
     return /** @type {Array<SegmentData>} */ (insertVertices).reduce(
-      (prev, segmentData) =>
-        prev || this.insertVertex_(segmentData, pixelCoordinate),
+      (prev, segmentData) => prev || this.insertVertex_(segmentData, vertex),
       false,
     );
   }
@@ -1955,6 +1942,18 @@ class Modify extends PointerInteraction {
  */
 function compareStarts(a, b) {
   return a.start - b.start;
+}
+
+/**
+ * @param {SegmentData} segmentData Segment data.
+ * @param {number} index Index of the vertex in the segment.
+ * @return {import("../coordinate.js").Coordinate} Coordinate as stored in the geometry.
+ */
+function getStoredCoordinate({geometry, start, end}, index) {
+  const offset = index === 1 ? end : start;
+  return geometry
+    .getFlatCoordinates()
+    .slice(offset, offset + geometry.getStride());
 }
 
 /**
@@ -2019,13 +2018,19 @@ function setVertex(flatCoordinates, offset, vertex) {
  * @return {Array<number>} Flat coordinates.
  */
 function flatten(coordinates, stride, template) {
-  const flatCoordinates = [];
-  for (const coordinate of coordinates) {
-    for (let i = 0; i < stride; ++i) {
-      flatCoordinates.push(i < coordinate.length ? coordinate[i] : template[i]);
-    }
-  }
-  return flatCoordinates;
+  return coordinates.flatMap((coordinate) =>
+    withDimensions(coordinate, stride, template),
+  );
+}
+
+/**
+ * @param {import("../coordinate.js").Coordinate} coordinate Coordinate.
+ * @param {number} stride Stride.
+ * @param {import("../coordinate.js").Coordinate} template Values for missing dimensions.
+ * @return {import("../coordinate.js").Coordinate} Coordinate with `stride` dimensions.
+ */
+function withDimensions(coordinate, stride, template) {
+  return coordinate.slice(0, 2).concat(template.slice(2, stride));
 }
 
 /**
@@ -2074,30 +2079,21 @@ function removeFromPart(segmentData, offset) {
 }
 
 /**
- * The extent of a geometry, with a circle as drawn in the view.
- * @param {import("../geom/Geometry.js").default} geometry Geometry.
- * @param {import("../proj/Projection.js").default} projection View projection.
- * @return {import("../extent.js").Extent} Extent.
- */
-function getModifyExtent(geometry, projection) {
-  const userProjection = getUserProjection();
-  if (geometry.getType() !== 'Circle' || !userProjection) {
-    return geometry.getExtent();
-  }
-  const circle = /** @type {import("../geom/Circle.js").default} */ (
-    geometry.clone().transform(userProjection, projection)
-  );
-  return fromCircle(circle).transform(projection, userProjection).getExtent();
-}
-
-/**
  * @param {Array<SegmentData>} segments Segments to add to.
  * @param {Feature} feature Feature.
  * @param {import("../geom/Geometry.js").default|undefined} geometry Geometry.
  * @param {import("../extent.js").Extent} extent Extent.
+ * @param {import("../extent.js").Extent} viewExtent The extent in the view projection.
  * @param {import("../proj/Projection.js").default} projection View projection.
  */
-function addSegments(segments, feature, geometry, extent, projection) {
+function addSegments(
+  segments,
+  feature,
+  geometry,
+  extent,
+  viewExtent,
+  projection,
+) {
   if (!geometry) {
     return;
   }
@@ -2106,36 +2102,37 @@ function addSegments(segments, feature, geometry, extent, projection) {
     for (const child of /** @type {import("../geom/GeometryCollection.js").default} */ (
       geometry
     ).getGeometriesArray()) {
-      addSegments(segments, feature, child, extent, projection);
+      addSegments(segments, feature, child, extent, viewExtent, projection);
     }
     return;
   }
   const simpleGeometry =
     /** @type {import("../geom/SimpleGeometry.js").default} */ (geometry);
   if (type === 'Circle') {
-    const circle = /** @type {import("../geom/Circle.js").default} */ (
-      geometry
+    const circle = fromUserGeometry(
+      /** @type {Circle} */ (geometry),
+      projection,
     );
     const center = circle.getCenter();
     /** @type {SegmentData} */
     const centerSegment = {
       feature,
-      geometry: circle,
+      geometry: simpleGeometry,
       start: CIRCLE_CENTER_INDEX,
       end: CIRCLE_CENTER_INDEX,
       partStart: 0,
       partEnd: 0,
       segment: [center, center],
     };
-    if (containsXY(extent, center[0], center[1])) {
+    if (containsXY(viewExtent, center[0], center[1])) {
       segments.push(centerSegment);
     }
-    if (intersects(extent, getModifyExtent(circle, projection))) {
+    if (intersects(viewExtent, circle.getExtent())) {
       segments.push({
         ...centerSegment,
         start: CIRCLE_CIRCUMFERENCE_INDEX,
         end: CIRCLE_CIRCUMFERENCE_INDEX,
-        segment: [center, center],
+        circle,
       });
     }
     return;
@@ -2156,10 +2153,12 @@ function addSegments(segments, feature, geometry, extent, projection) {
       end,
       partStart,
       partEnd,
-      segment: [
-        flatCoordinates.slice(start, start + stride),
-        flatCoordinates.slice(end, end + stride),
-      ],
+      segment: [start, end].map((offset) =>
+        fromUserCoordinate(
+          flatCoordinates.slice(offset, offset + stride),
+          projection,
+        ),
+      ),
     });
   };
   if (type === 'Point' || type === 'MultiPoint') {
@@ -2179,90 +2178,14 @@ function addSegments(segments, feature, geometry, extent, projection) {
 }
 
 /**
- * Returns the distance from a point to a line segment.
- *
- * @param {import("../coordinate.js").Coordinate} pointCoordinates The coordinates of the point from
- *        which to calculate the distance.
- * @param {SegmentData} segmentData The object describing the line
- *        segment we are calculating the distance to.
- * @param {import("../proj/Projection.js").default} projection The view projection.
- * @return {number} The square of the distance between a point and a line segment.
+ * @param {import("../coordinate.js").Coordinate} coordinate Coordinate in the view projection.
+ * @param {SegmentData} segmentData Segment data.
+ * @return {import("../coordinate.js").Coordinate} The closest point on the segment or circle, in the view projection.
  */
-function projectedDistanceToSegmentDataSquared(
-  pointCoordinates,
-  segmentData,
-  projection,
-) {
-  const geometry = segmentData.geometry;
-
-  if (geometry.getType() === 'Circle') {
-    let circleGeometry = /** @type {import("../geom/Circle.js").default} */ (
-      geometry
-    );
-
-    if (segmentData.start === CIRCLE_CIRCUMFERENCE_INDEX) {
-      const userProjection = getUserProjection();
-      if (userProjection) {
-        circleGeometry = circleGeometry
-          .clone()
-          .transform(userProjection, projection);
-      }
-      const distanceToCenterSquared = squaredCoordinateDistance(
-        circleGeometry.getCenter(),
-        fromUserCoordinate(pointCoordinates, projection),
-      );
-      const distanceToCircumference =
-        Math.sqrt(distanceToCenterSquared) - circleGeometry.getRadius();
-      return distanceToCircumference * distanceToCircumference;
-    }
-  }
-
-  const coordinate = fromUserCoordinate(pointCoordinates, projection);
-  tempSegment[0] = fromUserCoordinate(segmentData.segment[0], projection);
-  tempSegment[1] = fromUserCoordinate(segmentData.segment[1], projection);
-  return squaredDistanceToSegment(coordinate, tempSegment);
-}
-
-/**
- * Returns the point closest to a given line segment.
- *
- * @param {import("../coordinate.js").Coordinate} pointCoordinates The point to which a closest point
- *        should be found.
- * @param {SegmentData} segmentData The object describing the line
- *        segment which should contain the closest point.
- * @param {import("../proj/Projection.js").default} projection The view projection.
- * @return {import("../coordinate.js").Coordinate} The point closest to the specified line segment.
- */
-function closestOnSegmentData(pointCoordinates, segmentData, projection) {
-  const geometry = segmentData.geometry;
-
-  if (
-    geometry.getType() === 'Circle' &&
-    segmentData.start === CIRCLE_CIRCUMFERENCE_INDEX
-  ) {
-    let circleGeometry = /** @type {import("../geom/Circle.js").default} */ (
-      geometry
-    );
-    const userProjection = getUserProjection();
-    if (userProjection) {
-      circleGeometry = circleGeometry
-        .clone()
-        .transform(userProjection, projection);
-    }
-    return toUserCoordinate(
-      circleGeometry.getClosestPoint(
-        fromUserCoordinate(pointCoordinates, projection),
-      ),
-      projection,
-    );
-  }
-  const coordinate = fromUserCoordinate(pointCoordinates, projection);
-  tempSegment[0] = fromUserCoordinate(segmentData.segment[0], projection);
-  tempSegment[1] = fromUserCoordinate(segmentData.segment[1], projection);
-  return toUserCoordinate(
-    closestOnSegment(coordinate, tempSegment),
-    projection,
-  );
+function closestOnSegmentData(coordinate, {circle, segment}) {
+  return circle
+    ? circle.getClosestPoint(coordinate)
+    : closestOnSegment(coordinate, segment);
 }
 
 /**

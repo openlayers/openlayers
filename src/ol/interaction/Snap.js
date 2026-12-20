@@ -20,9 +20,10 @@ import {fromCircle} from '../geom/Polygon.js';
 import {getIntersectionPoint} from '../geom/flat/segments.js';
 import {
   fromUserCoordinate,
-  getUserProjection,
+  fromUserGeometry,
   toUserCoordinate,
   toUserExtent,
+  toUserGeometry,
 } from '../proj.js';
 import {getUid} from '../util.js';
 import PointerInteraction from './Pointer.js';
@@ -37,8 +38,9 @@ import PointerInteraction from './Pointer.js';
  * @typedef {Object} SegmentData
  * @property {import("../Feature.js").default} feature Feature.
  * @property {import("../Feature.js").default} [intersectionFeature] Feature which intersects.
- * @property {Segment} segment Segment.
- * @property {import("../geom/Geometry.js").default} [geometry] Geometry the segment was taken from.
+ * @property {Segment} segment Segment, as stored in the geometry.
+ * @property {Segment} viewSegment Segment in the view projection.
+ * @property {import("../geom/Circle.js").default|null} [viewCircle] Circle in the view projection, if the geometry is one.
  */
 
 /**
@@ -144,18 +146,8 @@ const GEOMETRY_SEGMENTERS = /** @type {Object<string, Segmenter>} */ (
      * @return {Array<Segment>} Segments
      */
     Circle(geometry, projection) {
-      let circleGeometry = geometry;
-      const userProjection = getUserProjection();
-      if (userProjection) {
-        circleGeometry = circleGeometry
-          .clone()
-          .transform(userProjection, projection);
-      }
-      const polygon = fromCircle(circleGeometry);
-      if (userProjection) {
-        polygon.transform(projection, userProjection);
-      }
-      return segmentsInExtent(polygon);
+      const polygon = fromCircle(fromUserGeometry(geometry, projection));
+      return segmentsInExtent(toUserGeometry(polygon, projection));
     },
 
     /**
@@ -225,9 +217,6 @@ function shareEndPoint(segment1, segment2) {
   }
   return false;
 }
-
-const tempSegment =
-  /** @type {Array<import("../coordinate.js").Coordinate>} */ ([]);
 
 /***
  * @template Return
@@ -431,6 +420,13 @@ class Snap extends PointerInteraction {
         }
         geometry = snapshots[uid] || geometry;
       }
+      const viewCircle =
+        geometry.getType() === 'Circle'
+          ? fromUserGeometry(
+              /** @type {import("../geom/Circle.js").default} */ (geometry),
+              projection,
+            )
+          : null;
       for (const segment of segmenter.call(
         this.segmenters_,
         geometry,
@@ -438,7 +434,10 @@ class Snap extends PointerInteraction {
         extent,
       )) {
         if (intersectsExtent(extent, boundingExtent(segment))) {
-          segments.push({feature, geometry, segment});
+          const viewSegment = segment.map((coordinate) =>
+            fromUserCoordinate(coordinate, projection),
+          );
+          segments.push({feature, segment, viewSegment, viewCircle});
         }
       }
     }
@@ -460,14 +459,15 @@ class Snap extends PointerInteraction {
           continue;
         }
         const intersection = getIntersectionPoint(
-          segment.segment,
-          other.segment,
+          segment.viewSegment,
+          other.viewSegment,
         );
         if (intersection) {
           segments.push({
             feature: segment.feature,
             intersectionFeature: other.feature,
-            segment: [intersection],
+            segment: [toUserCoordinate(intersection, projection)],
+            viewSegment: [intersection],
           });
         }
       }
@@ -634,16 +634,18 @@ class Snap extends PointerInteraction {
     if (this.vertex_ || this.intersection_) {
       for (let i = 0; i < segmentsLength; ++i) {
         const segmentData = segments[i];
-        if (segmentData.geometry?.getType() !== 'Circle') {
-          for (const vertex of segmentData.segment) {
-            const tempVertexCoord = fromUserCoordinate(vertex, projection);
-            const delta = squaredDistance(projectedCoordinate, tempVertexCoord);
+        if (!segmentData.viewCircle) {
+          for (let j = 0; j < segmentData.segment.length; ++j) {
+            const delta = squaredDistance(
+              projectedCoordinate,
+              segmentData.viewSegment[j],
+            );
             if (
               delta < minSquaredDistance &&
               ((this.intersection_ && segmentData.intersectionFeature) ||
                 (this.vertex_ && !segmentData.intersectionFeature))
             ) {
-              closestVertex = vertex;
+              closestVertex = segmentData.segment[j];
               minSquaredDistance = delta;
               closestFeature = segmentData.feature;
             }
@@ -660,36 +662,17 @@ class Snap extends PointerInteraction {
       for (let i = 0; i < segmentsLength; ++i) {
         let vertex = null;
         const segmentData = segments[i];
-        const segmentGeometry = segmentData.geometry;
-        if (segmentGeometry?.getType() === 'Circle') {
-          let circleGeometry = segmentGeometry;
-          const userProjection = getUserProjection();
-          if (userProjection) {
-            circleGeometry = circleGeometry
-              .clone()
-              .transform(userProjection, projection);
-          }
-          vertex = closestOnCircle(
-            projectedCoordinate,
-            /** @type {import("../geom/Circle.js").default} */ (circleGeometry),
-          );
-        } else {
-          const [segmentStart, segmentEnd] = segmentData.segment;
-          // points have only one coordinate
-          if (segmentEnd) {
-            tempSegment[0] = fromUserCoordinate(segmentStart, projection);
-            tempSegment[1] = fromUserCoordinate(segmentEnd, projection);
-            vertex = closestOnSegment(projectedCoordinate, tempSegment);
-          }
+        const {viewCircle, viewSegment} = segmentData;
+        if (viewCircle) {
+          vertex = closestOnCircle(projectedCoordinate, viewCircle);
+        } else if (viewSegment.length > 1) {
+          vertex = closestOnSegment(projectedCoordinate, viewSegment);
         }
         if (vertex) {
           const delta = squaredDistance(projectedCoordinate, vertex);
           if (delta < minSquaredDistance) {
             closestVertex = toUserCoordinate(vertex, projection);
-            closestSegment =
-              segmentGeometry && segmentGeometry.getType() === 'Circle'
-                ? null
-                : segmentData.segment;
+            closestSegment = viewCircle ? null : segmentData.segment;
             minSquaredDistance = delta;
             closestFeature = segmentData.feature;
           }
