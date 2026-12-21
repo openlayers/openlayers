@@ -63,6 +63,37 @@ const nullGeometry = {
   },
 };
 
+const geometryCollection = {
+  type: 'Topology',
+  transform: {
+    scale: [0.5, 0.25],
+    translate: [100, -10],
+  },
+  objects: {
+    foobar: {
+      type: 'GeometryCollection',
+      geometries: [
+        {
+          type: 'GeometryCollection',
+          geometries: [
+            {type: 'LineString', arcs: [0]},
+            {
+              type: 'GeometryCollection',
+              geometries: [{type: 'Point', coordinates: [2, 0]}, {type: null}],
+            },
+          ],
+        },
+      ],
+    },
+  },
+  arcs: [
+    [
+      [0, 0],
+      [4, 4],
+    ],
+  ],
+};
+
 describe('ol/format/TopoJSON.js', function () {
   let format;
   beforeAll(function () {
@@ -117,6 +148,16 @@ describe('ol/format/TopoJSON.js', function () {
       assert.strictEqual(feature.getGeometry(), null);
       assert.strictEqual(feature.getId(), 533);
       assert.strictEqual(feature.get('prop0'), 'value0');
+    });
+
+    it('can read a feature with a geometry collection', function () {
+      const [feature] = format.readFeaturesFromObject(geometryCollection);
+      const [line, nested] = feature.getGeometry().getGeometries();
+      assert.strictEqual(line.getType(), 'LineString');
+      assert.deepEqual(
+        nested.getGeometries().map((g) => g.getCoordinates()),
+        [[101, -10]],
+      );
     });
   });
 
