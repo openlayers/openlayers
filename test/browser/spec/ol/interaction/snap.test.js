@@ -571,6 +571,52 @@ describe('ol.interaction.Snap', function () {
       snapInteraction.handleEvent(eventFromCoordinate([30, 30]));
     });
 
+    it('calls the filter each time a snap is computed', function () {
+      const point = new Feature(new Point([10, 10]));
+      let snappable = false;
+      const snapInteraction = new Snap({
+        features: new Collection([point]),
+        filter: () => snappable,
+      });
+      snapInteraction.setMap(map);
+
+      const rejected = eventFromCoordinate([12, 12]);
+      snapInteraction.handleEvent(rejected);
+      assert.deepEqual(rejected.coordinate, [12, 12]);
+
+      snappable = true;
+      const accepted = eventFromCoordinate([12, 12]);
+      snapInteraction.handleEvent(accepted);
+      assert.deepEqual(accepted.coordinate, [10, 10]);
+    });
+
+    it('does not snap to intersections with features rejected by the filter', function () {
+      const line1 = new Feature(
+        new LineString([
+          [-10, 0],
+          [10, 0],
+        ]),
+      );
+      const line2 = new Feature(
+        new LineString([
+          [0, -10],
+          [0, 10],
+        ]),
+      );
+      const snapInteraction = new Snap({
+        features: new Collection([line1, line2]),
+        intersection: true,
+        vertex: false,
+        edge: false,
+        filter: (feature) => feature !== line2,
+      });
+      snapInteraction.setMap(map);
+
+      const event = eventFromCoordinate([2, 2]);
+      snapInteraction.handleEvent(event);
+      assert.deepEqual(event.coordinate, [2, 2]);
+    });
+
     it('clears pending feature changes on pointer up', function () {
       const point1 = new Feature(new Point([10, 10]));
       const snapInteraction = new Snap({
