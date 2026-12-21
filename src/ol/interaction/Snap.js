@@ -1,33 +1,30 @@
 /**
  * @module ol/interaction/Snap
  */
-import CollectionEventType from '../CollectionEventType.js';
+import MapBrowserEventType from '../MapBrowserEventType.js';
+import {warn} from '../console.js';
 import {
   closestOnCircle,
   closestOnSegment,
   squaredDistance,
 } from '../coordinate.js';
-import {listen, unlistenByKey} from '../events.js';
-import EventType from '../events/EventType.js';
 import {SnapEvent, SnapEventType} from '../events/SnapEvent.js';
 import {
   boundingExtent,
   buffer,
-  createEmpty,
+  containsXY,
   intersects as intersectsExtent,
 } from '../extent.js';
 import {FALSE, TRUE} from '../functions.js';
 import {fromCircle} from '../geom/Polygon.js';
 import {getIntersectionPoint} from '../geom/flat/segments.js';
-import {clear} from '../obj.js';
 import {
   fromUserCoordinate,
-  getUserProjection,
+  fromUserGeometry,
   toUserCoordinate,
   toUserExtent,
+  toUserGeometry,
 } from '../proj.js';
-import VectorEventType from '../source/VectorEventType.js';
-import RBush from '../structs/RBush.js';
 import {getUid} from '../util.js';
 import PointerInteraction from './Pointer.js';
 
@@ -41,13 +38,16 @@ import PointerInteraction from './Pointer.js';
  * @typedef {Object} SegmentData
  * @property {import("../Feature.js").default} feature Feature.
  * @property {import("../Feature.js").default} [intersectionFeature] Feature which intersects.
- * @property {Segment} segment Segment.
+ * @property {Segment} segment Segment, as stored in the geometry.
+ * @property {Segment} viewSegment Segment in the view projection.
+ * @property {import("../geom/Circle.js").default|null} [viewCircle] Circle in the view projection, if the geometry is one.
  */
 
 /**
  * @template {import("../geom/Geometry.js").default} [GeometryType=import("../geom/Geometry.js").default]
- * @typedef {(geometry: GeometryType, projection?: import("../proj/Projection.js").default) => Array<Segment>} Segmenter
- * A function taking a {@link module:ol/geom/Geometry~Geometry} as argument and returning an array of {@link Segment}s.
+ * @typedef {(geometry: GeometryType, projection?: import("../proj/Projection.js").default, extent?: import("../extent.js").Extent) => Array<Segment>} Segmenter
+ * A function taking a {@link module:ol/geom/Geometry~Geometry}, the view projection and the extent around the pointer
+ * as arguments and returning an array of {@link Segment}s. Segments outside the extent are ignored.
  */
 
 /**
@@ -97,6 +97,44 @@ import PointerInteraction from './Pointer.js';
  * @property {Segment|null} segment - Segment, or `null` if snapped to a vertex.
  */
 
+/**
+ * @param {import("../geom/SimpleGeometry.js").default} geometry Geometry.
+ * @param {import("../proj/Projection.js").default} [projection] Projection.
+ * @param {import("../extent.js").Extent} [extent] Extent.
+ * @return {Array<Segment>} Segments
+ */
+function segmentsInExtent(geometry, projection, extent) {
+  /** @type {Array<Segment>} */
+  const segments = [];
+  const flat = geometry.getFlatCoordinates();
+  geometry.forEachSegmentInExtent(
+    extent || geometry.getExtent(),
+    (start, end) => {
+      segments.push([flat.slice(start, start + 2), flat.slice(end, end + 2)]);
+    },
+  );
+  return segments;
+}
+
+/**
+ * @param {import("../geom/SimpleGeometry.js").default} geometry Geometry.
+ * @param {import("../proj/Projection.js").default} projection Projection.
+ * @param {import("../extent.js").Extent} extent Extent.
+ * @return {Array<Segment>} One segment with a single coordinate per point.
+ */
+function pointsInExtent(geometry, projection, extent) {
+  /** @type {Array<Segment>} */
+  const segments = [];
+  const flat = geometry.getFlatCoordinates();
+  const stride = geometry.getStride();
+  for (let i = 0, ii = flat.length; i < ii; i += stride) {
+    if (containsXY(extent, flat[i], flat[i + 1])) {
+      segments.push([flat.slice(i, i + 2)]);
+    }
+  }
+  return segments;
+}
+
 /***
  * @type {Object<string, Segmenter>}
  */
@@ -108,26 +146,17 @@ const GEOMETRY_SEGMENTERS = /** @type {Object<string, Segmenter>} */ (
      * @return {Array<Segment>} Segments
      */
     Circle(geometry, projection) {
-      let circleGeometry = geometry;
-      const userProjection = getUserProjection();
-      if (userProjection) {
-        circleGeometry = circleGeometry
-          .clone()
-          .transform(userProjection, projection);
-      }
-      const polygon = fromCircle(circleGeometry);
-      if (userProjection) {
-        polygon.transform(projection, userProjection);
-      }
-      return GEOMETRY_SEGMENTERS.Polygon(polygon);
+      const polygon = fromCircle(fromUserGeometry(geometry, projection));
+      return segmentsInExtent(toUserGeometry(polygon, projection));
     },
 
     /**
      * @param {import("../geom/GeometryCollection.js").default} geometry Geometry.
      * @param {import("../proj/Projection.js").default} projection Projection.
+     * @param {import("../extent.js").Extent} extent Extent.
      * @return {Array<Segment>} Segments
      */
-    GeometryCollection(geometry, projection) {
+    GeometryCollection(geometry, projection, extent) {
       /** @type {Array<Array<Segment>>} */
       const segments = [];
       const geometries = geometry.getGeometriesArray();
@@ -135,159 +164,59 @@ const GEOMETRY_SEGMENTERS = /** @type {Object<string, Segmenter>} */ (
       for (let i = 0; i < geometries.length; ++i) {
         const segmenter = segmenters[geometries[i].getType()];
         if (segmenter) {
-          segments.push(segmenter(geometries[i], projection));
+          segments.push(segmenter(geometries[i], projection, extent));
         }
       }
       return segments.flat();
     },
 
-    /**
-     * @param {import("../geom/LineString.js").default} geometry Geometry.
-     * @return {Array<Segment>} Segments
-     */
-    LineString(geometry) {
-      /** @type {Array<Segment>} */
-      const segments = [];
-      const coordinates = geometry.getFlatCoordinates();
-      const stride = geometry.getStride();
-      for (let i = 0, ii = coordinates.length - stride; i < ii; i += stride) {
-        segments.push([
-          coordinates.slice(i, i + 2),
-          coordinates.slice(i + stride, i + stride + 2),
-        ]);
-      }
-      return segments;
-    },
-
-    /**
-     * @param {import("../geom/MultiLineString.js").default} geometry Geometry.
-     * @return {Array<Segment>} Segments
-     */
-    MultiLineString(geometry) {
-      /** @type {Array<Segment>} */
-      const segments = [];
-      const coordinates = geometry.getFlatCoordinates();
-      const stride = geometry.getStride();
-      const ends = geometry.getEnds();
-      let offset = 0;
-      for (let i = 0, ii = ends.length; i < ii; ++i) {
-        const end = ends[i];
-        for (let j = offset, jj = end - stride; j < jj; j += stride) {
-          segments.push([
-            coordinates.slice(j, j + 2),
-            coordinates.slice(j + stride, j + stride + 2),
-          ]);
-        }
-        offset = end;
-      }
-      return segments;
-    },
-
-    /**
-     * @param {import("../geom/MultiPoint.js").default} geometry Geometry.
-     * @return {Array<Segment>} Segments
-     */
-    MultiPoint(geometry) {
-      /** @type {Array<Segment>} */
-      const segments = [];
-      const coordinates = geometry.getFlatCoordinates();
-      const stride = geometry.getStride();
-      for (let i = 0, ii = coordinates.length; i < ii; i += stride) {
-        segments.push([coordinates.slice(i, i + 2)]);
-      }
-      return segments;
-    },
-
-    /**
-     * @param {import("../geom/MultiPolygon.js").default} geometry Geometry.
-     * @return {Array<Segment>} Segments
-     */
-    MultiPolygon(geometry) {
-      /** @type {Array<Segment>} */
-      const segments = [];
-      const coordinates = geometry.getFlatCoordinates();
-      const stride = geometry.getStride();
-      const endss = geometry.getEndss();
-      let offset = 0;
-      for (let i = 0, ii = endss.length; i < ii; ++i) {
-        const ends = endss[i];
-        for (let j = 0, jj = ends.length; j < jj; ++j) {
-          const end = ends[j];
-          for (let k = offset, kk = end - stride; k < kk; k += stride) {
-            segments.push([
-              coordinates.slice(k, k + 2),
-              coordinates.slice(k + stride, k + stride + 2),
-            ]);
-          }
-          offset = end;
-        }
-      }
-      return segments;
-    },
-
-    /**
-     * @param {import("../geom/Point.js").default} geometry Geometry.
-     * @return {Array<Segment>} Segments
-     */
-    Point(geometry) {
-      return [[geometry.getFlatCoordinates().slice(0, 2)]];
-    },
-
-    /**
-     * @param {import("../geom/Polygon.js").default} geometry Geometry.
-     * @return {Array<Segment>} Segments
-     */
-    Polygon(geometry) {
-      /** @type {Array<Segment>} */
-      const segments = [];
-      const coordinates = geometry.getFlatCoordinates();
-      const stride = geometry.getStride();
-      const ends = geometry.getEnds();
-      let offset = 0;
-      for (let i = 0, ii = ends.length; i < ii; ++i) {
-        const end = ends[i];
-        for (let j = offset, jj = end - stride; j < jj; j += stride) {
-          segments.push([
-            coordinates.slice(j, j + 2),
-            coordinates.slice(j + stride, j + stride + 2),
-          ]);
-        }
-        offset = end;
-      }
-      return segments;
-    },
+    LineString: segmentsInExtent,
+    MultiLineString: segmentsInExtent,
+    MultiPoint: pointsInExtent,
+    MultiPolygon: segmentsInExtent,
+    Point: pointsInExtent,
+    Polygon: segmentsInExtent,
   })
 );
 
 /**
- * @param  {import("../source/Vector.js").VectorSourceEvent|import("../Collection.js").CollectionEvent<import("../Feature.js").default>} evt Event.
- * @return {import("../Feature.js").default|null} Feature.
+ * @param {Segment|null} segment1 Segment.
+ * @param {Segment|null} segment2 Segment.
+ * @return {boolean} The segments have the same coordinates.
  */
-function getFeatureFromEvent(evt) {
-  if (
-    /** @type {import("../source/Vector.js").VectorSourceEvent} */ (evt).feature
-  ) {
-    return /** @type {import("../source/Vector.js").VectorSourceEvent} */ (evt)
-      .feature;
+function segmentsEqual(segment1, segment2) {
+  if (!segment1 || !segment2) {
+    return segment1 === segment2;
   }
-  if (
-    /** @type {import("../Collection.js").CollectionEvent<import("../Feature.js").default>} */ (
-      evt
-    ).element
-  ) {
-    return /** @type {import("../Collection.js").CollectionEvent<import("../Feature.js").default>} */ (
-      evt
-    ).element;
+  if (segment1.length !== segment2.length) {
+    return false;
   }
-  return null;
+  for (let i = 0; i < segment1.length; ++i) {
+    if (
+      segment1[i][0] !== segment2[i][0] ||
+      segment1[i][1] !== segment2[i][1]
+    ) {
+      return false;
+    }
+  }
+  return true;
 }
 
-const tempSegment =
-  /** @type {Array<import("../coordinate.js").Coordinate>} */ ([]);
-/** @type {Array<import('../extent.js').Extent>} */
-const tempExtents = [];
-/** @type {Array<SegmentData>} */
-const tempSegmentData = [];
+/**
+ * @param {Segment} segment1 Segment.
+ * @param {Segment} segment2 Segment.
+ * @return {boolean} The segments share an end point.
+ */
+function shareEndPoint(segment1, segment2) {
+  for (const a of segment1) {
+    for (const b of segment2) {
+      if (a[0] === b[0] && a[1] === b[1]) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
 
 /***
  * @template Return
@@ -388,35 +317,6 @@ class Snap extends PointerInteraction {
     this.features_ = options.features ? options.features : null;
 
     /**
-     * @type {Array<import("../events.js").EventsKey>}
-     * @private
-     */
-    this.featuresListenerKeys_ = [];
-
-    /**
-     * @type {Object<string, import("../events.js").EventsKey>}
-     * @private
-     */
-    this.featureChangeListenerKeys_ = {};
-
-    /**
-     * Extents are preserved so indexed segment can be quickly removed
-     * when its feature geometry changes
-     * @type {Object<string, import("../extent.js").Extent>}
-     * @private
-     */
-    this.indexedFeaturesExtents_ = {};
-
-    /**
-     * If a feature geometry changes while a pointer drag|move event occurs, the
-     * feature doesn't get updated right away.  It will be at the next 'pointerup'
-     * event fired.
-     * @type {!Object<string, import("../Feature.js").default>}
-     * @private
-     */
-    this.pendingFeatures_ = {};
-
-    /**
      * @type {number}
      * @private
      */
@@ -424,11 +324,17 @@ class Snap extends PointerInteraction {
       options.pixelTolerance !== undefined ? options.pixelTolerance : 10;
 
     /**
-     * Segment RTree for each layer
-     * @type {import("../structs/RBush.js").default<SegmentData>}
+     * Geometries as they were at pointer down, during a down/up sequence.
+     * @type {Object<string, import("../geom/Geometry.js").default>|null}
      * @private
      */
-    this.rBush_ = new RBush();
+    this.snapshots_ = null;
+
+    /**
+     * @type {boolean}
+     * @private
+     */
+    this.snapshotting_ = false;
 
     /**
      * Holds information about the last snapped state.
@@ -449,126 +355,124 @@ class Snap extends PointerInteraction {
   }
 
   /**
-   * Add a feature to the collection of features that we may snap to.
+   * Does nothing. Snap uses the features of its `source` or `features` option.
    * @param {import("../Feature.js").default} feature Feature.
-   * @param {boolean} [register] Whether to listen to the feature change or not
-   *     Defaults to `true`.
    * @api
+   * @deprecated Add the feature to the `features` collection or `source` instead.
    */
-  addFeature(feature, register) {
-    register = register !== undefined ? register : true;
-    const feature_uid = getUid(feature);
-    const geometry = feature.getGeometry();
-    if (geometry) {
-      const segmenter = this.segmenters_[geometry.getType()];
-      const map = this.getMap();
-      if (segmenter && map) {
-        this.indexedFeaturesExtents_[feature_uid] =
-          geometry.getExtent(createEmpty());
-        const segments = segmenter.call(
-          this.segmenters_,
-          geometry,
-          map.getView().getProjection(),
-        );
-        let segmentCount = segments.length;
-        for (let i = 0; i < segmentCount; ++i) {
-          const segment = segments[i];
-          tempExtents[i] = boundingExtent(segment);
-          tempSegmentData[i] = {
-            feature: feature,
-            segment: segment,
-          };
-        }
-
-        if (this.intersection_) {
-          for (let j = 0, jj = segments.length; j < jj; ++j) {
-            const segment = segments[j];
-            if (segment.length === 1) {
-              continue;
-            }
-            const extent = tempExtents[j];
-            // Calculate intersections with own segments excluding self and
-            // neighbors
-            for (let k = 0, kk = j - 1; k < kk; ++k) {
-              const otherSegment = segments[k];
-              if (
-                otherSegment.length === 1 ||
-                !intersectsExtent(extent, tempExtents[k])
-              ) {
-                continue;
-              }
-              const intersection = getIntersectionPoint(segment, otherSegment);
-              if (!intersection) {
-                continue;
-              }
-              const intersectionSegment = [intersection];
-              tempExtents[segmentCount] = boundingExtent(intersectionSegment);
-              tempSegmentData[segmentCount++] = {
-                feature,
-                intersectionFeature: feature,
-                segment: intersectionSegment,
-              };
-            }
-            // Calculate intersections with existing segments
-            const otherSegments = this.rBush_.getInExtent(tempExtents[j]);
-            for (let k = 0, kk = otherSegments.length; k < kk; ++k) {
-              const otherSegment = otherSegments[k].segment;
-              if (otherSegment.length === 1) {
-                continue;
-              }
-              const intersection = getIntersectionPoint(segment, otherSegment);
-              if (!intersection) {
-                continue;
-              }
-              const intersectionSegment = [intersection];
-              tempExtents[segmentCount] = boundingExtent(intersectionSegment);
-              tempSegmentData[segmentCount++] = {
-                feature,
-                intersectionFeature: otherSegments[k].feature,
-                segment: intersectionSegment,
-              };
-            }
-          }
-        }
-
-        if (segmentCount === 1) {
-          this.rBush_.insert(tempExtents[0], tempSegmentData[0]);
-        } else {
-          tempExtents.length = segmentCount;
-          tempSegmentData.length = segmentCount;
-          this.rBush_.load(tempExtents, tempSegmentData);
-        }
-      }
-    }
-
-    if (register) {
-      if (this.featureChangeListenerKeys_[feature_uid]) {
-        unlistenByKey(this.featureChangeListenerKeys_[feature_uid]);
-      }
-      this.featureChangeListenerKeys_[feature_uid] = listen(
-        feature,
-        EventType.CHANGE,
-        /** @type {import("../events.js").ListenerFunction} */ (
-          this.handleFeatureChange_.bind(this)
-        ),
-      );
-    }
+  addFeature(feature) {
+    warn(
+      `Snap#addFeature() is deprecated and does nothing. Add features to or remove them from the \`features\` collection or \`source\` instead.`,
+    );
   }
 
   /**
-   * @return {import("../Collection.js").default<import("../Feature.js").default>|Array<import("../Feature.js").default>} Features.
+   * Does nothing. Snap uses the features of its `source` or `features` option.
+   * @param {import("../Feature.js").default} feature Feature
+   * @api
+   * @deprecated Remove the feature from the `features` collection or `source` instead.
+   */
+  removeFeature(feature) {
+    warn(
+      `Snap#removeFeature() is deprecated and does nothing. Add features to or remove them from the \`features\` collection or \`source\` instead.`,
+    );
+  }
+
+  /**
+   * @param {import("../extent.js").Extent} extent Extent.
+   * @return {Array<import("../Feature.js").default>} Features.
    * @private
    */
-  getFeatures_() {
-    /** @type {import("../Collection.js").default<import("../Feature.js").default>|Array<import("../Feature.js").default>} */
-    let features =
-      /** @type {import("../Collection.js").default<import("../Feature.js").default>|Array<import("../Feature.js").default>} */ ([]);
-    if (this.features_) {
-      features = this.features_;
-    } else if (this.source_) {
-      features = this.source_.getFeatures();
+  getFeaturesInExtent_(extent) {
+    const features = this.features_
+      ? this.features_.getArray().filter((feature) => {
+          const geometry = feature.getGeometry();
+          return !!geometry && intersectsExtent(extent, geometry.getExtent());
+        })
+      : this.source_
+        ? this.source_.getFeaturesInExtent(extent)
+        : [];
+    return features.filter(this.filter_);
+  }
+
+  /**
+   * @param {import("../extent.js").Extent} extent Extent.
+   * @param {import("../proj/Projection.js").default} projection Projection.
+   * @return {Array<SegmentData>} Segments.
+   * @private
+   */
+  getSegments_(extent, projection) {
+    /** @type {Array<SegmentData>} */
+    const segments = [];
+    const snapshots = this.snapshots_;
+    for (const feature of this.getFeaturesInExtent_(extent)) {
+      let geometry = /** @type {import("../geom/Geometry.js").default} */ (
+        feature.getGeometry()
+      );
+      const segmenter = this.segmenters_[geometry.getType()];
+      if (!segmenter) {
+        continue;
+      }
+      if (snapshots) {
+        const uid = getUid(geometry);
+        if (this.snapshotting_) {
+          snapshots[uid] = geometry.clone();
+        }
+        geometry = snapshots[uid] || geometry;
+      }
+      const viewCircle =
+        geometry.getType() === 'Circle'
+          ? fromUserGeometry(
+              /** @type {import("../geom/Circle.js").default} */ (geometry),
+              projection,
+            )
+          : null;
+      for (const segment of segmenter.call(
+        this.segmenters_,
+        geometry,
+        projection,
+        extent,
+      )) {
+        if (intersectsExtent(extent, boundingExtent(segment))) {
+          const viewSegment = segment.map((coordinate) =>
+            fromUserCoordinate(coordinate, projection),
+          );
+          segments.push({feature, segment, viewSegment, viewCircle});
+        }
+      }
     }
-    return features;
+    if (!this.intersection_) {
+      return segments;
+    }
+    for (let i = 0, ii = segments.length; i < ii; ++i) {
+      const segment = segments[i];
+      if (segment.segment.length === 1) {
+        continue;
+      }
+      for (let j = i + 1; j < ii; ++j) {
+        const other = segments[j];
+        if (
+          other.segment.length === 1 ||
+          (segment.feature === other.feature &&
+            shareEndPoint(segment.segment, other.segment))
+        ) {
+          continue;
+        }
+        const intersection = getIntersectionPoint(
+          segment.viewSegment,
+          other.viewSegment,
+        );
+        if (intersection) {
+          segments.push({
+            feature: segment.feature,
+            intersectionFeature: other.feature,
+            segment: [toUserCoordinate(intersection, projection)],
+            viewSegment: [intersection],
+          });
+        }
+      }
+    }
+    return segments;
   }
 
   /**
@@ -581,7 +485,10 @@ class Snap extends PointerInteraction {
    * @private
    */
   areSnapDataEqual_(data1, data2) {
-    return data1.segment === data2.segment && data1.feature === data2.feature;
+    return (
+      data1.feature === data2.feature &&
+      segmentsEqual(data1.segment, data2.segment)
+    );
   }
 
   /**
@@ -591,7 +498,12 @@ class Snap extends PointerInteraction {
    * @override
    */
   handleEvent(evt) {
+    if (evt.type === MapBrowserEventType.POINTERDOWN) {
+      this.snapshots_ = {};
+      this.snapshotting_ = true;
+    }
     const result = this.snapTo(evt.pixel, evt.coordinate, evt.map);
+    this.snapshotting_ = false;
 
     if (result && result.vertex && result.vertexPixel && result.feature) {
       evt.coordinate = result.vertex.slice(0, 2);
@@ -643,148 +555,23 @@ class Snap extends PointerInteraction {
   }
 
   /**
-   * @param {import("../source/Vector.js").VectorSourceEvent|import("../Collection.js").CollectionEvent<import("../Feature.js").default>} evt Event.
-   * @private
-   */
-  handleFeatureAdd_(evt) {
-    const feature = getFeatureFromEvent(evt);
-    if (feature) {
-      this.addFeature(feature);
-    }
-  }
-
-  /**
-   * @param {import("../source/Vector.js").VectorSourceEvent|import("../Collection.js").CollectionEvent<import("../Feature.js").default>} evt Event.
-   * @private
-   */
-  handleFeatureRemove_(evt) {
-    const feature = getFeatureFromEvent(evt);
-    if (feature) {
-      this.removeFeature(feature);
-      delete this.pendingFeatures_[getUid(feature)];
-    }
-  }
-
-  /**
-   * @param {import("../events/Event.js").default} evt Event.
-   * @private
-   */
-  handleFeatureChange_(evt) {
-    const feature = /** @type {import("../Feature.js").default} */ (evt.target);
-    if (this.handlingDownUpSequence) {
-      this.pendingFeatures_[getUid(feature)] = feature;
-    } else {
-      this.updateFeature_(feature);
-    }
-  }
-
-  /**
    * Handle pointer up events.
    * @param {import("../MapBrowserEvent.js").default} evt Event.
    * @return {boolean} If the event was consumed.
    * @override
    */
   handleUpEvent(evt) {
-    const featuresToUpdate = Object.values(this.pendingFeatures_);
-    if (featuresToUpdate.length) {
-      for (const feature of featuresToUpdate) {
-        this.updateFeature_(feature);
-      }
-      clear(this.pendingFeatures_);
-    }
+    this.snapshots_ = null;
     return false;
   }
 
   /**
-   * Remove a feature from the collection of features that we may snap to.
-   * @param {import("../Feature.js").default} feature Feature
-   * @param {boolean} [unlisten] Whether to unlisten to the feature change
-   *     or not. Defaults to `true`.
-   * @api
-   */
-  removeFeature(feature, unlisten) {
-    const unregister = unlisten !== undefined ? unlisten : true;
-    const feature_uid = getUid(feature);
-    const extent = this.indexedFeaturesExtents_[feature_uid];
-    if (extent) {
-      const rBush = this.rBush_;
-      rBush.getInExtent(extent).forEach((node) => {
-        if (feature === node.feature || feature === node.intersectionFeature) {
-          rBush.remove(node);
-        }
-      });
-    }
-
-    if (unregister) {
-      unlistenByKey(this.featureChangeListenerKeys_[feature_uid]);
-      delete this.featureChangeListenerKeys_[feature_uid];
-    }
-  }
-
-  /**
-   * Remove the interaction from its current map and attach it to the new map.
-   * Subclasses may set up event handlers to get notified about changes to
-   * the map here.
-   * @param {import("../Map.js").default} map Map.
+   * @param {import("../Map.js").default|null} map Map.
    * @override
    */
   setMap(map) {
-    const currentMap = this.getMap();
-    const keys = this.featuresListenerKeys_;
-    let features = this.getFeatures_();
-    if (!Array.isArray(features)) {
-      features = features.getArray();
-    }
-
-    if (currentMap) {
-      keys.forEach(unlistenByKey);
-      keys.length = 0;
-      this.rBush_.clear();
-      Object.values(this.featureChangeListenerKeys_).forEach(unlistenByKey);
-      this.featureChangeListenerKeys_ = {};
-    }
+    this.snapshots_ = null;
     super.setMap(map);
-
-    if (map) {
-      if (this.features_) {
-        keys.push(
-          listen(
-            this.features_,
-            CollectionEventType.ADD,
-            /** @type {import("../events.js").ListenerFunction} */ (
-              this.handleFeatureAdd_.bind(this)
-            ),
-          ),
-          listen(
-            this.features_,
-            CollectionEventType.REMOVE,
-            /** @type {import("../events.js").ListenerFunction} */ (
-              this.handleFeatureRemove_.bind(this)
-            ),
-          ),
-        );
-      } else if (this.source_) {
-        keys.push(
-          listen(
-            this.source_,
-            VectorEventType.ADDFEATURE,
-            /** @type {import("../events.js").ListenerFunction} */ (
-              this.handleFeatureAdd_.bind(this)
-            ),
-          ),
-          listen(
-            this.source_,
-            VectorEventType.REMOVEFEATURE,
-            /** @type {import("../events.js").ListenerFunction} */ (
-              this.handleFeatureRemove_.bind(this)
-            ),
-          ),
-        );
-      }
-      for (const feature of features) {
-        this.addFeature(feature);
-      }
-    }
   }
 
   /**
@@ -809,14 +596,7 @@ class Snap extends PointerInteraction {
       projection,
     );
 
-    const segments = this.rBush_
-      .getInExtent(box)
-      .filter(
-        (segmentData) =>
-          this.filter_(segmentData.feature) &&
-          (!segmentData.intersectionFeature ||
-            this.filter_(segmentData.intersectionFeature)),
-      );
+    const segments = this.getSegments_(box, projection);
     const segmentsLength = segments.length;
     if (segmentsLength === 0) {
       return null;
@@ -854,17 +634,18 @@ class Snap extends PointerInteraction {
     if (this.vertex_ || this.intersection_) {
       for (let i = 0; i < segmentsLength; ++i) {
         const segmentData = segments[i];
-        const segmentGeometry = segmentData.feature.getGeometry();
-        if (segmentGeometry && segmentGeometry.getType() !== 'Circle') {
-          for (const vertex of segmentData.segment) {
-            const tempVertexCoord = fromUserCoordinate(vertex, projection);
-            const delta = squaredDistance(projectedCoordinate, tempVertexCoord);
+        if (!segmentData.viewCircle) {
+          for (let j = 0; j < segmentData.segment.length; ++j) {
+            const delta = squaredDistance(
+              projectedCoordinate,
+              segmentData.viewSegment[j],
+            );
             if (
               delta < minSquaredDistance &&
               ((this.intersection_ && segmentData.intersectionFeature) ||
                 (this.vertex_ && !segmentData.intersectionFeature))
             ) {
-              closestVertex = vertex;
+              closestVertex = segmentData.segment[j];
               minSquaredDistance = delta;
               closestFeature = segmentData.feature;
             }
@@ -881,36 +662,17 @@ class Snap extends PointerInteraction {
       for (let i = 0; i < segmentsLength; ++i) {
         let vertex = null;
         const segmentData = segments[i];
-        const segmentGeometry = segmentData.feature.getGeometry();
-        if (segmentGeometry && segmentGeometry.getType() === 'Circle') {
-          let circleGeometry = segmentGeometry;
-          const userProjection = getUserProjection();
-          if (userProjection) {
-            circleGeometry = circleGeometry
-              .clone()
-              .transform(userProjection, projection);
-          }
-          vertex = closestOnCircle(
-            projectedCoordinate,
-            /** @type {import("../geom/Circle.js").default} */ (circleGeometry),
-          );
-        } else {
-          const [segmentStart, segmentEnd] = segmentData.segment;
-          // points have only one coordinate
-          if (segmentEnd) {
-            tempSegment[0] = fromUserCoordinate(segmentStart, projection);
-            tempSegment[1] = fromUserCoordinate(segmentEnd, projection);
-            vertex = closestOnSegment(projectedCoordinate, tempSegment);
-          }
+        const {viewCircle, viewSegment} = segmentData;
+        if (viewCircle) {
+          vertex = closestOnCircle(projectedCoordinate, viewCircle);
+        } else if (viewSegment.length > 1) {
+          vertex = closestOnSegment(projectedCoordinate, viewSegment);
         }
         if (vertex) {
           const delta = squaredDistance(projectedCoordinate, vertex);
           if (delta < minSquaredDistance) {
             closestVertex = toUserCoordinate(vertex, projection);
-            closestSegment =
-              segmentGeometry && segmentGeometry.getType() === 'Circle'
-                ? null
-                : segmentData.segment;
+            closestSegment = viewCircle ? null : segmentData.segment;
             minSquaredDistance = delta;
             closestFeature = segmentData.feature;
           }
@@ -924,15 +686,6 @@ class Snap extends PointerInteraction {
     }
 
     return null;
-  }
-
-  /**
-   * @param {import("../Feature.js").default} feature Feature
-   * @private
-   */
-  updateFeature_(feature) {
-    this.removeFeature(feature, false);
-    this.addFeature(feature, false);
   }
 }
 

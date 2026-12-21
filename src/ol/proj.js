@@ -787,6 +787,40 @@ export function fromUserExtent(extent, destProjection) {
 }
 
 /**
+ * Return a geometry transformed into the user projection.  If no user projection
+ * is set, the original geometry is returned.
+ * @template {import("./geom/Geometry.js").default} T
+ * @param {T} geometry Input geometry.
+ * @param {ProjectionLike} sourceProjection The input geometry projection.
+ * @return {T} The input geometry in the user projection.
+ */
+export function toUserGeometry(geometry, sourceProjection) {
+  if (!userProjection) {
+    return geometry;
+  }
+  return /** @type {T} */ (
+    geometry.clone().transform(sourceProjection, userProjection)
+  );
+}
+
+/**
+ * Return a geometry transformed from the user projection.  If no user projection
+ * is set, the original geometry is returned.
+ * @template {import("./geom/Geometry.js").default} T
+ * @param {T} geometry Input geometry.
+ * @param {ProjectionLike} destProjection The destination projection.
+ * @return {T} The input geometry transformed.
+ */
+export function fromUserGeometry(geometry, destProjection) {
+  if (!userProjection) {
+    return geometry;
+  }
+  return /** @type {T} */ (
+    geometry.clone().transform(userProjection, destProjection)
+  );
+}
+
+/**
  * Return the resolution in user projection units per pixel. If no user projection
  * is set, or source or user projection are missing units, the original resolution
  * is returned.

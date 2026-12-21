@@ -14,6 +14,7 @@ import {
 } from './flat/interpolate.js';
 import {intersectsLineStringArray} from './flat/intersectsextent.js';
 import {lineStringLength} from './flat/length.js';
+import {shiftEnds} from './flat/segmentindex.js';
 import {douglasPeuckerArray} from './flat/simplify.js';
 
 /**
@@ -377,6 +378,25 @@ class MultiLineString extends SimpleGeometry {
     );
     this.flatCoordinates.length = ends.length === 0 ? 0 : ends[ends.length - 1];
     this.changed();
+  }
+
+  /**
+   * @protected
+   * @return {Array<number>} Ends.
+   * @override
+   */
+  getSegmentEnds() {
+    return this.getEnds();
+  }
+
+  /**
+   * @param {number} offset Flat offset.
+   * @param {number} delta Delta.
+   * @protected
+   * @override
+   */
+  shiftEnds(offset, delta) {
+    shiftEnds(this.ends_, offset, delta);
   }
 }
 

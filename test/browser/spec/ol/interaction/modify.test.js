@@ -4,7 +4,6 @@ import CollectionEventType from '../../../../../src/ol/CollectionEventType.js';
 import Feature from '../../../../../src/ol/Feature.js';
 import Map from '../../../../../src/ol/Map.js';
 import MapBrowserEvent from '../../../../../src/ol/MapBrowserEvent.js';
-import ObjectEventType from '../../../../../src/ol/ObjectEventType.js';
 import View from '../../../../../src/ol/View.js';
 import EventType from '../../../../../src/ol/events/EventType.js';
 import {
@@ -173,49 +172,24 @@ describe('ol.interaction.Modify', function () {
   }
 
   describe('constructor', function () {
-    it('adds features to the RTree', function () {
-      const feature = new Feature(new Point([0, 0]));
-      const features = new Collection([feature]);
-      const modify = new Modify({
-        features: features,
-      });
-      const rbushEntries = modify.rBush_.getAll();
-      assert.strictEqual(rbushEntries.length, 1);
-      assert.strictEqual(rbushEntries[0].feature, feature);
-    });
-
     it('accepts feature without geometry', function () {
       const feature = new Feature();
-      const features = new Collection([feature]);
-      const modify = new Modify({
-        features: features,
-      });
-      let rbushEntries = modify.rBush_.getAll();
-      assert.strictEqual(rbushEntries.length, 0);
-
+      const modify = new Modify({features: new Collection([feature])});
+      map.addInteraction(modify);
       feature.setGeometry(new Point([0, 10]));
-      rbushEntries = modify.rBush_.getAll();
-      assert.strictEqual(rbushEntries.length, 1);
-      assert.strictEqual(rbushEntries[0].feature, feature);
+      simulateEvent('pointermove', 0, -10, null, 0);
+      assert.notEqual(modify.vertexFeature_, null);
     });
 
     it('accepts a source', function () {
-      const feature = new Feature(new Point([0, 0]));
-      const source = new VectorSource({features: [feature]});
       const modify = new Modify({source: source});
-      const rbushEntries = modify.rBush_.getAll();
-      assert.strictEqual(rbushEntries.length, 1);
-      assert.strictEqual(rbushEntries[0].feature, feature);
+      map.addInteraction(modify);
+      simulateEvent('pointermove', 0, 0, null, 0);
+      assert.notEqual(modify.vertexFeature_, null);
     });
 
     it('accepts a hitDetection option', function () {
-      const feature = new Feature(new Point([0, 0]));
-      const source = new VectorSource({features: [feature]});
-      const layer = new VectorLayer({source: source});
       const modify = new Modify({hitDetection: layer, source: source});
-      const rbushEntries = modify.rBush_.getAll();
-      assert.strictEqual(rbushEntries.length, 1);
-      assert.strictEqual(rbushEntries[0].feature, feature);
       assert.strictEqual(modify.hitDetection_, layer);
     });
 
@@ -1363,102 +1337,30 @@ describe('ol.interaction.Modify', function () {
   });
 
   describe('handle feature change', function () {
-    let getModifyListeners;
-
-    beforeEach(function () {
-      getModifyListeners = function (feature, modify) {
-        const listeners = feature.listeners_['change'];
-        const candidates = Object.values(modify);
-        return listeners.filter(function (listener) {
-          return candidates.includes(listener);
-        });
-      };
-    });
-
-    it('updates circle segment data', function () {
+    it('follows circle changes', function () {
       const feature = new Feature(new Circle([10, 10], 20));
-      features.length = 0;
-      features.push(feature);
-
-      const modify = new Modify({
-        features: new Collection(features),
-      });
+      const modify = new Modify({features: new Collection([feature])});
       map.addInteraction(modify);
-
-      let listeners;
-
-      listeners = getModifyListeners(feature, modify);
-      assert.lengthOf(listeners, 1);
-
-      let firstSegmentData;
-
-      firstSegmentData = modify.rBush_.forEachInExtent(
-        [0, 0, 5, 5],
-        function (node) {
-          return node;
-        },
+      feature.getGeometry().setCenter([-50, 30]);
+      simulateEvent('pointermove', -50, -30, null, 0);
+      assert.deepEqual(
+        modify.vertexFeature_.getGeometry().getCoordinates(),
+        [-50, 30],
       );
-      assert.deepEqual(firstSegmentData.segment[0], [10, 10]);
-      assert.deepEqual(firstSegmentData.segment[1], [10, 10]);
-
-      const center = feature.getGeometry().getCenter();
-      center[0] = 1;
-      center[1] = 1;
-      feature.getGeometry().setCenter(center);
-
-      firstSegmentData = modify.rBush_.forEachInExtent(
-        [0, 0, 5, 5],
-        function (node) {
-          return node;
-        },
-      );
-      assert.deepEqual(firstSegmentData.segment[0], [1, 1]);
-      assert.deepEqual(firstSegmentData.segment[1], [1, 1]);
-
-      listeners = getModifyListeners(feature, modify);
-      assert.lengthOf(listeners, 1);
     });
 
-    it('updates polygon segment data', function () {
-      const modify = new Modify({
-        features: new Collection(features),
-      });
+    it('follows polygon changes', function () {
+      const modify = new Modify({features: new Collection(features)});
       map.addInteraction(modify);
-
-      const feature = features[0];
-      let listeners;
-
-      listeners = getModifyListeners(feature, modify);
-      assert.lengthOf(listeners, 1);
-
-      let firstSegmentData;
-
-      firstSegmentData = modify.rBush_.forEachInExtent(
-        [0, 0, 5, 5],
-        function (node) {
-          return node;
-        },
+      const geometry = features[0].getGeometry();
+      const coordinates = geometry.getCoordinates();
+      coordinates[0][0] = [-20, -20];
+      geometry.setCoordinates(coordinates);
+      simulateEvent('pointermove', -20, 20, null, 0);
+      assert.deepEqual(
+        modify.vertexFeature_.getGeometry().getCoordinates(),
+        [-20, -20],
       );
-      assert.deepEqual(firstSegmentData.segment[0], [0, 0]);
-      assert.deepEqual(firstSegmentData.segment[1], [10, 20]);
-
-      const coordinates = feature.getGeometry().getCoordinates();
-      const firstVertex = coordinates[0][0];
-      firstVertex[0] = 1;
-      firstVertex[1] = 1;
-      feature.getGeometry().setCoordinates(coordinates);
-
-      firstSegmentData = modify.rBush_.forEachInExtent(
-        [0, 0, 5, 5],
-        function (node) {
-          return node;
-        },
-      );
-      assert.deepEqual(firstSegmentData.segment[0], [1, 1]);
-      assert.deepEqual(firstSegmentData.segment[1], [10, 20]);
-
-      listeners = getModifyListeners(feature, modify);
-      assert.lengthOf(listeners, 1);
     });
   });
 
@@ -1854,139 +1756,52 @@ describe('ol.interaction.Modify', function () {
     it('are removed on dispose() when source is provided', function () {
       source.clear();
       source.addFeature(lineFeature);
-      modify = new Modify({
-        source,
-        filter: (feature) => {
-          return feature.get('someProp') !== 'disqualifyingPropValue';
-        },
-      });
+      modify = new Modify({source});
       map.addInteraction(modify);
-
-      //modify was constructed with a source containing only lineFeature
-      let listeners = getListeners(EventType.CHANGE, lineFeature, modify);
-      assert.equal(listeners.length, 1);
-      //propertychange event handler won't be registered unless a filter function
-      // is provided.  In this case it was.
-      listeners = getListeners(
-        ObjectEventType.PROPERTYCHANGE,
-        lineFeature,
-        modify,
+      assert.lengthOf(getListeners(EventType.CHANGE, lineFeature, modify), 0);
+      assert.lengthOf(
+        getListeners(VectorEventType.ADDFEATURE, source, modify),
+        1,
       );
-      assert.equal(listeners.length, 1);
-      listeners = getListeners(VectorEventType.ADDFEATURE, source, modify);
-      assert.equal(listeners.length, 1);
-      listeners = getListeners(VectorEventType.REMOVEFEATURE, source, modify);
-      assert.equal(listeners.length, 1);
-
-      const newFeature = lineFeature.clone();
-      source.addFeature(newFeature);
-      listeners = getListeners(
-        ObjectEventType.PROPERTYCHANGE,
-        newFeature,
-        modify,
+      assert.lengthOf(
+        getListeners(VectorEventType.REMOVEFEATURE, source, modify),
+        1,
       );
-      assert.equal(listeners.length, 1);
-      listeners = getListeners(EventType.CHANGE, newFeature, modify);
-      assert.equal(listeners.length, 1);
 
       modify.dispose();
-      listeners = getListeners(
-        ObjectEventType.PROPERTYCHANGE,
-        lineFeature,
-        modify,
+      assert.lengthOf(
+        getListeners(VectorEventType.ADDFEATURE, source, modify),
+        0,
       );
-      assert.equal(listeners.length, 0);
-      listeners = getListeners(EventType.CHANGE, lineFeature, modify);
-      assert.equal(listeners.length, 0);
-      listeners = getListeners(
-        ObjectEventType.PROPERTYCHANGE,
-        newFeature,
-        modify,
+      assert.lengthOf(
+        getListeners(VectorEventType.REMOVEFEATURE, source, modify),
+        0,
       );
-      assert.equal(listeners.length, 0);
-      listeners = getListeners(EventType.CHANGE, newFeature, modify);
-      assert.equal(listeners.length, 0);
-      listeners = getListeners(VectorEventType.ADDFEATURE, source, modify);
-      assert.equal(listeners.length, 0);
-      listeners = getListeners(VectorEventType.REMOVEFEATURE, source, modify);
-      assert.equal(listeners.length, 0);
     });
 
     it('are removed on dispose() when feature collection is provided', function () {
-      const featureCollection = new Collection();
-      featureCollection.push(lineFeature);
-
-      modify = new Modify({
-        features: featureCollection,
-        filter: (feature) => {
-          return feature.get('someProp') !== 'disqualifyingPropValue';
-        },
-      });
+      const featureCollection = new Collection([lineFeature]);
+      modify = new Modify({features: featureCollection});
       map.addInteraction(modify);
-
-      let listeners = getListeners(EventType.CHANGE, lineFeature, modify);
-      assert.equal(listeners.length, 1);
-      //propertychange event handler won't be registered unless a filter function
-      // is provided.  In this case it was.
-      listeners = getListeners(
-        ObjectEventType.PROPERTYCHANGE,
-        lineFeature,
-        modify,
+      assert.lengthOf(getListeners(EventType.CHANGE, lineFeature, modify), 0);
+      assert.lengthOf(
+        getListeners(CollectionEventType.ADD, featureCollection, modify),
+        1,
       );
-      assert.equal(listeners.length, 1);
-      listeners = getListeners(
-        CollectionEventType.ADD,
-        featureCollection,
-        modify,
+      assert.lengthOf(
+        getListeners(CollectionEventType.REMOVE, featureCollection, modify),
+        1,
       );
-      assert.equal(listeners.length, 1);
-      listeners = getListeners(
-        CollectionEventType.REMOVE,
-        featureCollection,
-        modify,
-      );
-      assert.equal(listeners.length, 1);
-
-      const newFeature = lineFeature.clone();
-      featureCollection.push(newFeature);
-      listeners = getListeners(
-        ObjectEventType.PROPERTYCHANGE,
-        newFeature,
-        modify,
-      );
-      assert.equal(listeners.length, 1);
-      listeners = getListeners(EventType.CHANGE, newFeature, modify);
-      assert.equal(listeners.length, 1);
 
       modify.dispose();
-      listeners = getListeners(
-        ObjectEventType.PROPERTYCHANGE,
-        lineFeature,
-        modify,
+      assert.lengthOf(
+        getListeners(CollectionEventType.ADD, featureCollection, modify),
+        0,
       );
-      assert.equal(listeners.length, 0);
-      listeners = getListeners(EventType.CHANGE, lineFeature, modify);
-      assert.equal(listeners.length, 0);
-      listeners = getListeners(
-        ObjectEventType.PROPERTYCHANGE,
-        newFeature,
-        modify,
+      assert.lengthOf(
+        getListeners(CollectionEventType.REMOVE, featureCollection, modify),
+        0,
       );
-      assert.equal(listeners.length, 0);
-      listeners = getListeners(EventType.CHANGE, newFeature, modify);
-      assert.equal(listeners.length, 0);
-      listeners = getListeners(
-        CollectionEventType.ADD,
-        featureCollection,
-        modify,
-      );
-      assert.equal(listeners.length, 0);
-      listeners = getListeners(
-        CollectionEventType.REMOVE,
-        featureCollection,
-        modify,
-      );
-      assert.equal(listeners.length, 0);
     });
   });
 
@@ -2569,6 +2384,77 @@ describe('ol.interaction.Modify', function () {
         .getGeometry()
         .getCoordinates()[0][0];
       assert.deepEqual(finalCoords[0], finalCoords[finalCoords.length - 1]);
+    });
+  });
+
+  it('does not show a vertex for a feature added at the last tap', () => {
+    const collection = new Collection();
+    const modify = new Modify({features: collection});
+    map.addInteraction(modify);
+    simulateEvent('pointerdown', 30, 0, null, 0);
+    simulateEvent('pointerup', 30, 0, null, 0);
+    collection.push(new Feature(new Point([30, 0])));
+
+    assert.strictEqual(modify.vertexFeature_, null);
+  });
+
+  describe('with useGeographic()', () => {
+    /** @type {LineString} */
+    let line;
+    /** @type {Modify} */
+    let modify;
+    beforeEach(() => {
+      useGeographic();
+      map.setView(new View({center: [10, 10], resolution: 1000}));
+      map.renderSync();
+      line = new LineString([
+        [9, 10],
+        [11, 10],
+      ]);
+      modify = new Modify({features: new Collection([new Feature(line)])});
+      map.addInteraction(modify);
+    });
+
+    it('inserts a vertex on a horizontal edge', () => {
+      simulateEvent('pointermove', 20, 0, null, 0);
+      simulateEvent('pointerdown', 20, 0, null, 0);
+      simulateEvent('pointerdrag', 20, 30, null, 0);
+      simulateEvent('pointerup', 20, 30, null, 0);
+
+      assert.lengthOf(line.getCoordinates(), 3);
+    });
+
+    it('keeps the exact coordinate of a snapped vertex', () => {
+      const vertex = [10.123456789, 10.3456789];
+      map.addInteraction(
+        new Snap({features: new Collection([new Feature(new Point(vertex))])}),
+      );
+      const [startX, startY] = map.getPixelFromCoordinate([9, 10]);
+      const [endX, endY] = map.getPixelFromCoordinate(vertex);
+      const start = [startX - width / 2, startY - height / 2];
+      const end = [endX - width / 2, endY - height / 2];
+      simulateEvent('pointermove', ...start, null, 0);
+      simulateEvent('pointerdown', ...start, null, 0);
+      simulateEvent('pointerdrag', ...end, null, 0);
+      simulateEvent('pointerup', ...end, null, 0);
+
+      assert.deepEqual(line.getCoordinates(), [vertex, [11, 10]]);
+    });
+
+    it('returns the exact coordinate of an existing vertex', () => {
+      const vertex = [10.123456789, 10.3456789];
+      line.setCoordinates([vertex, [11, 10]]);
+      const [x, y] = map.getPixelFromCoordinate(vertex);
+      simulateEvent('pointermove', x - width / 2, y - height / 2, null, 0);
+
+      assert.deepEqual(modify.getPoint(), vertex);
+    });
+
+    it('inserts and removes a vertex programmatically', () => {
+      assert.isTrue(modify.insertPoint([10, 10]));
+      assert.approximately(modify.getPoint()[1], 10, 1e-9);
+      assert.isTrue(modify.removePoint([10, 10]));
+      assert.lengthOf(line.getCoordinates(), 2);
     });
   });
 });

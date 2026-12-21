@@ -16,6 +16,7 @@ import {inflateCoordinatesArray} from './flat/inflate.js';
 import {getInteriorPointOfArray} from './flat/interiorpoint.js';
 import {intersectsLinearRingArray} from './flat/intersectsextent.js';
 import {linearRingsAreOriented, orientLinearRings} from './flat/orient.js';
+import {shiftEnds} from './flat/segmentindex.js';
 import {quantizeArray} from './flat/simplify.js';
 
 /**
@@ -412,6 +413,25 @@ class Polygon extends SimpleGeometry {
     );
     this.flatCoordinates.length = ends.length === 0 ? 0 : ends[ends.length - 1];
     this.changed();
+  }
+
+  /**
+   * @protected
+   * @return {Array<number>} Ends.
+   * @override
+   */
+  getSegmentEnds() {
+    return this.getEnds();
+  }
+
+  /**
+   * @param {number} offset Flat offset.
+   * @param {number} delta Delta.
+   * @protected
+   * @override
+   */
+  shiftEnds(offset, delta) {
+    shiftEnds(this.ends_, offset, delta);
   }
 }
 

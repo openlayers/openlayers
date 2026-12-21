@@ -5,17 +5,13 @@ import Collection from '../Collection.js';
 import CollectionEventType from '../CollectionEventType.js';
 import Feature from '../Feature.js';
 import MapBrowserEventType from '../MapBrowserEventType.js';
-import ObjectEventType from '../ObjectEventType.js';
-import {equals} from '../array.js';
 import {
   closestOnSegment,
   distance as coordinateDistance,
   equals as coordinatesEqual,
   squaredDistance as squaredCoordinateDistance,
-  squaredDistanceToSegment,
 } from '../coordinate.js';
 import Event from '../events/Event.js';
-import EventType from '../events/EventType.js';
 import {
   altKeyOnly,
   always,
@@ -26,21 +22,21 @@ import {
 import {
   boundingExtent,
   buffer as bufferExtent,
-  createOrUpdateFromCoordinate as createExtent,
+  containsXY,
+  intersects,
 } from '../extent.js';
+import Circle from '../geom/Circle.js';
 import Point from '../geom/Point.js';
-import {fromCircle} from '../geom/Polygon.js';
 import VectorLayer from '../layer/Vector.js';
 import {
   fromUserCoordinate,
-  fromUserExtent,
-  getUserProjection,
+  fromUserGeometry,
   toUserCoordinate,
   toUserExtent,
+  toUserGeometry,
 } from '../proj.js';
 import VectorSource from '../source/Vector.js';
 import VectorEventType from '../source/VectorEventType.js';
-import RBush from '../structs/RBush.js';
 import {createEditingStyle} from '../style/Style.js';
 import {getUid} from '../util.js';
 import PointerInteraction from './Pointer.js';
@@ -65,10 +61,6 @@ const CIRCLE_CENTER_INDEX = 0;
  */
 const CIRCLE_CIRCUMFERENCE_INDEX = 1;
 
-const tempExtent = [0, 0, 0, 0];
-/** @type {Array<import("../coordinate.js").Coordinate>} */
-const tempSegment = [];
-
 /**
  * @enum {string}
  */
@@ -88,13 +80,17 @@ const ModifyEventType = {
 };
 
 /**
+ * A segment of a geometry, found when it is needed. For a circle, `start` is
+ * {@link CIRCLE_CENTER_INDEX} or {@link CIRCLE_CIRCUMFERENCE_INDEX}.
  * @typedef {Object} SegmentData
- * @property {Array<number>} [depth] Depth.
  * @property {Feature} feature Feature.
  * @property {import("../geom/SimpleGeometry.js").default} geometry Geometry.
- * @property {number} [index] Index.
- * @property {Array<Array<number>>} segment Segment.
- * @property {Array<SegmentData>} [featureSegments] FeatureSegments.
+ * @property {number} start Flat offset of the first vertex.
+ * @property {number} end Flat offset of the second vertex.
+ * @property {number} partStart Flat offset where the line or ring starts.
+ * @property {number} partEnd Flat offset where the line or ring ends.
+ * @property {Array<Array<number>>} segment Segment in the view projection.
+ * @property {Circle} [circle] Circle in the view projection. Only set for the circumference.
  */
 
 /**
@@ -111,7 +107,6 @@ const ModifyEventType = {
  * @typedef {Object} SegmentsByFeature
  * @property {SegmentData} [right] Right segment.
  * @property {SegmentData} [left] Left segment.
- * @property {number} [index] Index.
  */
 
 /**
@@ -176,36 +171,8 @@ const ModifyEventType = {
  * considered equal for vertex matching purposes. By default, all coordinate
  * dimensions are compared. This is useful when features have mixed coordinate
  * dimensions (e.g., XY and XYZ) but should still be treated as sharing vertices
- * at the same 2D position.
+ * at the same 2D position. The coordinates are in the view projection.
  */
-
-/**
- * @param {*} coordinates The coordinates.
- * @param {*} geometryType The geometry type.
- * @param {Array<number>|undefined} depth The depth.
- * @return {Array<import("../coordinate.js").Coordinate>|undefined} Coordinates at the given depth.
- */
-function getCoordinatesArray(coordinates, geometryType, depth) {
-  let coordinatesArray;
-  switch (geometryType) {
-    case 'LineString':
-      coordinatesArray = coordinates;
-      break;
-    case 'MultiLineString':
-    case 'Polygon':
-      coordinatesArray = coordinates[/** @type {Array<number>} */ (depth)[0]];
-      break;
-    case 'MultiPolygon':
-      coordinatesArray =
-        coordinates[/** @type {Array<number>} */ (depth)[1]][
-          /** @type {Array<number>} */ (depth)[0]
-        ];
-      break;
-    default:
-    // pass
-  }
-  return coordinatesArray;
-}
 
 /**
  * @classdesc
@@ -292,9 +259,6 @@ class Modify extends PointerInteraction {
     this.handleExternalCollectionRemove_ =
       this.handleExternalCollectionRemove_.bind(this);
 
-    /** @private */
-    this.handleFeatureChange_ = this.handleFeatureChange_.bind(this);
-
     /***
      * @type {ModifyOnSignature<import("../events.js").EventsKey>}
      */
@@ -349,6 +313,13 @@ class Modify extends PointerInteraction {
     this.vertexFeature_ = null;
 
     /**
+     * Coordinate of the editing vertex in the view projection.
+     * @type {import("../coordinate.js").Coordinate}
+     * @private
+     */
+    this.vertex_ = [0, 0];
+
+    /**
      * Segments intersecting {@link this.vertexFeature_} by segment uid.
      * @type {Object<string, boolean>|null}
      * @private
@@ -356,6 +327,14 @@ class Modify extends PointerInteraction {
     this.vertexSegments_ = null;
 
     /**
+     * Coordinate of the current pointer event in the view projection.
+     * @type {import("../coordinate.js").Coordinate}
+     * @private
+     */
+    this.pointerCoordinate_ = [0, 0];
+
+    /**
+     * Coordinate of the last pointer move in the view projection.
      * @type {import("../coordinate.js").Coordinate}
      * @private
      */
@@ -376,13 +355,6 @@ class Modify extends PointerInteraction {
     this.featuresBeingModified_ = null;
 
     /**
-     * Segment RTree for each layer
-     * @type {RBush<SegmentData>}
-     * @private
-     */
-    this.rBush_ = new RBush();
-
-    /**
      * @type {number}
      * @private
      */
@@ -394,14 +366,6 @@ class Modify extends PointerInteraction {
      * @private
      */
     this.snappedToVertex_ = false;
-
-    /**
-     * Indicate whether the interaction is currently changing a feature's
-     * coordinates.
-     * @type {boolean}
-     * @private
-     */
-    this.changingFeature_ = false;
 
     /**
      * @type {Array<DragSegment>}
@@ -423,26 +387,6 @@ class Modify extends PointerInteraction {
       updateWhileAnimating: true,
       updateWhileInteracting: true,
     });
-
-    /**
-     * @const
-     * @private
-     * @type {!Object<string, function(Feature, import("../geom/Geometry.js").default): void>}
-     */
-    this.SEGMENT_WRITERS_ =
-      /** @type {!Object<string, function(Feature, import("../geom/Geometry.js").default): void>} */ (
-        /** @type {unknown} */ ({
-          Point: this.writePointGeometry_.bind(this),
-          LineString: this.writeLineStringGeometry_.bind(this),
-          LinearRing: this.writeLineStringGeometry_.bind(this),
-          Polygon: this.writePolygonGeometry_.bind(this),
-          MultiPoint: this.writeMultiPointGeometry_.bind(this),
-          MultiLineString: this.writeMultiLineStringGeometry_.bind(this),
-          MultiPolygon: this.writeMultiPolygonGeometry_.bind(this),
-          Circle: this.writeCircleGeometry_.bind(this),
-          GeometryCollection: this.writeGeometryCollectionGeometry_.bind(this),
-        })
-      );
 
     /**
      * @type {VectorSource|null}
@@ -482,14 +426,6 @@ class Modify extends PointerInteraction {
     this.hitDetection_ = null;
 
     /**
-     * Useful for performance optimization
-     * @private
-     * @type boolean
-     */
-    this.filterFunctionWasSupplied_ =
-      options.filter != undefined ? true : false;
-
-    /**
      * @private
      * @type {FilterFunction}
      */
@@ -508,11 +444,12 @@ class Modify extends PointerInteraction {
         'The modify interaction requires features collection or a source',
       );
     }
-    /** @type {Array<Feature>} */
-    let features;
+    /**
+     * @type {Collection<Feature>|null}
+     * @private
+     */
+    this.featuresCollection_ = options.features || null;
     if (options.features) {
-      features = options.features.getArray();
-      //setup listeners on external features collection and features
       options.features.addEventListener(
         CollectionEventType.ADD,
         /** @type {import("../events.js").Listener} */ (
@@ -525,13 +462,8 @@ class Modify extends PointerInteraction {
           this.handleExternalCollectionRemove_
         ),
       );
-      //keep ref for unsubscribe on dispose
-      /** @type {Collection<Feature>} */
-      this.featuresCollection_ = options.features;
     } else {
       const source = /** @type {VectorSource} */ (options.source);
-      features = source.getFeatures();
-      //setup listeners on external source and features
       source.addEventListener(
         VectorEventType.ADDFEATURE,
         /** @type {import("../events.js").Listener} */ (this.handleSourceAdd_),
@@ -542,42 +474,12 @@ class Modify extends PointerInteraction {
           this.handleSourceRemove_
         ),
       );
-      //keep ref for unsubscribe on dispose
       this.source_ = source;
     }
-    features.forEach((feature) => {
-      //any modification to the feature requires filter to be re-run
-      feature.addEventListener(
-        EventType.CHANGE,
-        /** @type {import("../events.js").Listener} */ (
-          this.handleFeatureChange_
-        ),
-      );
-      //prop change handler is only to re-run the filter
-      if (this.filterFunctionWasSupplied_) {
-        feature.addEventListener(
-          ObjectEventType.PROPERTYCHANGE,
-          /** @type {import("../events.js").Listener} */ (
-            this.handleFeatureChange_
-          ),
-        );
-      }
-    });
 
     if (options.hitDetection) {
       this.hitDetection_ = options.hitDetection;
     }
-
-    /**
-     * Internal features array.  When adding or removing features, be sure to use
-     * addFeature_()/removeFeature_() so that the segment index is adjusted.
-     * @type {Array<Feature>}
-     * @private
-     */
-    this.features_ = [];
-    features
-      .filter(this.filter_)
-      .forEach((feature) => this.addFeature_(feature));
 
     /**
      * @type {import("../MapBrowserEvent.js").default|null}
@@ -586,7 +488,7 @@ class Modify extends PointerInteraction {
     this.lastPointerEvent_ = null;
 
     /**
-     * Delta (x, y in map units) between matched rtree vertex and pointer vertex.
+     * Delta (x, y in the view projection) between matched vertex and pointer vertex.
      * @type {Array<number>}
      * @private
      */
@@ -620,23 +522,110 @@ class Modify extends PointerInteraction {
   }
 
   /**
-   * Called when a feature is added to the internal features collection
+   * @return {import("../proj/Projection.js").default} View projection.
+   * @private
+   */
+  getViewProjection_() {
+    return /** @type {import("../Map.js").default} */ (this.getMap())
+      .getView()
+      .getProjection();
+  }
+
+  /**
+   * The features that may be modified and whose extent intersects the extent.
+   * @param {import("../extent.js").Extent} extent Extent.
+   * @return {Array<Feature>} Features.
+   * @private
+   */
+  getFeaturesInExtent_(extent) {
+    const features = this.source_
+      ? this.source_.getFeaturesInExtent(extent)
+      : /** @type {Collection<Feature>} */ (this.featuresCollection_)
+          .getArray()
+          .filter((feature) => {
+            const geometry = feature.getGeometry();
+            return (
+              !!geometry &&
+              (geometry.getType() === 'Circle' ||
+                intersects(extent, geometry.getExtent()))
+            );
+          });
+    return features.filter(this.filter_);
+  }
+
+  /**
+   * @param {import("../Feature.js").FeatureLike} feature Feature.
+   * @return {boolean} The feature may be modified.
+   * @private
+   */
+  isModifiable_(feature) {
+    if (!(feature instanceof Feature) || !this.filter_(feature)) {
+      return false;
+    }
+    return this.source_
+      ? this.source_.hasFeature(feature)
+      : /** @type {Collection<Feature>} */ (this.featuresCollection_)
+          .getArray()
+          .includes(feature);
+  }
+
+  /**
+   * The segments of modifiable features close to a coordinate.
+   * @param {import("../coordinate.js").Coordinate} coordinate Coordinate in the view projection.
+   * @return {Array<SegmentData>} Segments.
+   * @private
+   */
+  getSegmentsAtCoordinate_(coordinate) {
+    const view = /** @type {import("../Map.js").default} */ (
+      this.getMap()
+    ).getView();
+    const projection = view.getProjection();
+    const viewExtent = bufferExtent(
+      boundingExtent([coordinate]),
+      /** @type {number} */ (view.getResolution()) *
+        Math.max(this.pixelTolerance_, 1),
+    );
+    const extent = toUserExtent(viewExtent, projection);
+    /** @type {Array<SegmentData>} */
+    const segments = [];
+    for (const feature of this.getFeaturesInExtent_(extent)) {
+      addSegments(
+        segments,
+        feature,
+        feature.getGeometry(),
+        extent,
+        viewExtent,
+        projection,
+      );
+    }
+    return segments;
+  }
+
+  /**
+   * Updates the vertex after features were added or removed.
+   * @private
+   */
+  handleFeaturesChange_() {
+    const map = this.getMap();
+    if (
+      map &&
+      map.isRendered() &&
+      this.getActive() &&
+      !this.handlingDownUpSequence
+    ) {
+      this.handlePointerAtPixel_(this.lastCoordinate_);
+    }
+  }
+
+  /**
    * @param {Feature} feature Feature.
    * @private
    */
-  addFeature_(feature) {
-    this.features_.push(feature);
-    const geometry = feature.getGeometry();
-    if (geometry) {
-      const writer = this.SEGMENT_WRITERS_[geometry.getType()];
-      if (writer) {
-        writer(feature, geometry);
-      }
-    }
-    const map = this.getMap();
-    if (map && map.isRendered() && this.getActive()) {
-      this.handlePointerAtPixel_(this.lastCoordinate_);
-    }
+  handleFeatureRemove_(feature) {
+    this.dragSegments_ = this.dragSegments_.filter(
+      ([segmentData]) => segmentData.feature !== feature,
+    );
+    this.handleFeaturesChange_();
   }
 
   /**
@@ -665,54 +654,6 @@ class Modify extends PointerInteraction {
           ),
         );
       }
-    }
-  }
-
-  /**
-   * Removes a feature from the internal features collection and updates internal state
-   * accordingly.
-   * @param {Feature} feature Feature.
-   * @private
-   */
-  removeFeature_(feature) {
-    const itemIndex = this.features_.indexOf(feature);
-    this.features_.splice(itemIndex, 1);
-    this.removeFeatureSegmentData_(feature);
-    // Remove the vertex feature if the collection of candidate features is empty.
-    if (this.vertexFeature_ && this.features_.length === 0) {
-      /** @type {VectorSource} */ (this.overlay_.getSource()).removeFeature(
-        this.vertexFeature_,
-      );
-      this.vertexFeature_ = null;
-    }
-  }
-
-  /**
-   * @param {Feature} feature Feature.
-   * @private
-   */
-  removeFeatureSegmentData_(feature) {
-    const rBush = this.rBush_;
-    /** @type {Array<SegmentData>} */
-    const nodesToRemove = [];
-    rBush.forEach(
-      /**
-       * @param {SegmentData} node RTree node.
-       */
-      function (node) {
-        if (feature === node.feature) {
-          nodesToRemove.push(node);
-        }
-      },
-    );
-    for (let i = nodesToRemove.length - 1; i >= 0; --i) {
-      const nodeToRemove = nodesToRemove[i];
-      for (let j = this.dragSegments_.length - 1; j >= 0; --j) {
-        if (this.dragSegments_[j][0] === nodeToRemove) {
-          this.dragSegments_.splice(j, 1);
-        }
-      }
-      rBush.remove(nodeToRemove);
     }
   }
 
@@ -759,9 +700,8 @@ class Modify extends PointerInteraction {
    * @private
    */
   handleSourceAdd_(event) {
-    const feature = event.feature;
-    if (feature) {
-      this.externalAddFeatureHandler_(feature);
+    if (event.feature) {
+      this.handleFeaturesChange_();
     }
   }
 
@@ -772,7 +712,7 @@ class Modify extends PointerInteraction {
   handleSourceRemove_(event) {
     const feature = event.feature;
     if (feature) {
-      this.externalRemoveFeatureHandler_(feature);
+      this.handleFeatureRemove_(feature);
     }
   }
 
@@ -781,9 +721,8 @@ class Modify extends PointerInteraction {
    * @private
    */
   handleExternalCollectionAdd_(event) {
-    const feature = event.element;
-    if (feature) {
-      this.externalAddFeatureHandler_(feature);
+    if (event.element) {
+      this.handleFeaturesChange_();
     }
   }
 
@@ -794,298 +733,27 @@ class Modify extends PointerInteraction {
   handleExternalCollectionRemove_(event) {
     const feature = event.element;
     if (feature) {
-      this.externalRemoveFeatureHandler_(feature);
+      this.handleFeatureRemove_(feature);
     }
   }
 
   /**
-   * Common handler for event signaling addition of feature to the supplied features source
-   * or collection.
-   * @param {Feature} feature Feature.
-   */
-  externalAddFeatureHandler_(feature) {
-    feature.addEventListener(
-      EventType.CHANGE,
-      /** @type {import("../events.js").Listener} */ (
-        this.handleFeatureChange_
-      ),
-    );
-    //prop change handler is only for reapplying the filter
-    if (this.filterFunctionWasSupplied_) {
-      feature.addEventListener(
-        ObjectEventType.PROPERTYCHANGE,
-        /** @type {import("../events.js").Listener} */ (
-          this.handleFeatureChange_
-        ),
-      );
-    }
-    if (this.filter_(feature)) {
-      this.addFeature_(feature);
-    }
-  }
-
-  /**
-   * Common handler for event signaling removal of feature from the supplied features source
-   * or collection.
-   * @param {Feature} feature Feature.
-   */
-  externalRemoveFeatureHandler_(feature) {
-    feature.removeEventListener(
-      EventType.CHANGE,
-      /** @type {import("../events.js").Listener} */ (
-        this.handleFeatureChange_
-      ),
-    );
-    if (this.filterFunctionWasSupplied_) {
-      feature.removeEventListener(
-        ObjectEventType.PROPERTYCHANGE,
-        /** @type {import("../events.js").Listener} */ (
-          this.handleFeatureChange_
-        ),
-      );
-    }
-    this.removeFeature_(feature);
-  }
-
-  /**
-   * Listener for features in external source or features collection.  Ensures the feature filter
-   * is re-run and segment data is updated.
-   * @param {import("../events/Event.js").default | import("../Object.js").ObjectEvent} evt Event.
-   * @private
-   */
-  handleFeatureChange_(evt) {
-    if (!this.changingFeature_) {
-      const feature = /** @type {Feature} */ (evt.target);
-      this.removeFeature_(feature);
-      //safe to remove handler on a feature if there isn't one, but need to apply the filter
-      // before adding the feature.
-      this.filter_(feature) && this.addFeature_(feature);
-    }
-  }
-
-  /**
-   * @param {Feature} feature Feature
-   * @param {Point} geometry Geometry.
-   * @private
-   */
-  writePointGeometry_(feature, geometry) {
-    const coordinates = geometry.getCoordinates();
-
-    /** @type {SegmentData} */
-    const segmentData = {
-      feature: feature,
-      geometry: geometry,
-      segment: [coordinates, coordinates],
-    };
-
-    this.rBush_.insert(geometry.getExtent(), segmentData);
-  }
-
-  /**
-   * @param {Feature} feature Feature
-   * @param {import("../geom/MultiPoint.js").default} geometry Geometry.
-   * @private
-   */
-  writeMultiPointGeometry_(feature, geometry) {
-    const points = geometry.getCoordinates();
-    for (let i = 0, ii = points.length; i < ii; ++i) {
-      const coordinates = points[i];
-
-      /** @type {SegmentData} */
-      const segmentData = {
-        feature: feature,
-        geometry: geometry,
-        depth: [i],
-        index: i,
-        segment: [coordinates, coordinates],
-      };
-
-      this.rBush_.insert(geometry.getExtent(), segmentData);
-    }
-  }
-
-  /**
-   * @param {Feature} feature Feature
-   * @param {import("../geom/LineString.js").default} geometry Geometry.
-   * @private
-   */
-  writeLineStringGeometry_(feature, geometry) {
-    const coordinates = geometry.getCoordinates();
-    for (let i = 0, ii = coordinates.length - 1; i < ii; ++i) {
-      const segment = coordinates.slice(i, i + 2);
-
-      /** @type {SegmentData} */
-      const segmentData = {
-        feature: feature,
-        geometry: geometry,
-        index: i,
-        segment: segment,
-      };
-
-      this.rBush_.insert(boundingExtent(segment), segmentData);
-    }
-  }
-
-  /**
-   * @param {Feature} feature Feature
-   * @param {import("../geom/MultiLineString.js").default} geometry Geometry.
-   * @private
-   */
-  writeMultiLineStringGeometry_(feature, geometry) {
-    const lines = geometry.getCoordinates();
-    for (let j = 0, jj = lines.length; j < jj; ++j) {
-      const coordinates = lines[j];
-      for (let i = 0, ii = coordinates.length - 1; i < ii; ++i) {
-        const segment = coordinates.slice(i, i + 2);
-
-        /** @type {SegmentData} */
-        const segmentData = {
-          feature: feature,
-          geometry: geometry,
-          depth: [j],
-          index: i,
-          segment: segment,
-        };
-
-        this.rBush_.insert(boundingExtent(segment), segmentData);
-      }
-    }
-  }
-
-  /**
-   * @param {Feature} feature Feature
-   * @param {import("../geom/Polygon.js").default} geometry Geometry.
-   * @private
-   */
-  writePolygonGeometry_(feature, geometry) {
-    const rings = geometry.getCoordinates();
-    for (let j = 0, jj = rings.length; j < jj; ++j) {
-      const coordinates = rings[j];
-      for (let i = 0, ii = coordinates.length - 1; i < ii; ++i) {
-        const segment = coordinates.slice(i, i + 2);
-
-        /** @type {SegmentData} */
-        const segmentData = {
-          feature: feature,
-          geometry: geometry,
-          depth: [j],
-          index: i,
-          segment: segment,
-        };
-
-        this.rBush_.insert(boundingExtent(segment), segmentData);
-      }
-    }
-  }
-
-  /**
-   * @param {Feature} feature Feature
-   * @param {import("../geom/MultiPolygon.js").default} geometry Geometry.
-   * @private
-   */
-  writeMultiPolygonGeometry_(feature, geometry) {
-    const polygons = geometry.getCoordinates();
-    for (let k = 0, kk = polygons.length; k < kk; ++k) {
-      const rings = polygons[k];
-      for (let j = 0, jj = rings.length; j < jj; ++j) {
-        const coordinates = rings[j];
-        for (let i = 0, ii = coordinates.length - 1; i < ii; ++i) {
-          const segment = coordinates.slice(i, i + 2);
-
-          /** @type {SegmentData} */
-          const segmentData = {
-            feature: feature,
-            geometry: geometry,
-            depth: [j, k],
-            index: i,
-            segment: segment,
-          };
-
-          this.rBush_.insert(boundingExtent(segment), segmentData);
-        }
-      }
-    }
-  }
-
-  /**
-   * We convert a circle into two segments.  The segment at index
-   * {@link CIRCLE_CENTER_INDEX} is the
-   * circle's center (a point).  The segment at index
-   * {@link CIRCLE_CIRCUMFERENCE_INDEX} is
-   * the circumference, and is not a line segment.
-   *
-   * @param {Feature} feature Feature.
-   * @param {import("../geom/Circle.js").default} geometry Geometry.
-   * @private
-   */
-  writeCircleGeometry_(feature, geometry) {
-    const coordinates = geometry.getCenter();
-
-    /** @type {SegmentData} */
-    const centerSegmentData = {
-      feature: feature,
-      geometry: geometry,
-      index: CIRCLE_CENTER_INDEX,
-      segment: [coordinates, coordinates],
-    };
-
-    /** @type {SegmentData} */
-    const circumferenceSegmentData = {
-      feature: feature,
-      geometry: geometry,
-      index: CIRCLE_CIRCUMFERENCE_INDEX,
-      segment: [coordinates, coordinates],
-    };
-
-    const featureSegments = [centerSegmentData, circumferenceSegmentData];
-    centerSegmentData.featureSegments = featureSegments;
-    circumferenceSegmentData.featureSegments = featureSegments;
-    this.rBush_.insert(createExtent(coordinates), centerSegmentData);
-    let circleGeometry = /** @type {import("../geom/Geometry.js").default} */ (
-      geometry
-    );
-    const userProjection = getUserProjection();
-    if (userProjection && this.getMap()) {
-      const projection = /** @type {import("../Map.js").default} */ (
-        this.getMap()
-      )
-        .getView()
-        .getProjection();
-      circleGeometry = circleGeometry
-        .clone()
-        .transform(userProjection, projection);
-      circleGeometry = fromCircle(
-        /** @type {import("../geom/Circle.js").default} */ (circleGeometry),
-      ).transform(projection, userProjection);
-    }
-    this.rBush_.insert(circleGeometry.getExtent(), circumferenceSegmentData);
-  }
-
-  /**
-   * @param {Feature} feature Feature
-   * @param {import("../geom/GeometryCollection.js").default} geometry Geometry.
-   * @private
-   */
-  writeGeometryCollectionGeometry_(feature, geometry) {
-    const geometries = geometry.getGeometriesArray();
-    for (let i = 0; i < geometries.length; ++i) {
-      const geometry = geometries[i];
-      const writer = this.SEGMENT_WRITERS_[geometry.getType()];
-      /** @type {function(Feature, import("../geom/Geometry.js").default): void} */ (
-        writer
-      )(feature, geometry);
-    }
-  }
-
-  /**
-   * @param {import("../coordinate.js").Coordinate} coordinates Coordinates.
+   * @param {import("../coordinate.js").Coordinate} vertex Vertex in the view projection.
    * @param {Array<Feature>} features The features being modified.
    * @param {Array<import("../geom/SimpleGeometry.js").default>} geometries The geometries being modified.
    * @param {boolean} existing The vertex represents an existing vertex.
+   * @param {import("../coordinate.js").Coordinate} [coordinates] Pointer coordinate of the vertex.
    * @return {Feature} Vertex feature.
    * @private
    */
-  createOrUpdateVertexFeature_(coordinates, features, geometries, existing) {
+  createOrUpdateVertexFeature_(
+    vertex,
+    features,
+    geometries,
+    existing,
+    coordinates = toUserCoordinate(vertex, this.getViewProjection_()),
+  ) {
+    this.vertex_ = vertex;
     let vertexFeature = this.vertexFeature_;
     if (!vertexFeature) {
       vertexFeature = new Feature(new Point(coordinates));
@@ -1114,6 +782,13 @@ class Modify extends PointerInteraction {
       return true;
     }
     this.lastPointerEvent_ = mapBrowserEvent;
+    // key events have no coordinate
+    if (mapBrowserEvent.type.startsWith('pointer')) {
+      this.pointerCoordinate_ = fromUserCoordinate(
+        mapBrowserEvent.coordinate,
+        this.getViewProjection_(),
+      );
+    }
 
     let handled;
     if (
@@ -1121,7 +796,8 @@ class Modify extends PointerInteraction {
       mapBrowserEvent.type == MapBrowserEventType.POINTERMOVE &&
       !this.handlingDownUpSequence
     ) {
-      this.handlePointerMove_(mapBrowserEvent);
+      this.lastCoordinate_ = this.pointerCoordinate_;
+      this.handlePointerAtPixel_(this.lastCoordinate_);
     }
     if (this.vertexFeature_ && this.deleteCondition_(mapBrowserEvent)) {
       if (
@@ -1142,7 +818,7 @@ class Modify extends PointerInteraction {
   }
 
   /**
-   * @param {import("../coordinate.js").Coordinate} pixelCoordinate Pixel coordinate.
+   * @param {import("../coordinate.js").Coordinate} pixelCoordinate Pixel coordinate in the view projection.
    * @return {Array<SegmentData>|undefined} Insert vertices and update drag segments.
    * @private
    */
@@ -1150,46 +826,31 @@ class Modify extends PointerInteraction {
     this.handlePointerAtPixel_(pixelCoordinate);
     this.dragSegments_.length = 0;
     this.featuresBeingModified_ = null;
-    const vertexFeature = this.vertexFeature_;
-    if (!vertexFeature) {
+    if (!this.vertexFeature_) {
       return;
     }
 
-    const projection = /** @type {import("../Map.js").default} */ (
-      this.getMap()
-    )
-      .getView()
-      .getProjection();
     /** @type {Array<SegmentData>} */
     const insertVertices = [];
-    const vertex = /** @type {Point} */ (
-      /** @type {Feature<Point>} */ (this.vertexFeature_).getGeometry()
-    ).getCoordinates();
-    const vertexExtent = boundingExtent([vertex]);
-    const segmentDataMatches = this.rBush_.getInExtent(vertexExtent);
+    const vertex = this.vertex_;
+    const segmentDataMatches = this.getSegmentsAtCoordinate_(vertex);
     /** @type {Object<string, Array<SegmentData|null>>} */
     const componentSegments = {};
-    segmentDataMatches.sort(compareIndexes);
+    segmentDataMatches.sort(compareStarts);
     for (let i = 0, ii = segmentDataMatches.length; i < ii; ++i) {
       const segmentDataMatch = segmentDataMatches[i];
       const segment = segmentDataMatch.segment;
-      let uid = getUid(segmentDataMatch.geometry);
-      const depth = segmentDataMatch.depth;
-      if (depth) {
-        uid += '-' + depth.join('-'); // separate feature components
-      }
+      const geometry = segmentDataMatch.geometry;
+      const type = geometry.getType();
+      const uid = componentKey(segmentDataMatch);
       if (!componentSegments[uid]) {
         componentSegments[uid] = new Array(2);
       }
 
-      if (
-        segmentDataMatch.geometry.getType() === 'Circle' &&
-        segmentDataMatch.index === CIRCLE_CIRCUMFERENCE_INDEX
-      ) {
+      if (segmentDataMatch.circle) {
         const closestVertex = closestOnSegmentData(
           pixelCoordinate,
           segmentDataMatch,
-          projection,
         );
         if (
           this.coordinatesEqual_(closestVertex, vertex) &&
@@ -1215,34 +876,18 @@ class Modify extends PointerInteraction {
         !componentSegments[uid][1]
       ) {
         const leftSegment = componentSegments[uid][0];
-        if (leftSegment && leftSegment.index === 0) {
-          let coordinates = segmentDataMatch.geometry.getCoordinates();
-          switch (segmentDataMatch.geometry.getType()) {
-            // prevent dragging closed linestrings by the connecting node
-            case 'LineString':
-            case 'MultiLineString':
-              continue;
-            // if dragging the first vertex of a polygon, ensure the other segment
-            // belongs to the closing vertex of the linear ring
-            case 'MultiPolygon':
-              coordinates =
-                /** @type {Array<Array<import("../coordinate.js").Coordinate>>} */ (
-                  coordinates
-                )[/** @type {Array<number>} */ (depth)[1]];
-            /* falls through */
-            case 'Polygon':
-              if (
-                segmentDataMatch.index !==
-                /** @type {Array<import("../coordinate.js").Coordinate>} */ (
-                  coordinates
-                )[/** @type {Array<number>} */ (depth)[0]].length -
-                  2
-              ) {
-                continue;
-              }
-              break;
-            default:
-            // pass
+        if (leftSegment && leftSegment.start === leftSegment.partStart) {
+          // a closed line is not dragged by its connecting vertex
+          if (type === 'LineString' || type === 'MultiLineString') {
+            continue;
+          }
+          // the other segment of a ring's first vertex is its closing segment
+          if (
+            (type === 'Polygon' || type === 'MultiPolygon') &&
+            segmentDataMatch.end !==
+              segmentDataMatch.partEnd - geometry.getStride()
+          ) {
+            continue;
           }
         }
 
@@ -1252,7 +897,7 @@ class Modify extends PointerInteraction {
       }
 
       if (
-        getUid(segment) in
+        segmentKey(segmentDataMatch) in
           /** @type {Object<string, boolean>} */ (this.vertexSegments_) &&
         !componentSegments[uid][0] &&
         !componentSegments[uid][1]
@@ -1411,7 +1056,7 @@ class Modify extends PointerInteraction {
       updatedTraceTarget.endIndex,
     );
     for (const dragSegment of this.dragSegments_) {
-      this.updateGeometry_(snappedVertex.slice(), dragSegment);
+      this.updateGeometry_(snappedVertex, dragSegment);
     }
     return snappedVertex;
   }
@@ -1506,29 +1151,29 @@ class Modify extends PointerInteraction {
   }
 
   /**
-   * Tracing splices coordinates into a ring next to the dragged vertex, but only
-   * adjusts the index of the trace segment itself.  The dragged vertex' other
-   * segments in `dragSegments_` reference the same ring, so their stored index
-   * must be shifted too - otherwise the next {@link updateGeometry_} writes the
-   * dragged vertex to the wrong coordinate and scrambles the ring.
-   * @param {SegmentData} traceSegmentData The trace segment (adjusted by the
-   * caller and skipped here).
-   * @param {number} atIndex Segments at or after this coordinate index shift.
-   * @param {number} delta Coordinates added (positive) or removed (negative).
+   * Moves the offsets of the drag segments of a geometry at or after an offset,
+   * after vertices were inserted or removed.
+   * @param {import("../geom/SimpleGeometry.js").default} geometry Geometry.
+   * @param {number} from Offsets at or after this one move.
+   * @param {number} delta Delta.
    * @private
    */
-  shiftTracedSegmentIndices_(traceSegmentData, atIndex, delta) {
-    for (const dragSegment of this.dragSegments_) {
-      const segmentData = dragSegment[0];
-      if (
-        segmentData !== traceSegmentData &&
-        segmentData.geometry === traceSegmentData.geometry &&
-        (segmentData.depth === undefined ||
-          traceSegmentData.depth === undefined ||
-          equals(segmentData.depth, traceSegmentData.depth)) &&
-        /** @type {number} */ (segmentData.index) >= atIndex
-      ) {
-        /** @type {number} */ (segmentData.index) += delta;
+  shiftDragSegments_(geometry, from, delta) {
+    for (const [segmentData] of this.dragSegments_) {
+      if (segmentData.geometry !== geometry) {
+        continue;
+      }
+      if (segmentData.start >= from) {
+        segmentData.start += delta;
+      }
+      if (segmentData.end >= from) {
+        segmentData.end += delta;
+      }
+      if (segmentData.partStart >= from) {
+        segmentData.partStart += delta;
+      }
+      if (segmentData.partEnd >= from) {
+        segmentData.partEnd += delta;
       }
     }
   }
@@ -1561,35 +1206,19 @@ class Modify extends PointerInteraction {
     }
 
     if (remove > 0) {
-      for (const traceSegment of /** @type {Array<DragSegment>} */ (
+      for (const [segmentData, index] of /** @type {Array<DragSegment>} */ (
         this.traceSegments_
       )) {
-        const segmentData = traceSegment[0];
         const geometry = segmentData.geometry;
-        const index = traceSegment[1];
-        let removeIndex = /** @type {number} */ (traceSegment[0].index) + 1;
+        const stride = geometry.getStride();
+        const removed = remove * stride;
+        const offset = segmentData.end - (index === 1 ? removed : 0);
+        geometry.spliceVertices(offset, remove);
+        this.shiftDragSegments_(geometry, offset + removed, -removed);
         if (index === 1) {
-          removeIndex -= remove;
+          segmentData.start -= removed;
         }
-        const coordinates = geometry.getCoordinates();
-        const coordinatesArray =
-          /** @type {Array<import("../coordinate.js").Coordinate>} */ (
-            getCoordinatesArray(
-              coordinates,
-              geometry.getType(),
-              segmentData.depth,
-            )
-          );
-        coordinatesArray.splice(removeIndex, remove);
-        this.setGeometryCoordinates_(geometry, coordinates);
-        this.shiftTracedSegmentIndices_(
-          segmentData,
-          removeIndex + remove,
-          -remove,
-        );
-        if (index === 1) {
-          /** @type {number} */ (segmentData.index) -= remove;
-        }
+        segmentData.end = segmentData.start + stride;
       }
     }
   }
@@ -1630,184 +1259,93 @@ class Modify extends PointerInteraction {
     }
 
     if (newCoordinates.length) {
-      for (const traceSegment of /** @type {Array<DragSegment>} */ (
+      for (const [segmentData, index] of /** @type {Array<DragSegment>} */ (
         this.traceSegments_
       )) {
-        const segmentData = traceSegment[0];
         const geometry = segmentData.geometry;
-        const index = traceSegment[1];
-        const insertIndex = /** @type {number} */ (segmentData.index) + 1;
+        const stride = geometry.getStride();
         if (index === 0) {
           newCoordinates.reverse();
         }
-        const coordinates = geometry.getCoordinates();
-        const coordinatesArray =
-          /** @type {Array<import("../coordinate.js").Coordinate>} */ (
-            getCoordinatesArray(
-              coordinates,
-              geometry.getType(),
-              segmentData.depth,
-            )
-          );
-        coordinatesArray.splice(insertIndex, 0, ...newCoordinates);
-        this.setGeometryCoordinates_(geometry, coordinates);
-        this.shiftTracedSegmentIndices_(
-          segmentData,
-          insertIndex,
-          newCoordinates.length,
+        const offset = segmentData.end;
+        const inserted = newCoordinates.length * stride;
+        geometry.spliceVertices(
+          offset,
+          0,
+          flatten(newCoordinates, stride, segmentData.segment[index]),
         );
+        this.shiftDragSegments_(geometry, offset, inserted);
         if (index === 1) {
-          /** @type {number} */ (segmentData.index) += newCoordinates.length;
+          segmentData.start += inserted;
+        } else {
+          segmentData.start = offset - stride;
         }
+        segmentData.end = segmentData.start + stride;
       }
     }
   }
 
   /**
-   * @param {import('../coordinate.js').Coordinate} vertex Vertex.
+   * @param {import('../coordinate.js').Coordinate} coordinate Pointer coordinate.
    * @param {DragSegment} dragSegment Drag segment.
+   * @private
    */
-  updateGeometry_(vertex, dragSegment) {
-    const segmentData = dragSegment[0];
-    const depth = segmentData.depth;
-    let coordinates;
-    const segment = segmentData.segment;
+  updateGeometry_(coordinate, dragSegment) {
+    const [segmentData, index] = dragSegment;
     const geometry = segmentData.geometry;
-    const index = dragSegment[1];
-
     const stride = geometry.getStride();
-    for (let i = 2; i < stride; ++i) {
-      vertex[i] = segment[index][i];
-    }
-    vertex.length = stride;
-    switch (geometry.getType()) {
-      case 'Point':
-        coordinates = vertex;
-        segment[0] = vertex;
-        segment[1] = vertex;
-        break;
-      case 'MultiPoint':
-        coordinates =
-          /** @type {Array<import("../coordinate.js").Coordinate>} */ (
-            geometry.getCoordinates()
-          );
-        coordinates[/** @type {number} */ (segmentData.index)] = vertex;
-        segment[0] = vertex;
-        segment[1] = vertex;
-        break;
-      case 'LineString':
-        coordinates =
-          /** @type {Array<import("../coordinate.js").Coordinate>} */ (
-            geometry.getCoordinates()
-          );
-        coordinates[/** @type {number} */ (segmentData.index) + index] = vertex;
-        segment[index] = vertex;
-        break;
-      case 'MultiLineString':
-        coordinates =
-          /** @type {Array<Array<import("../coordinate.js").Coordinate>>} */ (
-            geometry.getCoordinates()
-          );
-        coordinates[/** @type {Array<number>} */ (depth)[0]][
-          /** @type {number} */ (segmentData.index) + index
-        ] = vertex;
-        segment[index] = vertex;
-        break;
-      case 'Polygon': {
-        coordinates =
-          /** @type {Array<Array<import("../coordinate.js").Coordinate>>} */ (
-            geometry.getCoordinates()
-          );
-        const ring = coordinates[/** @type {Array<number>} */ (depth)[0]];
-        const targetIndex = /** @type {number} */ (segmentData.index) + index;
+    const vertex = withDimensions(
+      coordinate,
+      stride,
+      segmentData.segment[index],
+    );
 
-        // Prevent duplicate change events when vertex already at position
-        if (
-          ring[targetIndex][0] === vertex[0] &&
-          ring[targetIndex][1] === vertex[1]
-        ) {
-          coordinates = null;
-        } else {
-          ring[targetIndex] = vertex;
-          if (targetIndex === 0) {
-            ring[ring.length - 1] = vertex;
-          } else if (targetIndex === ring.length - 1) {
-            ring[0] = vertex;
-          }
-        }
-        segment[index] = vertex;
-        break;
-      }
-      case 'MultiPolygon': {
-        coordinates =
-          /** @type {Array<Array<Array<import("../coordinate.js").Coordinate>>>} */ (
-            geometry.getCoordinates()
-          );
-        const mRing =
-          coordinates[/** @type {Array<number>} */ (depth)[1]][
-            /** @type {Array<number>} */ (depth)[0]
-          ];
-        const mTargetIndex = /** @type {number} */ (segmentData.index) + index;
+    if (geometry.getType() === 'Circle') {
+      this.updateCircle_(
+        /** @type {Circle} */ (geometry),
+        segmentData.start,
+        vertex,
+      );
+      return;
+    }
 
-        // Prevent duplicate change events when vertex already at position
-        if (
-          mRing[mTargetIndex][0] === vertex[0] &&
-          mRing[mTargetIndex][1] === vertex[1]
-        ) {
-          coordinates = null;
-        } else {
-          mRing[mTargetIndex] = vertex;
-          if (mTargetIndex === 0) {
-            mRing[mRing.length - 1] = vertex;
-          } else if (mTargetIndex === mRing.length - 1) {
-            mRing[0] = vertex;
-          }
-        }
-        segment[index] = vertex;
-        break;
-      }
-      case 'Circle':
-        const circle = /** @type {import("../geom/Circle.js").default} */ (
-          geometry
-        );
-        segment[0] = vertex;
-        segment[1] = vertex;
-        if (segmentData.index === CIRCLE_CENTER_INDEX) {
-          this.changingFeature_ = true;
-          circle.setCenter(vertex);
-          this.changingFeature_ = false;
-        } else {
-          // We're dragging the circle's circumference:
-          this.changingFeature_ = true;
-          const projection = /** @type {import("../Map.js").default} */ (
-            this.getMap()
-          )
-            .getView()
-            .getProjection();
-          let radius = coordinateDistance(
-            fromUserCoordinate(circle.getCenter(), projection),
-            fromUserCoordinate(vertex, projection),
-          );
-          const userProjection = getUserProjection();
-          if (userProjection) {
-            const circleGeometry = circle
-              .clone()
-              .transform(userProjection, projection);
-            circleGeometry.setRadius(radius);
-            radius = circleGeometry
-              .transform(projection, userProjection)
-              .getRadius();
-          }
-          circle.setRadius(radius);
-          this.changingFeature_ = false;
-        }
-        break;
-      default:
-      // pass
+    const offset = index === 1 ? segmentData.end : segmentData.start;
+    const flatCoordinates = geometry.getFlatCoordinates();
+    if (
+      flatCoordinates[offset] === vertex[0] &&
+      flatCoordinates[offset + 1] === vertex[1]
+    ) {
+      return;
     }
-    if (coordinates) {
-      this.setGeometryCoordinates_(geometry, coordinates);
+    const last = segmentData.partEnd - stride;
+    const closed = isClosedRing(segmentData);
+    setVertex(flatCoordinates, offset, vertex);
+    if (closed && offset === segmentData.partStart) {
+      setVertex(flatCoordinates, last, vertex);
+    } else if (closed && offset === last) {
+      setVertex(flatCoordinates, segmentData.partStart, vertex);
     }
+    geometry.changed();
+  }
+
+  /**
+   * @param {Circle} circle Circle.
+   * @param {number} index Center or circumference.
+   * @param {import('../coordinate.js').Coordinate} vertex Vertex.
+   * @private
+   */
+  updateCircle_(circle, index, vertex) {
+    if (index === CIRCLE_CENTER_INDEX) {
+      circle.setCenter(vertex);
+      return;
+    }
+    const projection = this.getViewProjection_();
+    const center = fromUserCoordinate(circle.getCenter(), projection);
+    const viewCircle = new Circle(
+      center,
+      coordinateDistance(center, fromUserCoordinate(vertex, projection)),
+    );
+    circle.setRadius(toUserGeometry(viewCircle, projection).getRadius());
   }
 
   /**
@@ -1822,10 +1360,12 @@ class Modify extends PointerInteraction {
       this.dragSegments_.map(([segment]) => segment),
     );
 
-    const vertex = [
-      evt.coordinate[0] + this.delta_[0],
-      evt.coordinate[1] + this.delta_[1],
-    ];
+    let coordinate = evt.coordinate;
+    let vertex = this.pointerCoordinate_;
+    if (!this.snapToPointer_) {
+      vertex = [vertex[0] + this.delta_[0], vertex[1] + this.delta_[1]];
+      coordinate = toUserCoordinate(vertex, this.getViewProjection_());
+    }
     /** @type {Array<Feature>} */
     const features = [];
     /** @type {Array<import("../geom/SimpleGeometry.js").default>} */
@@ -1835,13 +1375,17 @@ class Modify extends PointerInteraction {
         ? this.traceState_.startCoord
         : null;
     if (startTraceCoord) {
+      const traceStart = fromUserCoordinate(
+        startTraceCoord,
+        this.getViewProjection_(),
+      );
       this.traceSegments_ = [];
       for (const dragSegment of this.dragSegments_) {
         const segmentData = dragSegment[0];
         const eligibleForTracing =
           coordinateDistance(
-            closestOnSegment(startTraceCoord, segmentData.segment),
-            startTraceCoord,
+            closestOnSegment(traceStart, segmentData.segment),
+            traceStart,
           ) /
             /** @type {number} */ (evt.map.getView().getResolution()) <
           1;
@@ -1870,16 +1414,19 @@ class Modify extends PointerInteraction {
         geometries.push(geometry);
       }
 
-      this.updateGeometry_(vertex, dragSegment);
+      this.updateGeometry_(coordinate, dragSegment);
     }
     // when tracing snaps the dragged vertex onto a target edge, show the vertex
     // marker at the snapped location rather than at the raw pointer
-    const snappedVertex = this.updateTrace_(evt);
+    const tracedCoordinate = this.updateTrace_(evt);
     this.createOrUpdateVertexFeature_(
-      snappedVertex || vertex,
+      tracedCoordinate
+        ? fromUserCoordinate(tracedCoordinate, this.getViewProjection_())
+        : vertex,
       features,
       geometries,
       true,
+      tracedCoordinate || coordinate,
     );
   }
 
@@ -1893,17 +1440,18 @@ class Modify extends PointerInteraction {
     if (!this.condition_(evt)) {
       return false;
     }
-    const pixelCoordinate = evt.coordinate;
-    const insertVertices =
-      this.findInsertVerticesAndUpdateDragSegments_(pixelCoordinate);
+    const insertVertices = this.findInsertVerticesAndUpdateDragSegments_(
+      this.pointerCoordinate_,
+    );
 
     if (insertVertices?.length && this.insertVertexCondition_(evt)) {
       this.willModifyFeatures_(evt, insertVertices);
 
       if (this.vertexFeature_) {
-        const vertex = /** @type {Point} */ (
-          this.vertexFeature_.getGeometry()
-        ).getCoordinates();
+        const vertex = toUserCoordinate(
+          this.vertex_,
+          this.getViewProjection_(),
+        );
         for (let j = insertVertices.length - 1; j >= 0; --j) {
           this.insertVertex_(insertVertices[j], vertex);
         }
@@ -1921,64 +1469,6 @@ class Modify extends PointerInteraction {
    * @override
    */
   handleUpEvent(evt) {
-    // Tracing inserts and removes vertices with guarded geometry mutations (so
-    // that dragSegments_ survive the drag). Those guarded mutations skip the
-    // segment rBush rebuild that handleFeatureChange_ would normally do, so the
-    // rBush no longer matches the traced geometry. Collect the affected features
-    // here and rebuild their segment data once the drag is over.
-    const tracedFeatures = this.traceState_.active ? new Set() : null;
-    for (let i = this.dragSegments_.length - 1; i >= 0; --i) {
-      const segmentData = this.dragSegments_[i][0];
-      if (tracedFeatures) {
-        tracedFeatures.add(segmentData.feature);
-      }
-      const geometry = segmentData.geometry;
-      if (geometry.getType() === 'Circle') {
-        const circle = /** @type {import("../geom/Circle.js").default} */ (
-          geometry
-        );
-        // Update a circle object in the R* bush:
-        const coordinates = circle.getCenter();
-        const centerSegmentData = /** @type {Array<SegmentData>} */ (
-          segmentData.featureSegments
-        )[0];
-        const circumferenceSegmentData = /** @type {Array<SegmentData>} */ (
-          segmentData.featureSegments
-        )[1];
-        centerSegmentData.segment[0] = coordinates;
-        centerSegmentData.segment[1] = coordinates;
-        circumferenceSegmentData.segment[0] = coordinates;
-        circumferenceSegmentData.segment[1] = coordinates;
-        this.rBush_.update(createExtent(coordinates), centerSegmentData);
-        /** @type {import("../geom/Circle.js").default | import("../geom/Polygon.js").default} */
-        let circleGeometry = circle;
-        const userProjection = getUserProjection();
-        if (userProjection) {
-          const projection = evt.map.getView().getProjection();
-          circleGeometry = circleGeometry
-            .clone()
-            .transform(userProjection, projection);
-          circleGeometry = fromCircle(circleGeometry).transform(
-            projection,
-            userProjection,
-          );
-        }
-        this.rBush_.update(
-          circleGeometry.getExtent(),
-          circumferenceSegmentData,
-        );
-      } else {
-        this.rBush_.update(boundingExtent(segmentData.segment), segmentData);
-      }
-    }
-    if (tracedFeatures) {
-      for (const feature of tracedFeatures) {
-        this.removeFeature_(feature);
-        if (this.filter_(feature)) {
-          this.addFeature_(feature);
-        }
-      }
-    }
     if (this.featuresBeingModified_) {
       this.toggleTraceState_(evt);
       this.dispatchEvent(
@@ -1994,31 +1484,26 @@ class Modify extends PointerInteraction {
   }
 
   /**
-   * @param {import("../MapBrowserEvent.js").default} evt Event.
-   * @private
-   */
-  handlePointerMove_(evt) {
-    this.lastCoordinate_ = evt.coordinate;
-    this.handlePointerAtPixel_(this.lastCoordinate_);
-  }
-
-  /**
-   * @param {import("../coordinate.js").Coordinate} pixelCoordinate The pixel Coordinate.
+   * @param {import("../coordinate.js").Coordinate} pixelCoordinate The pixel coordinate in the view projection.
    * @private
    */
   handlePointerAtPixel_(pixelCoordinate) {
     const map = /** @type {import("../Map.js").default} */ (this.getMap());
-    const pixel = map.getPixelFromCoordinate(pixelCoordinate);
-    const projection = map.getView().getProjection();
+    const pixel = /** @type {import("../pixel.js").Pixel} */ (
+      map.getPixelFromCoordinateInternal(pixelCoordinate)
+    );
     const sortByDistance = (
       /** @type {SegmentData} */ a,
       /** @type {SegmentData} */ b,
-    ) => {
-      return (
-        projectedDistanceToSegmentDataSquared(pixelCoordinate, a, projection) -
-        projectedDistanceToSegmentDataSquared(pixelCoordinate, b, projection)
+    ) =>
+      squaredCoordinateDistance(
+        pixelCoordinate,
+        closestOnSegmentData(pixelCoordinate, a),
+      ) -
+      squaredCoordinateDistance(
+        pixelCoordinate,
+        closestOnSegmentData(pixelCoordinate, b),
       );
-    };
 
     /** @type {Array<SegmentData>|undefined} */
     let nodes;
@@ -2030,6 +1515,7 @@ class Modify extends PointerInteraction {
           ? (/** @type {import("../layer/Layer.js").default} */ layer) =>
               layer === this.hitDetection_
           : undefined;
+      const projection = this.getViewProjection_();
       map.forEachFeatureAtPixel(
         pixel,
         (feature, layer, geometry) => {
@@ -2048,17 +1534,23 @@ class Modify extends PointerInteraction {
           if (
             geom &&
             geom.getType() === 'Point' &&
-            feature instanceof Feature &&
-            this.features_.includes(feature)
+            this.isModifiable_(feature)
           ) {
             hitPointGeometry = /** @type {Point} */ (geom);
-            const coordinate = /** @type {Point} */ (feature.getGeometry())
-              .getFlatCoordinates()
-              .slice(0, 2);
+            const coordinate = fromUserCoordinate(
+              /** @type {Point} */ (feature.getGeometry())
+                .getFlatCoordinates()
+                .slice(0, 2),
+              projection,
+            );
             nodes = [
               {
-                feature,
+                feature: /** @type {Feature} */ (feature),
                 geometry: hitPointGeometry,
+                start: 0,
+                end: 0,
+                partStart: 0,
+                partEnd: 2,
                 segment: [coordinate, coordinate],
               },
             ];
@@ -2069,39 +1561,27 @@ class Modify extends PointerInteraction {
       );
     }
     if (!nodes) {
-      const viewExtent = fromUserExtent(
-        createExtent(pixelCoordinate, tempExtent),
-        projection,
-      );
-      const buffer =
-        /** @type {number} */ (map.getView().getResolution()) *
-        this.pixelTolerance_;
-      const box = toUserExtent(
-        bufferExtent(viewExtent, buffer, tempExtent),
-        projection,
-      );
-      nodes = this.rBush_.getInExtent(box);
+      nodes = this.getSegmentsAtCoordinate_(pixelCoordinate);
     }
 
     if (nodes && nodes.length > 0) {
       const node = nodes.sort(sortByDistance)[0];
       const closestSegment = node.segment;
-      let vertex = closestOnSegmentData(pixelCoordinate, node, projection);
-      const vertexPixel = map.getPixelFromCoordinate(vertex);
+      let vertex = closestOnSegmentData(pixelCoordinate, node);
+      const vertexPixel = /** @type {import("../pixel.js").Pixel} */ (
+        map.getPixelFromCoordinateInternal(vertex)
+      );
       let dist = coordinateDistance(pixel, vertexPixel);
       if (hitPointGeometry || dist <= this.pixelTolerance_) {
         /** @type {Object<string, boolean>} */
         const vertexSegments = {};
-        vertexSegments[getUid(closestSegment)] = true;
+        vertexSegments[segmentKey(node)] = true;
 
         if (!this.snapToPointer_) {
           this.delta_[0] = vertex[0] - pixelCoordinate[0];
           this.delta_[1] = vertex[1] - pixelCoordinate[1];
         }
-        if (
-          node.geometry.getType() === 'Circle' &&
-          node.index === CIRCLE_CIRCUMFERENCE_INDEX
-        ) {
+        if (node.circle) {
           this.snappedToVertex_ = true;
           this.createOrUpdateVertexFeature_(
             vertex,
@@ -2110,10 +1590,15 @@ class Modify extends PointerInteraction {
             this.snappedToVertex_,
           );
         } else {
-          const pixel1 = map.getPixelFromCoordinate(closestSegment[0]);
-          const pixel2 = map.getPixelFromCoordinate(closestSegment[1]);
-          const squaredDist1 = squaredCoordinateDistance(vertexPixel, pixel1);
-          const squaredDist2 = squaredCoordinateDistance(vertexPixel, pixel2);
+          const [squaredDist1, squaredDist2] = closestSegment.map(
+            (coordinate) =>
+              squaredCoordinateDistance(
+                vertexPixel,
+                /** @type {import("../pixel.js").Pixel} */ (
+                  map.getPixelFromCoordinateInternal(coordinate)
+                ),
+              ),
+          );
           dist = Math.sqrt(Math.min(squaredDist1, squaredDist2));
           this.snappedToVertex_ = dist <= this.pixelTolerance_;
           // Stop and cleanup overlay vertex feature if a segment was hit and new vertex creation is not allowed by the insertVertexCondition
@@ -2133,17 +1618,20 @@ class Modify extends PointerInteraction {
             }
             return;
           }
+          let coordinate;
           if (this.snappedToVertex_) {
-            vertex =
-              squaredDist1 > squaredDist2
-                ? closestSegment[1]
-                : closestSegment[0];
+            const index = squaredDist1 > squaredDist2 ? 1 : 0;
+            vertex = closestSegment[index];
+            if (!hitPointGeometry) {
+              coordinate = getStoredCoordinate(node, index);
+            }
           }
           this.createOrUpdateVertexFeature_(
             vertex,
             [node.feature],
             [node.geometry],
             this.snappedToVertex_,
+            coordinate,
           );
           /** @type {Object<string, boolean>} */
           const geometries = {};
@@ -2159,7 +1647,7 @@ class Modify extends PointerInteraction {
               const geometryUid = getUid(nodes[i].geometry);
               if (!(geometryUid in geometries)) {
                 geometries[geometryUid] = true;
-                vertexSegments[getUid(segment)] = true;
+                vertexSegments[segmentKey(nodes[i])] = true;
               }
             } else {
               break;
@@ -2181,112 +1669,62 @@ class Modify extends PointerInteraction {
 
   /**
    * @param {SegmentData} segmentData Segment data.
-   * @param {import("../coordinate.js").Coordinate} vertex Vertex.
+   * @param {import("../coordinate.js").Coordinate} coordinate Pointer coordinate.
    * @return {boolean} A vertex was inserted.
    * @private
    */
-  insertVertex_(segmentData, vertex) {
-    const segment = segmentData.segment;
-    const feature = segmentData.feature;
-    const geometry = segmentData.geometry;
-    const depth = segmentData.depth;
-    const index = segmentData.index;
-    let coordinates;
-
-    while (vertex.length < geometry.getStride()) {
-      vertex.push(0);
+  insertVertex_(segmentData, coordinate) {
+    const {segment, geometry, start, end} = segmentData;
+    const type = geometry.getType();
+    if (
+      type !== 'LineString' &&
+      type !== 'MultiLineString' &&
+      type !== 'Polygon' &&
+      type !== 'MultiPolygon'
+    ) {
+      return false;
     }
-
-    switch (geometry.getType()) {
-      case 'MultiLineString':
-        coordinates =
-          /** @type {Array<Array<import("../coordinate.js").Coordinate>>} */ (
-            geometry.getCoordinates()
-          );
-        coordinates[/** @type {Array<number>} */ (depth)[0]].splice(
-          /** @type {number} */ (index) + 1,
-          0,
-          vertex,
-        );
-        break;
-      case 'Polygon':
-        coordinates =
-          /** @type {Array<Array<import("../coordinate.js").Coordinate>>} */ (
-            geometry.getCoordinates()
-          );
-        coordinates[/** @type {Array<number>} */ (depth)[0]].splice(
-          /** @type {number} */ (index) + 1,
-          0,
-          vertex,
-        );
-        break;
-      case 'MultiPolygon':
-        coordinates =
-          /** @type {Array<Array<Array<import("../coordinate.js").Coordinate>>>} */ (
-            geometry.getCoordinates()
-          );
-        coordinates[/** @type {Array<number>} */ (depth)[1]][
-          /** @type {Array<number>} */ (depth)[0]
-        ].splice(/** @type {number} */ (index) + 1, 0, vertex);
-        break;
-      case 'LineString':
-        coordinates =
-          /** @type {Array<import("../coordinate.js").Coordinate>} */ (
-            geometry.getCoordinates()
-          );
-        coordinates.splice(/** @type {number} */ (index) + 1, 0, vertex);
-        break;
-      default:
-        return false;
+    const stride = geometry.getStride();
+    const inserted = coordinate.slice(0, stride);
+    while (inserted.length < stride) {
+      inserted.push(0);
     }
+    const vertex = fromUserCoordinate(inserted, this.getViewProjection_());
 
-    this.setGeometryCoordinates_(geometry, coordinates);
-    const rTree = this.rBush_;
-    rTree.remove(segmentData);
-    this.updateSegmentIndices_(
-      geometry,
-      /** @type {number} */ (index),
-      depth,
+    geometry.spliceVertices(end, 0, inserted);
+    this.shiftDragSegments_(geometry, end, stride);
+
+    const partEnd = segmentData.partEnd + stride;
+    this.dragSegments_.push([
+      {
+        ...segmentData,
+        start,
+        end,
+        partEnd,
+        segment: [segment[0], vertex],
+      },
       1,
-    );
-
-    /** @type {SegmentData} */
-    const newSegmentData = {
-      segment: [segment[0], vertex],
-      feature: feature,
-      geometry: geometry,
-      depth: depth,
-      index: index,
-    };
-
-    rTree.insert(boundingExtent(newSegmentData.segment), newSegmentData);
-    this.dragSegments_.push([newSegmentData, 1]);
-
-    /** @type {SegmentData} */
-    const newSegmentData2 = {
-      segment: [vertex, segment[1]],
-      feature: feature,
-      geometry: geometry,
-      depth: depth,
-      index: /** @type {number} */ (index) + 1,
-    };
-
-    rTree.insert(boundingExtent(newSegmentData2.segment), newSegmentData2);
-    this.dragSegments_.push([newSegmentData2, 0]);
+    ]);
+    this.dragSegments_.push([
+      {
+        ...segmentData,
+        start: end,
+        end: end + stride,
+        partEnd,
+        segment: [vertex, segment[1]],
+      },
+      0,
+    ]);
     return true;
   }
 
   /**
    * @param {import("../coordinate.js").Coordinate} coordinate The coordinate.
-   * @return {import("../coordinate.js").Coordinate} The updated pointer coordinate.
    * @private
    */
   updatePointer_(coordinate) {
-    if (coordinate) {
-      this.findInsertVerticesAndUpdateDragSegments_(coordinate);
-    }
-    return /** @type {import("../coordinate.js").Coordinate} */ (
-      /** @type {Point} */ (this.vertexFeature_?.getGeometry()).getCoordinates()
+    this.findInsertVerticesAndUpdateDragSegments_(
+      fromUserCoordinate(coordinate, this.getViewProjection_()),
     );
   }
 
@@ -2295,21 +1733,11 @@ class Modify extends PointerInteraction {
    * @return {import("../coordinate.js").Coordinate | null} The current pointer coordinate.
    */
   getPoint() {
-    const coordinate =
-      /** @type {import("../coordinate.js").Coordinate|undefined} */ (
-        /** @type {{getGeometry: () => Point}} */ (this.vertexFeature_)
-          ?.getGeometry()
-          .getCoordinates()
-      );
-    if (!coordinate) {
-      return null;
-    }
-    return toUserCoordinate(
-      coordinate,
-      /** @type {import("../Map.js").default} */ (this.getMap())
-        .getView()
-        .getProjection(),
-    );
+    return this.vertexFeature_
+      ? /** @type {Point} */ (
+          this.vertexFeature_.getGeometry()
+        ).getCoordinates()
+      : null;
   }
 
   /**
@@ -2333,14 +1761,12 @@ class Modify extends PointerInteraction {
     ) {
       return false;
     }
-    const coordinate = /** @type {Point} */ (
-      this.vertexFeature_.getGeometry()
-    ).getCoordinates();
-    const segments = this.rBush_.getInExtent(boundingExtent([coordinate]));
+    const vertex = this.vertex_;
+    const segments = this.getSegmentsAtCoordinate_(vertex);
     return segments.some(
       ({segment}) =>
-        this.coordinatesEqual_(segment[0], coordinate) ||
-        this.coordinatesEqual_(segment[1], coordinate),
+        this.coordinatesEqual_(segment[0], vertex) ||
+        this.coordinatesEqual_(segment[1], vertex),
     );
   }
 
@@ -2353,12 +1779,6 @@ class Modify extends PointerInteraction {
    */
   removePoint(coordinate) {
     if (coordinate) {
-      coordinate = fromUserCoordinate(
-        coordinate,
-        /** @type {import("../Map.js").default} */ (this.getMap())
-          .getView()
-          .getProjection(),
-      );
       this.updatePointer_(coordinate);
     }
     if (
@@ -2394,138 +1814,37 @@ class Modify extends PointerInteraction {
    * @private
    */
   removeVertex_() {
-    const dragSegments = this.dragSegments_;
     /** @type {Object<string, SegmentsByFeature>} */
     const segmentsByFeature = {};
-    let deleted = false;
-    let component, coordinates, dragSegment, geometry, i, index, left;
-    let newIndex, right, segmentData, uid;
-    for (i = dragSegments.length - 1; i >= 0; --i) {
-      dragSegment = dragSegments[i];
-      segmentData = dragSegment[0];
-      uid = getUid(segmentData.feature);
-      if (segmentData.depth) {
-        // separate feature components
-        uid += '-' + segmentData.depth.join('-');
-      }
+    for (const [segmentData, index] of this.dragSegments_) {
+      const uid = componentKey(segmentData);
       if (!(uid in segmentsByFeature)) {
         segmentsByFeature[uid] = {};
       }
-      if (dragSegment[1] === 0) {
+      if (index === 0) {
         segmentsByFeature[uid].right = segmentData;
-        segmentsByFeature[uid].index = /** @type {number} */ (
-          segmentData.index
-        );
-      } else if (dragSegment[1] == 1) {
+      } else {
         segmentsByFeature[uid].left = segmentData;
-        segmentsByFeature[uid].index =
-          /** @type {number} */ (segmentData.index) + 1;
       }
     }
-    for (uid in segmentsByFeature) {
-      right = segmentsByFeature[uid].right;
-      left = segmentsByFeature[uid].left;
-      index = /** @type {number} */ (segmentsByFeature[uid].index);
-      newIndex = index - 1;
-      if (left !== undefined) {
-        segmentData = left;
-      } else {
-        segmentData = /** @type {SegmentData} */ (right);
+    let deleted = false;
+    for (const uid in segmentsByFeature) {
+      const {left, right} = segmentsByFeature[uid];
+      const segmentData = /** @type {SegmentData} */ (left || right);
+      const offset = right ? right.start : segmentData.end;
+      if (!removeFromPart(segmentData, offset)) {
+        continue;
       }
-      if (newIndex < 0) {
-        newIndex = 0;
-      }
-      geometry = segmentData.geometry;
-      coordinates =
-        /** @type {Array<import("../coordinate.js").Coordinate>} */ (
-          geometry.getCoordinates()
+      deleted = true;
+      if (this.vertexFeature_) {
+        /** @type {VectorSource} */ (this.overlay_.getSource()).removeFeature(
+          this.vertexFeature_,
         );
-      component = coordinates;
-      deleted = false;
-      switch (geometry.getType()) {
-        case 'MultiLineString':
-          if (
-            coordinates[/** @type {Array<number>} */ (segmentData.depth)[0]]
-              .length > 2
-          ) {
-            coordinates[
-              /** @type {Array<number>} */ (segmentData.depth)[0]
-            ].splice(index, 1);
-            deleted = true;
-          }
-          break;
-        case 'LineString':
-          if (coordinates.length > 2) {
-            coordinates.splice(index, 1);
-            deleted = true;
-          }
-          break;
-        case 'MultiPolygon':
-          component =
-            /** @type {Array<Array<import("../coordinate.js").Coordinate>>} */ (
-              /** @type {unknown} */ (component)
-            )[/** @type {Array<number>} */ (segmentData.depth)[1]];
-        /* falls through */
-        case 'Polygon':
-          component =
-            /** @type {Array<import("../coordinate.js").Coordinate>} */ (
-              /** @type {Array<Array<import("../coordinate.js").Coordinate>>} */ (
-                /** @type {unknown} */ (component)
-              )[/** @type {Array<number>} */ (segmentData.depth)[0]]
-            );
-          if (component.length > 4) {
-            if (index == component.length - 1) {
-              index = 0;
-            }
-            component.splice(index, 1);
-            deleted = true;
-            if (index === 0) {
-              // close the ring again
-              component.pop();
-              component.push(component[0]);
-              newIndex = component.length - 1;
-            }
-          }
-          break;
-        default:
-        // pass
+        this.vertexFeature_ = null;
       }
-
-      if (deleted) {
-        this.setGeometryCoordinates_(geometry, coordinates);
-        const segments = [];
-        if (left !== undefined) {
-          this.rBush_.remove(left);
-          segments.push(left.segment[0]);
-        }
-        if (right !== undefined) {
-          this.rBush_.remove(right);
-          segments.push(right.segment[1]);
-        }
-        if (left !== undefined && right !== undefined) {
-          /** @type {SegmentData} */
-          const newSegmentData = {
-            depth: segmentData.depth,
-            feature: segmentData.feature,
-            geometry: segmentData.geometry,
-            index: newIndex,
-            segment: segments,
-          };
-
-          this.rBush_.insert(
-            boundingExtent(newSegmentData.segment),
-            newSegmentData,
-          );
-        }
-        this.updateSegmentIndices_(geometry, index, segmentData.depth, -1);
-        if (this.vertexFeature_) {
-          /** @type {VectorSource} */ (this.overlay_.getSource()).removeFeature(
-            this.vertexFeature_,
-          );
-          this.vertexFeature_ = null;
-        }
-        dragSegments.length = 0;
-      }
+    }
+    if (deleted) {
+      this.dragSegments_.length = 0;
     }
     return deleted;
   }
@@ -2551,16 +1870,14 @@ class Modify extends PointerInteraction {
     ) {
       return false;
     }
-    const coordinate = /** @type {Point} */ (
-      this.vertexFeature_.getGeometry()
-    ).getCoordinates();
-    const segments = this.rBush_.getInExtent(boundingExtent([coordinate]));
+    const vertex = this.vertex_;
+    const segments = this.getSegmentsAtCoordinate_(vertex);
     return segments.some(
-      ({segment}) =>
-        !(
-          this.coordinatesEqual_(segment[0], coordinate) ||
-          this.coordinatesEqual_(segment[1], coordinate)
-        ),
+      (segmentData) =>
+        segmentKey(segmentData) in
+          /** @type {Object<string, boolean>} */ (this.vertexSegments_) &&
+        !this.coordinatesEqual_(segmentData.segment[0], vertex) &&
+        !this.coordinatesEqual_(segmentData.segment[1], vertex),
     );
   }
 
@@ -2572,62 +1889,16 @@ class Modify extends PointerInteraction {
    * @api
    */
   insertPoint(coordinate) {
-    const pixelCoordinate = coordinate
-      ? fromUserCoordinate(
-          coordinate,
-          /** @type {import("../Map.js").default} */ (this.getMap())
-            .getView()
-            .getProjection(),
-        )
-      : /** @type {import("../coordinate.js").Coordinate} */ (
-          /** @type {Point} */ (
-            this.vertexFeature_?.getGeometry()
-          ).getCoordinates()
-        );
-    if (!pixelCoordinate) {
+    const vertex = coordinate || this.getPoint();
+    if (!vertex) {
       return false;
     }
-    const insertVertices =
-      this.findInsertVerticesAndUpdateDragSegments_(pixelCoordinate);
-    return /** @type {Array<SegmentData>} */ (insertVertices).reduce(
-      (prev, segmentData) =>
-        prev || this.insertVertex_(segmentData, pixelCoordinate),
-      false,
+    const insertVertices = this.findInsertVerticesAndUpdateDragSegments_(
+      fromUserCoordinate(vertex, this.getViewProjection_()),
     );
-  }
-
-  /**
-   * @param {import("../geom/SimpleGeometry.js").default} geometry Geometry.
-   * @param {*} coordinates Coordinates.
-   * @private
-   */
-  setGeometryCoordinates_(geometry, coordinates) {
-    this.changingFeature_ = true;
-    geometry.setCoordinates(coordinates);
-    this.changingFeature_ = false;
-  }
-
-  /**
-   * @param {import("../geom/SimpleGeometry.js").default} geometry Geometry.
-   * @param {number} index Index.
-   * @param {Array<number>|undefined} depth Depth.
-   * @param {number} delta Delta (1 or -1).
-   * @private
-   */
-  updateSegmentIndices_(geometry, index, depth, delta) {
-    this.rBush_.forEachInExtent(
-      geometry.getExtent(),
-      function (segmentDataMatch) {
-        if (
-          segmentDataMatch.geometry === geometry &&
-          (depth === undefined ||
-            segmentDataMatch.depth === undefined ||
-            equals(segmentDataMatch.depth, depth)) &&
-          /** @type {number} */ (segmentDataMatch.index) > index
-        ) {
-          /** @type {number} */ (segmentDataMatch.index) += delta;
-        }
-      },
+    return /** @type {Array<SegmentData>} */ (insertVertices).reduce(
+      (prev, segmentData) => prev || this.insertVertex_(segmentData, vertex),
+      false,
     );
   }
 
@@ -2649,24 +1920,6 @@ class Modify extends PointerInteraction {
           this.handleExternalCollectionRemove_
         ),
       );
-      //change and propertychange event handlers were placed on all features in the external
-      // collection, not just the ones that passed the filter.  Remove these too.
-      for (const feature of this.featuresCollection_.getArray()) {
-        feature.removeEventListener(
-          EventType.CHANGE,
-          /** @type {import("../events.js").Listener} */ (
-            this.handleFeatureChange_
-          ),
-        );
-        if (this.filterFunctionWasSupplied_) {
-          feature.removeEventListener(
-            ObjectEventType.PROPERTYCHANGE,
-            /** @type {import("../events.js").Listener} */ (
-              this.handleFeatureChange_
-            ),
-          );
-        }
-      }
     } else if (this.source_) {
       this.source_.removeEventListener(
         VectorEventType.ADDFEATURE,
@@ -2678,24 +1931,6 @@ class Modify extends PointerInteraction {
           this.handleSourceRemove_
         ),
       );
-      //change and propertychange event handlers were placed on all features in the source, not
-      // just the ones that passed the filter.  Remove these too.
-      for (const feature of this.source_.getFeatures()) {
-        feature.removeEventListener(
-          EventType.CHANGE,
-          /** @type {import("../events.js").Listener} */ (
-            this.handleFeatureChange_
-          ),
-        );
-        if (this.filterFunctionWasSupplied_) {
-          feature.removeEventListener(
-            ObjectEventType.PROPERTYCHANGE,
-            /** @type {import("../events.js").Listener} */ (
-              this.handleFeatureChange_
-            ),
-          );
-        }
-      }
     }
   }
 }
@@ -2703,97 +1938,254 @@ class Modify extends PointerInteraction {
 /**
  * @param {SegmentData} a The first segment data.
  * @param {SegmentData} b The second segment data.
- * @return {number} The difference in indexes.
+ * @return {number} The difference in starts.
  */
-function compareIndexes(a, b) {
-  return /** @type {number} */ (a.index) - /** @type {number} */ (b.index);
+function compareStarts(a, b) {
+  return a.start - b.start;
 }
 
 /**
- * Returns the distance from a point to a line segment.
- *
- * @param {import("../coordinate.js").Coordinate} pointCoordinates The coordinates of the point from
- *        which to calculate the distance.
- * @param {SegmentData} segmentData The object describing the line
- *        segment we are calculating the distance to.
- * @param {import("../proj/Projection.js").default} projection The view projection.
- * @return {number} The square of the distance between a point and a line segment.
+ * @param {SegmentData} segmentData Segment data.
+ * @param {number} index Index of the vertex in the segment.
+ * @return {import("../coordinate.js").Coordinate} Coordinate as stored in the geometry.
  */
-function projectedDistanceToSegmentDataSquared(
-  pointCoordinates,
-  segmentData,
+function getStoredCoordinate({geometry, start, end}, index) {
+  const offset = index === 1 ? end : start;
+  return geometry
+    .getFlatCoordinates()
+    .slice(offset, offset + geometry.getStride());
+}
+
+/**
+ * @param {SegmentData} segmentData Segment data.
+ * @return {string} Key of the segment.
+ */
+function segmentKey(segmentData) {
+  return getUid(segmentData.geometry) + '-' + segmentData.start;
+}
+
+/**
+ * @param {SegmentData} segmentData Segment data.
+ * @return {string} Key of the line, ring, point or circle the segment is part of.
+ */
+function componentKey(segmentData) {
+  const geometry = segmentData.geometry;
+  if (geometry.getType() === 'Circle') {
+    return getUid(geometry);
+  }
+  const part =
+    segmentData.start === segmentData.end
+      ? segmentData.start
+      : segmentData.partStart;
+  return getUid(geometry) + '-' + part;
+}
+
+/**
+ * @param {SegmentData} segmentData A segment of the ring.
+ * @return {boolean} The segment is part of a polygon ring whose last vertex
+ * repeats the first.
+ */
+function isClosedRing(segmentData) {
+  const {geometry, partStart, partEnd} = segmentData;
+  const type = geometry.getType();
+  if (type !== 'Polygon' && type !== 'MultiPolygon') {
+    return false;
+  }
+  const flatCoordinates = geometry.getFlatCoordinates();
+  const last = partEnd - geometry.getStride();
+  return (
+    last > partStart &&
+    flatCoordinates[partStart] === flatCoordinates[last] &&
+    flatCoordinates[partStart + 1] === flatCoordinates[last + 1]
+  );
+}
+
+/**
+ * @param {Array<number>} flatCoordinates Flat coordinates.
+ * @param {number} offset Offset.
+ * @param {import("../coordinate.js").Coordinate} vertex Vertex.
+ */
+function setVertex(flatCoordinates, offset, vertex) {
+  for (let i = 0, ii = vertex.length; i < ii; ++i) {
+    flatCoordinates[offset + i] = vertex[i];
+  }
+}
+
+/**
+ * @param {Array<import("../coordinate.js").Coordinate>} coordinates Coordinates.
+ * @param {number} stride Stride.
+ * @param {import("../coordinate.js").Coordinate} template Values for missing dimensions.
+ * @return {Array<number>} Flat coordinates.
+ */
+function flatten(coordinates, stride, template) {
+  return coordinates.flatMap((coordinate) =>
+    withDimensions(coordinate, stride, template),
+  );
+}
+
+/**
+ * @param {import("../coordinate.js").Coordinate} coordinate Coordinate.
+ * @param {number} stride Stride.
+ * @param {import("../coordinate.js").Coordinate} template Values for missing dimensions.
+ * @return {import("../coordinate.js").Coordinate} Coordinate with `stride` dimensions.
+ */
+function withDimensions(coordinate, stride, template) {
+  return coordinate.slice(0, 2).concat(template.slice(2, stride));
+}
+
+/**
+ * Removes the vertex at the offset, if its line keeps 2 vertices or its ring 4.
+ * @param {SegmentData} segmentData A segment of the vertex.
+ * @param {number} offset Offset of the vertex.
+ * @return {boolean} The vertex was removed.
+ */
+function removeFromPart(segmentData, offset) {
+  const {geometry, partStart, partEnd} = segmentData;
+  const stride = geometry.getStride();
+  const count = (partEnd - partStart) / stride;
+  switch (geometry.getType()) {
+    case 'LineString':
+    case 'MultiLineString':
+      if (count <= 2) {
+        return false;
+      }
+      break;
+    case 'Polygon':
+    case 'MultiPolygon': {
+      if (count <= 4) {
+        return false;
+      }
+      const last = partEnd - stride;
+      if (!isClosedRing(segmentData)) {
+        break;
+      }
+      if (offset === last) {
+        offset = partStart;
+      }
+      if (offset === partStart) {
+        // close the ring again
+        const flatCoordinates = geometry.getFlatCoordinates();
+        for (let i = 0; i < stride; ++i) {
+          flatCoordinates[last + i] = flatCoordinates[partStart + stride + i];
+        }
+      }
+      break;
+    }
+    default:
+      return false;
+  }
+  geometry.spliceVertices(offset, 1);
+  return true;
+}
+
+/**
+ * @param {Array<SegmentData>} segments Segments to add to.
+ * @param {Feature} feature Feature.
+ * @param {import("../geom/Geometry.js").default|undefined} geometry Geometry.
+ * @param {import("../extent.js").Extent} extent Extent.
+ * @param {import("../extent.js").Extent} viewExtent The extent in the view projection.
+ * @param {import("../proj/Projection.js").default} projection View projection.
+ */
+function addSegments(
+  segments,
+  feature,
+  geometry,
+  extent,
+  viewExtent,
   projection,
 ) {
-  const geometry = segmentData.geometry;
-
-  if (geometry.getType() === 'Circle') {
-    let circleGeometry = /** @type {import("../geom/Circle.js").default} */ (
-      geometry
-    );
-
-    if (segmentData.index === CIRCLE_CIRCUMFERENCE_INDEX) {
-      const userProjection = getUserProjection();
-      if (userProjection) {
-        circleGeometry = circleGeometry
-          .clone()
-          .transform(userProjection, projection);
-      }
-      const distanceToCenterSquared = squaredCoordinateDistance(
-        circleGeometry.getCenter(),
-        fromUserCoordinate(pointCoordinates, projection),
-      );
-      const distanceToCircumference =
-        Math.sqrt(distanceToCenterSquared) - circleGeometry.getRadius();
-      return distanceToCircumference * distanceToCircumference;
-    }
+  if (!geometry) {
+    return;
   }
-
-  const coordinate = fromUserCoordinate(pointCoordinates, projection);
-  tempSegment[0] = fromUserCoordinate(segmentData.segment[0], projection);
-  tempSegment[1] = fromUserCoordinate(segmentData.segment[1], projection);
-  return squaredDistanceToSegment(coordinate, tempSegment);
+  const type = geometry.getType();
+  if (type === 'GeometryCollection') {
+    for (const child of /** @type {import("../geom/GeometryCollection.js").default} */ (
+      geometry
+    ).getGeometriesArray()) {
+      addSegments(segments, feature, child, extent, viewExtent, projection);
+    }
+    return;
+  }
+  const simpleGeometry =
+    /** @type {import("../geom/SimpleGeometry.js").default} */ (geometry);
+  if (type === 'Circle') {
+    const circle = fromUserGeometry(
+      /** @type {Circle} */ (geometry),
+      projection,
+    );
+    const center = circle.getCenter();
+    /** @type {SegmentData} */
+    const centerSegment = {
+      feature,
+      geometry: simpleGeometry,
+      start: CIRCLE_CENTER_INDEX,
+      end: CIRCLE_CENTER_INDEX,
+      partStart: 0,
+      partEnd: 0,
+      segment: [center, center],
+    };
+    if (containsXY(viewExtent, center[0], center[1])) {
+      segments.push(centerSegment);
+    }
+    if (intersects(viewExtent, circle.getExtent())) {
+      segments.push({
+        ...centerSegment,
+        start: CIRCLE_CIRCUMFERENCE_INDEX,
+        end: CIRCLE_CIRCUMFERENCE_INDEX,
+        circle,
+      });
+    }
+    return;
+  }
+  const flatCoordinates = simpleGeometry.getFlatCoordinates();
+  const stride = simpleGeometry.getStride();
+  /**
+   * @param {number} start Start.
+   * @param {number} end End.
+   * @param {number} partStart Part start.
+   * @param {number} partEnd Part end.
+   */
+  const add = (start, end, partStart, partEnd) => {
+    segments.push({
+      feature,
+      geometry: simpleGeometry,
+      start,
+      end,
+      partStart,
+      partEnd,
+      segment: [start, end].map((offset) =>
+        fromUserCoordinate(
+          flatCoordinates.slice(offset, offset + stride),
+          projection,
+        ),
+      ),
+    });
+  };
+  if (type === 'Point' || type === 'MultiPoint') {
+    for (let i = 0, ii = flatCoordinates.length; i < ii; i += stride) {
+      if (containsXY(extent, flatCoordinates[i], flatCoordinates[i + 1])) {
+        add(i, i, 0, ii);
+      }
+    }
+    return;
+  }
+  simpleGeometry.forEachSegmentInExtent(
+    extent,
+    (start, end, partStart, partEnd) => {
+      add(start, end, partStart, partEnd);
+    },
+  );
 }
 
 /**
- * Returns the point closest to a given line segment.
- *
- * @param {import("../coordinate.js").Coordinate} pointCoordinates The point to which a closest point
- *        should be found.
- * @param {SegmentData} segmentData The object describing the line
- *        segment which should contain the closest point.
- * @param {import("../proj/Projection.js").default} projection The view projection.
- * @return {import("../coordinate.js").Coordinate} The point closest to the specified line segment.
+ * @param {import("../coordinate.js").Coordinate} coordinate Coordinate in the view projection.
+ * @param {SegmentData} segmentData Segment data.
+ * @return {import("../coordinate.js").Coordinate} The closest point on the segment or circle, in the view projection.
  */
-function closestOnSegmentData(pointCoordinates, segmentData, projection) {
-  const geometry = segmentData.geometry;
-
-  if (
-    geometry.getType() === 'Circle' &&
-    segmentData.index === CIRCLE_CIRCUMFERENCE_INDEX
-  ) {
-    let circleGeometry = /** @type {import("../geom/Circle.js").default} */ (
-      geometry
-    );
-    const userProjection = getUserProjection();
-    if (userProjection) {
-      circleGeometry = circleGeometry
-        .clone()
-        .transform(userProjection, projection);
-    }
-    return toUserCoordinate(
-      circleGeometry.getClosestPoint(
-        fromUserCoordinate(pointCoordinates, projection),
-      ),
-      projection,
-    );
-  }
-  const coordinate = fromUserCoordinate(pointCoordinates, projection);
-  tempSegment[0] = fromUserCoordinate(segmentData.segment[0], projection);
-  tempSegment[1] = fromUserCoordinate(segmentData.segment[1], projection);
-  return toUserCoordinate(
-    closestOnSegment(coordinate, tempSegment),
-    projection,
-  );
+function closestOnSegmentData(coordinate, {circle, segment}) {
+  return circle
+    ? circle.getClosestPoint(coordinate)
+    : closestOnSegment(coordinate, segment);
 }
 
 /**

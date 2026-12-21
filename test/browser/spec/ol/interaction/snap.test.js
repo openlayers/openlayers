@@ -395,6 +395,7 @@ describe('ol.interaction.Snap', function () {
         },
       });
       snapInteraction.setMap(map);
+      snapInteraction.handleEvent(eventFromCoordinate([1, 1]));
       assert.isAbove(segmenter.mock.calls.length, 0);
     });
 
@@ -617,25 +618,39 @@ describe('ol.interaction.Snap', function () {
       assert.deepEqual(event.coordinate, [2, 2]);
     });
 
-    it('clears pending feature changes on pointer up', function () {
-      const point1 = new Feature(new Point([10, 10]));
+    it('snaps to geometries as they were at pointer down', function () {
+      const line = new Feature(
+        new LineString([
+          [-10, 0],
+          [10, 0],
+        ]),
+      );
       const snapInteraction = new Snap({
-        features: new Collection([point1]),
+        features: new Collection([line]),
+        pixelTolerance: 5,
+        edge: false,
       });
       snapInteraction.setMap(map);
+      const event = (type, coordinate) => {
+        const evt = new MapBrowserEvent(type, map, new PointerEvent(type));
+        evt.coordinate = coordinate;
+        evt.pixel = map.getPixelFromCoordinate(coordinate);
+        return evt;
+      };
 
-      snapInteraction.handleEvent(
-        new MapBrowserEvent(
-          'pointerdown',
-          map,
-          new PointerEvent('pointerdown'),
-        ),
-      );
-      point1.getGeometry().setCoordinates([0, 0]);
-      snapInteraction.handleEvent(
-        new MapBrowserEvent('pointerup', map, new PointerEvent('pointerup')),
-      );
-      assert.lengthOf(Object.keys(snapInteraction.pendingFeatures_), 0);
+      snapInteraction.handleEvent(event('pointerdown', [9, 1]));
+      line.getGeometry().setCoordinates([
+        [-10, 0],
+        [30, 0],
+      ]);
+      const drag = event('pointerdrag', [9, 1]);
+      snapInteraction.handleEvent(drag);
+      assert.deepEqual(drag.coordinate, [10, 0]);
+
+      snapInteraction.handleEvent(event('pointerup', [9, 1]));
+      const move = event('pointermove', [9, 1]);
+      snapInteraction.handleEvent(move);
+      assert.deepEqual(move.coordinate, [9, 1]);
     });
   });
 
@@ -719,26 +734,37 @@ describe('ol.interaction.Snap', function () {
       clearUserProjection();
     });
 
-    it('adds and removes feature listeners', function () {
+    it('does not listen to features', function () {
       const feature = featureCollection.item(0);
       const snapInteraction = new Snap({
         features: featureCollection,
       });
-      assert.strictEqual(feature.getListeners('change'), undefined);
       snapInteraction.setMap(map);
-      assert.deepEqual(snapInteraction.getMap(), map);
-      assert.strictEqual(feature.getListeners('change').length, 1);
-      snapInteraction.setMap(null);
-      assert.strictEqual(snapInteraction.getMap(), null);
       assert.strictEqual(feature.getListeners('change'), undefined);
     });
   });
 
   describe('intersection', () => {
+    beforeEach(() => {
+      map = new Map({
+        target: createMapDiv(100, 100),
+        view: new View({
+          projection: 'EPSG:4326',
+          center: [0, 0],
+          resolution: 1,
+        }),
+      });
+      map.renderSync();
+    });
+
+    afterEach(() => {
+      disposeMap(map);
+    });
+
     const cases = [false, true];
 
     for (const intersection of cases) {
-      it('adds intersection point segmentData to rBush_', function () {
+      it('snaps to intersection point only with intersection option', function () {
         const line1 = new Feature(
           new LineString([
             [0, 0],
@@ -755,27 +781,15 @@ describe('ol.interaction.Snap', function () {
         const snapInteraction = new Snap({
           features: new Collection([line1, line2]),
           intersection,
+          vertex: false,
+          edge: false,
         });
 
-        snapInteraction.setMap(new Map({}));
+        snapInteraction.setMap(map);
 
-        const rBushItems = snapInteraction.rBush_.getAll();
-        const intersectionPoint = [5, 5];
-        const intersectionSegmentData = rBushItems.find((item) => {
-          return (
-            item.segment[0][0] === intersectionPoint[0] &&
-            item.segment[0][1] === intersectionPoint[1]
-          );
-        });
-
-        assert.strictEqual(!!intersectionSegmentData, intersection);
-        if (intersection) {
-          assert.deepEqual(
-            intersectionSegmentData.segment[0],
-            intersectionPoint,
-          );
-          assert.isOk(intersectionSegmentData.intersectionFeature);
-        }
+        const event = eventFromCoordinate([6, 6]);
+        snapInteraction.handleEvent(event);
+        assert.deepEqual(event.coordinate, intersection ? [5, 5] : [6, 6]);
       });
     }
 
@@ -797,15 +811,14 @@ describe('ol.interaction.Snap', function () {
         vertex: false,
         edge: false,
       });
-      snapInteraction.setMap(new Map());
+      snapInteraction.setMap(map);
 
-      const segments = snapInteraction.rBush_
-        .getAll()
-        .filter((item) => item.intersectionFeature);
-      assert.lengthOf(segments, 0);
+      const event = eventFromCoordinate([5, 6]);
+      snapInteraction.handleEvent(event);
+      assert.deepEqual(event.coordinate, [5, 6]);
     });
 
-    it('only adds single self intersection point', function () {
+    it('only snaps to single self intersection point', function () {
       const line1 = new Feature(
         new LineString([
           [-10, 0],
@@ -819,15 +832,17 @@ describe('ol.interaction.Snap', function () {
         features: new Collection([line1]),
         intersection: true,
         vertex: false,
-        edege: false,
+        edge: false,
       });
-      snapInteraction.setMap(new Map({}));
+      snapInteraction.setMap(map);
 
-      const segments = snapInteraction.rBush_
-        .getAll()
-        .filter((item) => item.intersectionFeature);
-      assert.lengthOf(segments, 1);
-      assert.deepEqual(segments[0].segment, [[0, 0]]);
+      const event = eventFromCoordinate([1, 1]);
+      snapInteraction.handleEvent(event);
+      assert.deepEqual(event.coordinate, [0, 0]);
+
+      const eventNearVertex = eventFromCoordinate([12, 1]);
+      snapInteraction.handleEvent(eventNearVertex);
+      assert.deepEqual(eventNearVertex.coordinate, [12, 1]);
     });
 
     for (const i of [0, 1]) {
@@ -847,29 +862,44 @@ describe('ol.interaction.Snap', function () {
           ),
         ];
 
+        const collection = new Collection(features.slice());
         const snapInteraction = new Snap({
-          features: new Collection(features),
+          features: collection,
           intersection: true,
           vertex: false,
           edge: false,
         });
-        snapInteraction.setMap(new Map({}));
+        snapInteraction.setMap(map);
 
-        const intersections2 = snapInteraction.rBush_
-          .getAll()
-          .filter((item) => item.intersectionFeature);
-        assert.lengthOf(intersections2, 1);
+        const event2 = eventFromCoordinate([6, 6]);
+        snapInteraction.handleEvent(event2);
+        assert.deepEqual(event2.coordinate, [5, 5]);
 
-        snapInteraction.removeFeature(features[i]);
-        const intersections1 = snapInteraction.rBush_
-          .getAll()
-          .filter((item) => item.intersectionFeature);
-        assert.lengthOf(intersections1, 0);
+        collection.remove(features[i]);
+        const event1 = eventFromCoordinate([6, 6]);
+        snapInteraction.handleEvent(event1);
+        assert.deepEqual(event1.coordinate, [6, 6]);
       });
     }
   });
 
   describe('Custom segmenters', () => {
+    beforeEach(() => {
+      map = new Map({
+        target: createMapDiv(100, 100),
+        view: new View({
+          projection: 'EPSG:4326',
+          center: [0, 0],
+          resolution: 1,
+        }),
+      });
+      map.renderSync();
+    });
+
+    afterEach(() => {
+      disposeMap(map);
+    });
+
     it('calls custom segmenters and uses their results', function () {
       const customSegmenters = {
         Point(geometry) {
@@ -887,20 +917,13 @@ describe('ol.interaction.Snap', function () {
       const snapInteraction = new Snap({
         features: new Collection([point]),
         segmenters: customSegmenters,
+        vertex: false,
       });
-      snapInteraction.setMap(new Map({}));
+      snapInteraction.setMap(map);
 
-      const rBushItems = snapInteraction.rBush_.getAll();
-      const customSegment = rBushItems.find((item) => {
-        return (
-          item.segment[0][0] === -1 &&
-          item.segment[0][1] === 0 &&
-          item.segment[1][0] === 1 &&
-          item.segment[1][1] === 0
-        );
-      });
-
-      assert.isOk(customSegment);
+      const event = eventFromCoordinate([0.5, 2]);
+      snapInteraction.handleEvent(event);
+      assert.deepEqual(event.coordinate, [0.5, 0]);
     });
   });
 });
