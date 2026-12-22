@@ -21,10 +21,15 @@ import {getIntersectionPoint} from '../geom/flat/segments.js';
 import {
   fromUserCoordinate,
   fromUserGeometry,
+  getUserProjection,
   toUserCoordinate,
-  toUserExtent,
   toUserGeometry,
 } from '../proj.js';
+import {
+  fromFeatureCoordinate,
+  fromFeatureGeometry,
+  toFeatureExtent,
+} from '../source/featureprojection.js';
 import {getUid} from '../util.js';
 import PointerInteraction from './Pointer.js';
 
@@ -38,7 +43,7 @@ import PointerInteraction from './Pointer.js';
  * @typedef {Object} SegmentData
  * @property {import("../Feature.js").default} feature Feature.
  * @property {import("../Feature.js").default} [intersectionFeature] Feature which intersects.
- * @property {Segment} segment Segment, as stored in the geometry.
+ * @property {Segment} segment Segment in the user or view projection.
  * @property {Segment} viewSegment Segment in the view projection.
  * @property {import("../geom/Circle.js").default|null} [viewCircle] Circle in the view projection, if the geometry is one.
  */
@@ -283,7 +288,7 @@ class Snap extends PointerInteraction {
      * @type {import("../source/Vector.js").default|null}
      * @private
      */
-    this.source_ = options.source ? options.source : null;
+    this.source_ = (!options.features && options.source) || null;
 
     /**
      * @private
@@ -396,12 +401,15 @@ class Snap extends PointerInteraction {
   }
 
   /**
-   * @param {import("../extent.js").Extent} extent Extent.
-   * @param {import("../proj/Projection.js").default} projection Projection.
+   * @param {import("../extent.js").Extent} viewExtent Extent in the view projection.
+   * @param {import("../proj/Projection.js").default} projection View projection.
    * @return {Array<SegmentData>} Segments.
    * @private
    */
-  getSegments_(extent, projection) {
+  getSegments_(viewExtent, projection) {
+    const source = this.source_;
+    const extent = toFeatureExtent(viewExtent, source, projection);
+    const userProjection = getUserProjection();
     /** @type {Array<SegmentData>} */
     const segments = [];
     const snapshots = this.snapshots_;
@@ -422,22 +430,33 @@ class Snap extends PointerInteraction {
       }
       const viewCircle =
         geometry.getType() === 'Circle'
-          ? fromUserGeometry(
+          ? fromFeatureGeometry(
               /** @type {import("../geom/Circle.js").default} */ (geometry),
+              source,
               projection,
             )
           : null;
+      // circles are segmented as they are drawn in the view
+      const segmentView = !!viewCircle && !userProjection;
+      const segmentExtent = segmentView ? viewExtent : extent;
       for (const segment of segmenter.call(
         this.segmenters_,
-        geometry,
+        segmentView ? viewCircle : geometry,
         projection,
-        extent,
+        segmentExtent,
       )) {
-        if (intersectsExtent(extent, boundingExtent(segment))) {
-          const viewSegment = segment.map((coordinate) =>
-            fromUserCoordinate(coordinate, projection),
-          );
-          segments.push({feature, segment, viewSegment, viewCircle});
+        if (intersectsExtent(segmentExtent, boundingExtent(segment))) {
+          const viewSegment = segmentView
+            ? segment
+            : segment.map((coordinate) =>
+                fromFeatureCoordinate(coordinate, source, projection),
+              );
+          segments.push({
+            feature,
+            segment: userProjection ? segment : viewSegment,
+            viewSegment,
+            viewCircle,
+          });
         }
       }
     }
@@ -588,12 +607,9 @@ class Snap extends PointerInteraction {
       return null;
     }
 
-    const box = toUserExtent(
-      buffer(
-        boundingExtent([projectedCoordinate]),
-        resolution * this.pixelTolerance_,
-      ),
-      projection,
+    const box = buffer(
+      boundingExtent([projectedCoordinate]),
+      resolution * this.pixelTolerance_,
     );
 
     const segments = this.getSegments_(box, projection);

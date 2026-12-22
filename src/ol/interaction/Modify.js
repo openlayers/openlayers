@@ -29,15 +29,16 @@ import Circle from '../geom/Circle.js';
 import Point from '../geom/Point.js';
 import {FeatureEventType} from '../layer/FeatureEvent.js';
 import VectorLayer from '../layer/Vector.js';
-import {
-  fromUserCoordinate,
-  fromUserGeometry,
-  toUserCoordinate,
-  toUserExtent,
-  toUserGeometry,
-} from '../proj.js';
+import {fromUserCoordinate, toUserCoordinate} from '../proj.js';
 import VectorSource from '../source/Vector.js';
 import VectorEventType from '../source/VectorEventType.js';
+import {
+  fromFeatureCoordinate,
+  fromFeatureGeometry,
+  getFeatureProjection,
+  toFeatureCoordinate,
+  toFeatureExtent,
+} from '../source/featureprojection.js';
 import {createEditingStyle} from '../style/Style.js';
 import {getUid} from '../util.js';
 import AsyncFeatureListener from './AsyncFeatureListener.js';
@@ -45,8 +46,9 @@ import PointerInteraction from './Pointer.js';
 import InteractionProperty from './Property.js';
 import {
   getCoordinate,
-  getTraceTargetUpdate,
+  getTraceCandidates,
   getTraceTargets,
+  getTraceTargetUpdate,
   interpolateCoordinate,
 } from './tracing.js';
 
@@ -611,7 +613,7 @@ class Modify extends PointerInteraction {
       /** @type {number} */ (view.getResolution()) *
         Math.max(this.pixelTolerance_, 1),
     );
-    const extent = toUserExtent(viewExtent, projection);
+    const extent = toFeatureExtent(viewExtent, this.source_, projection);
     /** @type {Array<SegmentData>} */
     const segments = [];
     for (const feature of this.getFeaturesInExtent_(extent)) {
@@ -621,6 +623,7 @@ class Modify extends PointerInteraction {
         feature.getGeometry(),
         extent,
         viewExtent,
+        this.source_,
         projection,
       );
     }
@@ -1128,29 +1131,6 @@ class Modify extends PointerInteraction {
   }
 
   /**
-   * @param {import("../MapBrowserEvent.js").default} event Event.
-   * @return {Array<import("../Feature.js").default>} Features.
-   * @private
-   */
-  getTraceCandidates_(event) {
-    const map = /** @type {import("../Map.js").default} */ (this.getMap());
-    const tolerance = this.pixelTolerance_;
-    const lowerLeft = map.getCoordinateFromPixel([
-      event.pixel[0] - tolerance,
-      event.pixel[1] + tolerance,
-    ]);
-    const upperRight = map.getCoordinateFromPixel([
-      event.pixel[0] + tolerance,
-      event.pixel[1] - tolerance,
-    ]);
-    const extent = boundingExtent([lowerLeft, upperRight]);
-    const features = /** @type {VectorSource} */ (
-      this.traceSource_
-    ).getFeaturesInExtent(extent);
-    return features;
-  }
-
-  /**
    * Activate or deactivate trace state based on a browser event.
    * @param {import("../MapBrowserEvent.js").default} event Event.
    * @private
@@ -1166,7 +1146,11 @@ class Modify extends PointerInteraction {
       return;
     }
 
-    const features = this.getTraceCandidates_(event);
+    const features = getTraceCandidates(
+      event,
+      this.traceSource_,
+      this.pixelTolerance_,
+    );
     if (features.length === 0) {
       return;
     }
@@ -1338,7 +1322,17 @@ class Modify extends PointerInteraction {
         geometry.spliceVertices(
           offset,
           0,
-          flatten(newCoordinates, stride, segmentData.segment[index]),
+          flatten(
+            newCoordinates.map((coordinate) =>
+              toFeatureCoordinate(
+                coordinate,
+                this.source_,
+                this.getViewProjection_(),
+              ),
+            ),
+            stride,
+            segmentData.segment[index],
+          ),
         );
         this.shiftDragSegments_(geometry, offset, inserted);
         if (index === 1) {
@@ -1361,7 +1355,7 @@ class Modify extends PointerInteraction {
     const geometry = segmentData.geometry;
     const stride = geometry.getStride();
     const vertex = withDimensions(
-      coordinate,
+      toFeatureCoordinate(coordinate, this.source_, this.getViewProjection_()),
       stride,
       segmentData.segment[index],
     );
@@ -1406,12 +1400,23 @@ class Modify extends PointerInteraction {
       return;
     }
     const projection = this.getViewProjection_();
-    const center = fromUserCoordinate(circle.getCenter(), projection);
+    const center = fromFeatureCoordinate(
+      circle.getCenter(),
+      this.source_,
+      projection,
+    );
     const viewCircle = new Circle(
       center,
-      coordinateDistance(center, fromUserCoordinate(vertex, projection)),
+      coordinateDistance(
+        center,
+        fromFeatureCoordinate(vertex, this.source_, projection),
+      ),
     );
-    circle.setRadius(toUserGeometry(viewCircle, projection).getRadius());
+    viewCircle.transform(
+      projection,
+      getFeatureProjection(this.source_, projection),
+    );
+    circle.setRadius(viewCircle.getRadius());
   }
 
   /**
@@ -1598,10 +1603,11 @@ class Modify extends PointerInteraction {
 
         if (geom && geom.getType() === 'Point' && this.isModifiable_(feature)) {
           hitPointGeometry = /** @type {Point} */ (geom);
-          const coordinate = fromUserCoordinate(
+          const coordinate = fromFeatureCoordinate(
             /** @type {Point} */ (feature.getGeometry())
               .getFlatCoordinates()
               .slice(0, 2),
+            this.source_,
             projection,
           );
           nodes = [
@@ -1772,9 +1778,14 @@ class Modify extends PointerInteraction {
     while (inserted.length < stride) {
       inserted.push(0);
     }
-    const vertex = fromUserCoordinate(inserted, this.getViewProjection_());
+    const projection = this.getViewProjection_();
+    const vertex = fromUserCoordinate(inserted, projection);
 
-    geometry.spliceVertices(end, 0, inserted);
+    geometry.spliceVertices(
+      end,
+      0,
+      toFeatureCoordinate(inserted, this.source_, projection),
+    );
     this.shiftDragSegments_(geometry, end, stride);
 
     const partEnd = segmentData.partEnd + stride;
@@ -2167,6 +2178,7 @@ function removeFromPart(segmentData, offset) {
  * @param {import("../geom/Geometry.js").default|undefined} geometry Geometry.
  * @param {import("../extent.js").Extent} extent Extent.
  * @param {import("../extent.js").Extent} viewExtent The extent in the view projection.
+ * @param {VectorSource|null} source Source of the feature.
  * @param {import("../proj/Projection.js").default} projection View projection.
  */
 function addSegments(
@@ -2175,6 +2187,7 @@ function addSegments(
   geometry,
   extent,
   viewExtent,
+  source,
   projection,
 ) {
   if (!geometry) {
@@ -2185,15 +2198,24 @@ function addSegments(
     for (const child of /** @type {import("../geom/GeometryCollection.js").default} */ (
       geometry
     ).getGeometriesArray()) {
-      addSegments(segments, feature, child, extent, viewExtent, projection);
+      addSegments(
+        segments,
+        feature,
+        child,
+        extent,
+        viewExtent,
+        source,
+        projection,
+      );
     }
     return;
   }
   const simpleGeometry =
     /** @type {import("../geom/SimpleGeometry.js").default} */ (geometry);
   if (type === 'Circle') {
-    const circle = fromUserGeometry(
+    const circle = fromFeatureGeometry(
       /** @type {Circle} */ (geometry),
+      source,
       projection,
     );
     const center = circle.getCenter();
@@ -2237,8 +2259,9 @@ function addSegments(
       partStart,
       partEnd,
       segment: [start, end].map((offset) =>
-        fromUserCoordinate(
+        fromFeatureCoordinate(
           flatCoordinates.slice(offset, offset + stride),
+          source,
           projection,
         ),
       ),

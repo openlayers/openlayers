@@ -16,6 +16,7 @@ import {
   transform,
   useGeographic,
 } from '../../../../../src/ol/proj.js';
+import VectorSource from '../../../../../src/ol/source/Vector.js';
 
 describe('ol.interaction.Snap', function () {
   /** @type {Map} */
@@ -925,5 +926,42 @@ describe('ol.interaction.Snap', function () {
       snapInteraction.handleEvent(event);
       assert.deepEqual(event.coordinate, [0.5, 0]);
     });
+  });
+
+  describe('with a source projection', () => {
+    beforeEach(() => {
+      map = new Map({
+        target: createMapDiv(100, 100),
+        view: new View({center: [0, 0], resolution: 1000}),
+      });
+      map.renderSync();
+    });
+
+    afterEach(() => {
+      disposeMap(map);
+    });
+
+    for (const [type, geometry] of [
+      [
+        'edge',
+        new LineString([
+          [0.1, -1],
+          [0.1, 1],
+        ]),
+      ],
+      ['circle', new Circle([0, 0], 0.1)],
+    ]) {
+      it(`snaps to a ${type} in the view projection`, () => {
+        const source = new VectorSource({features: [new Feature(geometry)]});
+        source.setProjection('EPSG:4326');
+        const snap = new Snap({source, vertex: false});
+        snap.setMap(map);
+
+        const event = eventFromCoordinate([14000, 0]);
+        snap.handleEvent(event);
+        assert.approximately(event.coordinate[0], 11131.949, 1e-3);
+        assert.approximately(event.coordinate[1], 0, 1e-3);
+      });
+    }
   });
 });

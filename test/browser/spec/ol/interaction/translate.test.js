@@ -482,4 +482,20 @@ describe('ol.interaction.Translate', function () {
       assert.strictEqual(element.classList.contains('ol-grab'), false);
     });
   });
+
+  describe('with a source projection', () => {
+    it('translates by a distance in the view', () => {
+      const feature = new Feature(new Point([0, 0]));
+      source.addFeature(feature);
+      source.setProjection('EPSG:4326');
+      map.setView(new View({center: [0, 0], resolution: 1000}));
+      map.renderSync();
+      const translate = new Translate({features: new Collection([feature])});
+      map.addInteraction(translate);
+      translate.lastCoordinate_ = [0, 0];
+      translate.handleDragEvent({map, coordinate: [111319.49079327358, 0]});
+
+      assert.approximately(feature.getGeometry().getCoordinates()[0], 1, 1e-9);
+    });
+  });
 });
