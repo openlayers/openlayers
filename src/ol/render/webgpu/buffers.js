@@ -1053,13 +1053,15 @@ function appendStyledGeometry(
     (type === 'LineString' || type === 'MultiLineString');
   /** @type {Array<number>} */
   const anchorParts = [];
+  /** @type {Array<number>} */
+  const anchorWidths = [];
   const imageAnchors =
     image && (type === 'Point' || type === 'MultiPoint')
       ? getAnchors(/** @type {any} */ (geom), reproj, anchorParts)
       : [];
   const textAnchors =
     text && !linePlacement
-      ? getAnchors(/** @type {any} */ (geom), reproj, anchorParts)
+      ? getAnchors(/** @type {any} */ (geom), reproj, anchorParts, anchorWidths)
       : [];
   if (image?.getPlacement?.() === 'line' && LINE_IMAGE_TYPES.has(type)) {
     state.viewDependent = true;
@@ -1089,6 +1091,7 @@ function appendStyledGeometry(
     (text?.getDeclutterMode?.() || 'declutter') !== 'declutter';
   const imageOptional = image?.getOptional?.() ?? independent;
   const textOptional = text?.getOptional?.() ?? independent;
+  const fitToWidth = anchorWidths.length > 0 && !text?.getOverflow();
   for (let a = 0; a < maxAnchors; ++a) {
     if (
       !inAnchorExtent(state.anchorExtent, imageAnchors[a] || textAnchors[a])
@@ -1126,6 +1129,18 @@ function appendStyledGeometry(
       continue;
     }
     const [x1, y1, x2, y2] = box.textBox;
+    if (fitToWidth) {
+      // the width of the label image of Canvas 2D
+      const width =
+        x2 -
+        x1 +
+        ((text.getStroke()?.getWidth() ?? 0) + 2) * text.getScaleArray()[0];
+      if (!(anchorWidths[a] / state.resolution >= width)) {
+        glyphs.length = start;
+        continue;
+      }
+      state.viewDependent = true;
+    }
     labels.push({
       minX: box.minX,
       minY: box.minY,
@@ -1589,25 +1604,6 @@ function multiPointCoordinates(geometry) {
 }
 
 /**
- * Polygon label/symbol anchor. RenderFeature has no `getInteriorPoint()`.
- *
- * @param {import("../../geom/Geometry.js").default|import("../../render/Feature.js").default} geometry Geometry.
- * @return {import("../../coordinate.js").Coordinate} Anchor.
- */
-function polygonAnchor(geometry) {
-  const withInterior = /** @type {any} */ (geometry);
-  if (typeof withInterior.getInteriorPoint === 'function') {
-    return withInterior.getInteriorPoint().getCoordinates().slice(0, 2);
-  }
-  if (typeof withInterior.getFlatInteriorPoint === 'function') {
-    const interior = withInterior.getFlatInteriorPoint();
-    return [interior[0], interior[1]];
-  }
-  const extent = geometry.getExtent();
-  return [(extent[0] + extent[2]) / 2, (extent[1] + extent[3]) / 2];
-}
-
-/**
  * The center of the grid that geometry wraps into, when the source wraps.
  *
  * @param {VectorReprojOptions} [reproj] Reprojection.
@@ -1813,18 +1809,30 @@ function lineImageAnchors(geometry, image, resolution, reproj) {
  * @param {VectorReprojOptions|undefined} reproj Reprojection.
  * @param {Array<number>} parts Filled with the part each anchor belongs to,
  *     the same for all world copies of it.
+ * @param {Array<number>} [widths] Filled with the width of the polygon at each anchor returned, in target units.
  * @return {Array<import("../../coordinate.js").Coordinate>} Anchors.
  */
-function getAnchors(geometry, reproj, parts) {
+function getAnchors(geometry, reproj, parts, widths) {
   const type = geometry.getType();
   /** @type {Array<import("../../coordinate.js").Coordinate>} */
   let anchors;
+  /** @type {Array<number>} */
+  const interiorWidths = [];
   if (type === 'Point') {
     anchors = [pointCoordinate(geometry)];
   } else if (type === 'MultiPoint') {
     anchors = multiPointCoordinates(geometry);
-  } else if (type === 'Polygon') {
-    anchors = [polygonAnchor(geometry)];
+  } else if (type === 'Polygon' || type === 'MultiPolygon') {
+    const polygons = /** @type {any} */ (geometry);
+    const interior =
+      type === 'Polygon'
+        ? polygons.getFlatInteriorPoint()
+        : polygons.getFlatInteriorPoints();
+    anchors = [];
+    for (let i = 0; i < interior.length; i += 3) {
+      anchors.push([interior[i], interior[i + 1]]);
+      interiorWidths.push(interior[i + 2]);
+    }
   } else {
     const extent = geometry.getExtent();
     anchors = [[(extent[0] + extent[2]) / 2, (extent[1] + extent[3]) / 2]];
@@ -1836,6 +1844,9 @@ function getAnchors(geometry, reproj, parts) {
   const projectToTarget =
     reproj?.projectAnchorsToTarget || reproj?.projectToTarget;
   if (!projectToTarget) {
+    if (interiorWidths.length) {
+      widths?.push(...parts.map((part) => interiorWidths[part]));
+    }
     return anchors;
   }
   /** @type {Array<import("../../coordinate.js").Coordinate>} */
@@ -1845,6 +1856,17 @@ function getAnchors(geometry, reproj, parts) {
     const p = projectToTarget(anchors[i]);
     if (p && isFinite(p[0]) && isFinite(p[1])) {
       projected.push(p);
+      if (interiorWidths.length && widths) {
+        const half = interiorWidths[parts[i]] / 2;
+        const [x, y] = anchors[i];
+        const left = projectToTarget([x - half, y]);
+        const right = projectToTarget([x + half, y]);
+        widths.push(
+          left && right
+            ? Math.hypot(right[0] - left[0], right[1] - left[1])
+            : NaN,
+        );
+      }
       parts[kept++] = parts[i];
     }
   }
