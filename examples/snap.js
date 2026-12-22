@@ -38,8 +38,10 @@ const ExampleModify = {
     this.select = new Select();
     map.addInteraction(this.select);
 
+    const selected = this.select.getFeatures();
     this.modify = new Modify({
-      features: this.select.getFeatures(),
+      source: vector.getSource(),
+      filter: (feature) => selected.getArray().includes(feature),
     });
     map.addInteraction(this.modify);
 

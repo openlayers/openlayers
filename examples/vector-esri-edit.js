@@ -84,7 +84,8 @@ select.setActive(false);
 const selected = select.getFeatures();
 
 const modify = new Modify({
-  features: selected,
+  source: vectorSource,
+  filter: (feature) => selected.getArray().includes(feature),
 });
 modify.setActive(false);
 
