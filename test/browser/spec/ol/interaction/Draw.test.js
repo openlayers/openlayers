@@ -2470,4 +2470,36 @@ describe('ol/interaction/Draw', function () {
       assert.deepEqual(geometry.getLayout(), 'XYZM');
     });
   });
+
+  describe('with a source projection', () => {
+    it('adds and extends features in the source projection', () => {
+      map.setView(new View({center: [0, 0], resolution: 1000}));
+      map.renderSync();
+      source.setProjection('EPSG:4326');
+      const draw = new Draw({source, type: 'LineString'});
+      map.addInteraction(draw);
+      const degree = 111319.49079327358;
+      draw.appendCoordinates([
+        [0, 0],
+        [degree, 0],
+      ]);
+      const feature = draw.finishDrawing();
+      assert.deepEqual(source.getFeatures(), [feature]);
+      assert.approximately(
+        feature.getGeometry().getLastCoordinate()[0],
+        1,
+        1e-9,
+      );
+
+      source.removeFeature(feature);
+      draw.extend(feature);
+      draw.appendCoordinates([[2 * degree, 0]]);
+      draw.finishDrawing();
+      const coordinates = feature.getGeometry().getCoordinates();
+      assert.deepEqual(
+        coordinates.map(([x]) => Math.round(x * 1e6) / 1e6),
+        [0, 1, 2],
+      );
+    });
+  });
 });

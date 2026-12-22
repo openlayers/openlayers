@@ -7,7 +7,9 @@ import Event from '../events/Event.js';
 import {always} from '../events/condition.js';
 import {TRUE} from '../functions.js';
 import {FeatureEventType} from '../layer/FeatureEvent.js';
-import {fromUserCoordinate, getUserProjection} from '../proj.js';
+import {equivalent, fromUserCoordinate} from '../proj.js';
+import VectorSource from '../source/Vector.js';
+import {getFeatureProjection} from '../source/featureprojection.js';
 import AsyncFeatureListener from './AsyncFeatureListener.js';
 import PointerInteraction from './Pointer.js';
 import InteractionProperty from './Property.js';
@@ -215,10 +217,10 @@ class Translate extends PointerInteraction {
     );
 
     /**
-     * The translatable feature under the pointer, as last reported by each
-     * layer that reports features asynchronously.
+     * The features under the pointer, as last reported by each layer that
+     * reports features asynchronously.
      * @private
-     * @type {Map<import("../layer/Layer.js").default, Feature>}
+     * @type {Map<import("../layer/Layer.js").default, Array<import("../Feature.js").FeatureLike>>}
      */
     this.hoveredFeatures_ = new Map();
 
@@ -348,19 +350,22 @@ class Translate extends PointerInteraction {
       const deltaY = newViewCoordinate[1] - lastViewCoordinate[1];
 
       const features = this.features_ || new Collection([this.lastFeature_]);
-      const userProjection = getUserProjection();
 
       features.forEach(function (feature) {
         const geom =
           /** @type {import("../geom/SimpleGeometry.js").default} */ (
             feature.getGeometry()
           );
-        if (userProjection) {
-          geom.transform(userProjection, projection);
+        const featureProjection = getFeatureProjection(
+          findSource(feature, event.map),
+          projection,
+        );
+        if (equivalent(featureProjection, projection)) {
           geom.translate(deltaX, deltaY);
-          geom.transform(projection, userProjection);
         } else {
+          geom.transform(featureProjection, projection);
           geom.translate(deltaX, deltaY);
+          geom.transform(projection, featureProjection);
         }
         feature.setGeometry(geom);
       });
@@ -459,9 +464,16 @@ class Translate extends PointerInteraction {
    */
   hoveredFeature_() {
     for (const layer of this.asyncFeatures_.getLayers()) {
-      const feature = this.hoveredFeatures_.get(layer);
+      const feature = this.hoveredFeatures_
+        .get(layer)
+        ?.find(
+          (candidate) =>
+            candidate instanceof Feature &&
+            this.filter_(candidate, layer) &&
+            (!this.features_ || this.features_.getArray().includes(candidate)),
+        );
       if (feature) {
-        return feature;
+        return /** @type {Feature} */ (feature);
       }
     }
     return undefined;
@@ -472,18 +484,7 @@ class Translate extends PointerInteraction {
    * @private
    */
   handleFeatureEvent_(event) {
-    const layer = event.layer;
-    const feature = event.features.find(
-      (candidate) =>
-        candidate instanceof Feature &&
-        this.filter_(candidate, layer) &&
-        (!this.features_ || this.features_.getArray().includes(candidate)),
-    );
-    if (feature) {
-      this.hoveredFeatures_.set(layer, /** @type {Feature} */ (feature));
-    } else {
-      this.hoveredFeatures_.delete(layer);
-    }
+    this.hoveredFeatures_.set(event.layer, event.features);
     const map = this.getMap();
     if (map && !this.lastCoordinate_) {
       this.updateCursor_(map, !!this.hoveredFeature_());
@@ -550,6 +551,21 @@ class Translate extends PointerInteraction {
       }
     }
   }
+}
+
+/**
+ * @param {Feature} feature Feature.
+ * @param {import("../Map.js").default} map Map.
+ * @return {VectorSource|null} The source of the map that has the feature.
+ */
+function findSource(feature, map) {
+  for (const layer of map.getAllLayers()) {
+    const source = layer.getSource();
+    if (source instanceof VectorSource && source.hasFeature(feature)) {
+      return source;
+    }
+  }
+  return null;
 }
 
 export default Translate;

@@ -1,4 +1,5 @@
 import {assert} from 'chai';
+import Collection from '../../../../../src/ol/Collection.js';
 import Feature from '../../../../../src/ol/Feature.js';
 import Map from '../../../../../src/ol/Map.js';
 import MapBrowserEvent from '../../../../../src/ol/MapBrowserEvent.js';
@@ -169,6 +170,23 @@ where('WebGPU').describe('interactions with a WebGPU layer', function () {
       const end = above.getGeometry().getExtent();
       assert.closeTo(end[0] - start[0], 10, 1e-6);
       assert.closeTo(end[1] - start[1], 5, 1e-6);
+    });
+
+    it('drags a feature that was selected after it was hovered', async function () {
+      const selected = new Collection();
+      map.addInteraction(new Translate({features: selected}));
+      const start = above.getGeometry().getExtent().slice();
+      const hovered = new Promise((resolve) =>
+        layer.once('featurehover', resolve),
+      );
+      simulateEvent('pointermove', 30, 30);
+      await hovered;
+      selected.push(above);
+      simulateEvent('pointerdown', 30, 30);
+      simulateEvent('pointerdrag', 40, 35);
+      simulateEvent('pointerup', 40, 35);
+      const end = above.getGeometry().getExtent();
+      assert.closeTo(end[0] - start[0], 10, 1e-6);
     });
   });
 

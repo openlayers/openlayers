@@ -8,12 +8,7 @@ import {
   getHeight,
   getWidth,
 } from '../../extent.js';
-import {
-  equivalent,
-  get as getProjection,
-  getTransform,
-  getUserProjection,
-} from '../../proj.js';
+import {equivalent, get as getProjection, getTransform} from '../../proj.js';
 import {
   combineVectorBuffers,
   VectorRequestBuilder,
@@ -36,6 +31,7 @@ import {PlacementScheduler} from '../../render/webgpu/placement.js';
 import {compileStyle} from '../../render/webgpu/style.js';
 import {buildWarpGrid, warpGridKey} from '../../render/webgpu/warpGrid.js';
 import {getWorkerPool} from '../../render/webgpu/workerPool.js';
+import {getFeatureProjection} from '../../source/featureprojection.js';
 import {getUid} from '../../util.js';
 import ViewHint from '../../ViewHint.js';
 import FontAtlas from '../../webgpu/FontAtlas.js';
@@ -191,18 +187,6 @@ function ensureSourceProjection(source) {
   if (dataProjection) {
     source.setProjection(dataProjection);
   }
-}
-
-/**
- * The projection of a source's feature coordinates: the user projection, else
- * the source projection, else the view projection.
- *
- * @param {import("../../source/Vector.js").default} source Source.
- * @param {import("../../proj/Projection.js").default} viewProj View projection.
- * @return {import("../../proj/Projection.js").default} Projection.
- */
-export function getFeatureProjection(source, viewProj) {
-  return getUserProjection() || source.getProjection() || viewProj;
 }
 
 /**

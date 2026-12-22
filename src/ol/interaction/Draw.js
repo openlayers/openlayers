@@ -35,13 +35,18 @@ import {getStrideForLayout} from '../geom/SimpleGeometry.js';
 import VectorLayer from '../layer/Vector.js';
 import {fromUserCoordinate, getUserProjection} from '../proj.js';
 import VectorSource from '../source/Vector.js';
+import {
+  fromFeatureGeometry,
+  toFeatureGeometry,
+} from '../source/featureprojection.js';
 import {createEditingStyle} from '../style/Style.js';
 import PointerInteraction from './Pointer.js';
 import InteractionProperty from './Property.js';
 import {
   getCoordinate,
-  getTraceTargetUpdate,
+  getTraceCandidates,
   getTraceTargets,
+  getTraceTargetUpdate,
   interpolateCoordinate,
 } from './tracing.js';
 
@@ -783,20 +788,11 @@ class Draw extends PointerInteraction {
       return;
     }
 
-    const map = this.getMap();
-    if (!map) {
-      return;
-    }
-    const lowerLeft = map.getCoordinateFromPixel([
-      event.pixel[0] - this.snapTolerance_,
-      event.pixel[1] + this.snapTolerance_,
-    ]);
-    const upperRight = map.getCoordinateFromPixel([
-      event.pixel[0] + this.snapTolerance_,
-      event.pixel[1] - this.snapTolerance_,
-    ]);
-    const extent = boundingExtent([lowerLeft, upperRight]);
-    const features = this.traceSource_.getFeaturesInExtent(extent);
+    const features = getTraceCandidates(
+      event,
+      this.traceSource_,
+      this.snapTolerance_,
+    );
     if (features.length === 0) {
       return;
     }
@@ -1473,6 +1469,15 @@ class Draw extends PointerInteraction {
       );
     }
 
+    const finished =
+      /** @type {import("../geom/SimpleGeometry.js").default} */ (
+        sketchFeature.getGeometry()
+      );
+    const converted = toFeatureGeometry(finished, this.source_, projection);
+    if (converted !== finished) {
+      sketchFeature.setGeometry(converted);
+    }
+
     // First dispatch event to allow full set up of feature
     this.dispatchEvent(new DrawEvent(DrawEventType.DRAWEND, sketchFeature));
 
@@ -1576,7 +1581,18 @@ class Draw extends PointerInteraction {
     if (!(geometry instanceof LineString)) {
       return;
     }
-    const lineString = geometry;
+    const projection = this.getMap()?.getView().getProjection();
+    const lineString = projection
+      ? fromFeatureGeometry(
+          geometry,
+          this.source_,
+          projection,
+          getUserProjection() || projection,
+        )
+      : geometry;
+    if (lineString !== geometry) {
+      feature.setGeometry(lineString);
+    }
     this.sketchFeature_ = feature;
     this.sketchCoords_ = lineString.getCoordinates();
     const last = this.sketchCoords_[this.sketchCoords_.length - 1];

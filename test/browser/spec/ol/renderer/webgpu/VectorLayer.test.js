@@ -7,11 +7,9 @@ import {
   get as getProjection,
   useGeographic,
 } from '../../../../../../src/ol/proj.js';
-import {
-  featuresForExtent,
-  getFeatureProjection,
-} from '../../../../../../src/ol/renderer/webgpu/VectorLayer.js';
+import {featuresForExtent} from '../../../../../../src/ol/renderer/webgpu/VectorLayer.js';
 import VectorSource from '../../../../../../src/ol/source/Vector.js';
+import {getFeatureProjection} from '../../../../../../src/ol/source/featureprojection.js';
 
 describe('ol/renderer/webgpu/VectorLayer', () => {
   const world = 20037508.342789244;

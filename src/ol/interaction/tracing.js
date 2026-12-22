@@ -3,13 +3,20 @@
  * @typedef {Array<import("../coordinate.js").Coordinate>} LineCoordType
  */
 
+import Feature from '../Feature.js';
 import {distance} from '../coordinate.js';
+import {boundingExtent} from '../extent.js';
 import GeometryCollection from '../geom/GeometryCollection.js';
 import LineString from '../geom/LineString.js';
 import MultiLineString from '../geom/MultiLineString.js';
 import MultiPolygon from '../geom/MultiPolygon.js';
 import Polygon from '../geom/Polygon.js';
 import {clamp, squaredDistance, toFixed} from '../math.js';
+import {getUserProjection} from '../proj.js';
+import {
+  fromFeatureGeometry,
+  toFeatureExtent,
+} from '../source/featureprojection.js';
 
 /**
  * @param {LineCoordType} coordinates The ring coordinates.
@@ -230,6 +237,41 @@ export function getTraceTargetUpdate(
   sharedUpdateInfo.endIndex = newEndIndex;
   sharedUpdateInfo.closestTargetDistance = closestTargetDistance;
   return sharedUpdateInfo;
+}
+
+/**
+ * @param {import("../MapBrowserEvent.js").default} event Event.
+ * @param {import("../source/Vector.js").default} source Source.
+ * @param {number} tolerance Tolerance in pixels.
+ * @return {Array<import("../Feature.js").default>} The candidate features, in the user or view projection.
+ */
+export function getTraceCandidates({map, pixel: [x, y]}, source, tolerance) {
+  const projection = map.getView().getProjection();
+  const extent = boundingExtent(
+    [
+      [x - tolerance, y + tolerance],
+      [x + tolerance, y - tolerance],
+    ].map(
+      (pixel) =>
+        /** @type {import("../coordinate.js").Coordinate} */ (
+          map.getCoordinateFromPixelInternal(pixel)
+        ),
+    ),
+  );
+  return source
+    .getFeaturesInExtent(toFeatureExtent(extent, source, projection))
+    .map((feature) => {
+      const geometry = feature.getGeometry();
+      return new Feature(
+        geometry &&
+          fromFeatureGeometry(
+            geometry,
+            source,
+            projection,
+            getUserProjection() || projection,
+          ),
+      );
+    });
 }
 
 /**

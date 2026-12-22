@@ -2457,4 +2457,34 @@ describe('ol.interaction.Modify', function () {
       assert.lengthOf(line.getCoordinates(), 2);
     });
   });
+
+  describe('with a source projection', () => {
+    it('modifies features in the source projection', () => {
+      map.setView(new View({center: [0, 0], resolution: 1000}));
+      map.renderSync();
+      const lines = [1, -1].map(
+        (y) =>
+          new LineString([
+            [0, 0],
+            [1, y],
+          ]),
+      );
+      const source = new VectorSource({
+        features: lines.map((line) => new Feature(line)),
+      });
+      source.setProjection('EPSG:4326');
+      const modify = new Modify({source});
+      map.addInteraction(modify);
+
+      simulateEvent('pointermove', 0, 0, null, 0);
+      simulateEvent('pointerdown', 0, 0, null, 0);
+      simulateEvent('pointerdrag', -50, 0, null, 0);
+      simulateEvent('pointerup', -50, 0, null, 0);
+
+      for (const line of lines) {
+        assert.approximately(line.getFirstCoordinate()[0], -0.449, 1e-3);
+      }
+      assert.approximately(modify.getPoint()[0], -50000, 1e-6);
+    });
+  });
 });
