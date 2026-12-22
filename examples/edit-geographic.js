@@ -31,9 +31,11 @@ const map = new Map({
 });
 
 const select = new Select();
+const selected = select.getFeatures();
 
 const modify = new Modify({
-  features: select.getFeatures(),
+  source: source,
+  filter: (feature) => selected.getArray().includes(feature),
 });
 
 const draw = new Draw({

@@ -18,9 +18,11 @@ const vector = new VectorLayer({
 });
 
 const select = new Select();
+const selected = select.getFeatures();
 
 const modify = new Modify({
-  features: select.getFeatures(),
+  source: vector.getSource(),
+  filter: (feature) => selected.getArray().includes(feature),
 });
 
 const map = new Map({

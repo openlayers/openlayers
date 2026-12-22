@@ -306,18 +306,17 @@ const overlayStyle = (function () {
 const select = new Select({
   style: overlayStyle,
 });
+const selected = select.getFeatures();
 
 const modify = new Modify({
-  features: select.getFeatures(),
+  source: source,
+  filter: (feature) => selected.getArray().includes(feature),
   style: overlayStyle,
   insertVertexCondition: function () {
     // prevent new vertices to be added to the polygons
-    return !select
-      .getFeatures()
-      .getArray()
-      .every(function (feature) {
-        return /Polygon/.test(feature.getGeometry().getType());
-      });
+    return !selected.getArray().every(function (feature) {
+      return /Polygon/.test(feature.getGeometry().getType());
+    });
   },
 });
 
