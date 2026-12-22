@@ -2,6 +2,7 @@ import {assert} from 'chai';
 import Feature from '../../../../../../src/ol/Feature.js';
 import LineString from '../../../../../../src/ol/geom/LineString.js';
 import MultiLineString from '../../../../../../src/ol/geom/MultiLineString.js';
+import MultiPolygon from '../../../../../../src/ol/geom/MultiPolygon.js';
 import Point from '../../../../../../src/ol/geom/Point.js';
 import Polygon from '../../../../../../src/ol/geom/Polygon.js';
 import {
@@ -53,6 +54,40 @@ describe('ol/render/webgpu/buffers', () => {
         `expected ${x} to be on a MultiLineString part`,
       );
     }
+  });
+
+  it('only labels polygons that are wide enough unless overflow is set', () => {
+    const square = (x, size) => [
+      [
+        [x, 0],
+        [x + size, 0],
+        [x + size, size],
+        [x, size],
+        [x, 0],
+      ],
+    ];
+    const features = [
+      new Feature(new Polygon(square(0, 10))),
+      new Feature(new MultiPolygon([square(100, 10), square(200, 100)])),
+    ];
+    const labelAnchors = (overflow, resolution, reproj) => {
+      const text = new Text({text: 'Label', font: '16px sans-serif', overflow});
+      return buildVectorRequest(
+        features,
+        () => new Style({text}),
+        resolution,
+        new FontAtlas(),
+        reproj,
+      ).labelData.labels.map((label) => label.anchor[0]);
+    };
+
+    assert.deepEqual(labelAnchors(true, 1), [5, 105, 250]);
+    assert.deepEqual(labelAnchors(false, 1), [250]);
+    assert.deepEqual(labelAnchors(false, 10), []);
+    assert.deepEqual(
+      labelAnchors(false, 1, {projectToTarget: (c) => [c[0] * 10, c[1]]}),
+      [50, 1050, 2500],
+    );
   });
 
   it('places line text along the reprojected line', () => {
