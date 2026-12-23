@@ -6,11 +6,12 @@ import Disposable from '../../Disposable.js';
 import {
   buffer as bufferExtent,
   createEmpty,
+  getCenter,
   getIntersection,
   getWidth,
   intersects,
 } from '../../extent.js';
-import {equivalent} from '../../proj.js';
+import {equivalent, transformExtent} from '../../proj.js';
 import {
   combineVectorBuffers,
   inUidOrder,
@@ -38,6 +39,7 @@ import {
 import {PlacementScheduler} from '../../render/webgpu/placement.js';
 import {compileStyle} from '../../render/webgpu/style.js';
 import {SYMBOL_IDENTITY_MERGE_PIXELS} from '../../render/webgpu/symbolIdentity.js';
+import {buildWarpGrid} from '../../render/webgpu/warpGrid.js';
 import {getWorkerPool} from '../../render/webgpu/workerPool.js';
 import LRUCache from '../../structs/LRUCache.js';
 import {
@@ -51,6 +53,8 @@ import {getUid} from '../../util.js';
 import ViewHint from '../../ViewHint.js';
 import FontAtlas from '../../webgpu/FontAtlas.js';
 import ImageAtlas from '../../webgpu/ImageAtlas.js';
+import {clipExtentToProjection} from '../../webgpu/reproj.js';
+import {getSquaredTolerance as getSquaredRenderTolerance} from '../vector.js';
 import {commandsToHit, hitModeForTile, queryHits} from './hitQuery.js';
 import LabelFades from './LabelFades.js';
 import LabelRenderer from './LabelRenderer.js';
@@ -74,6 +78,7 @@ import {
   VECTOR_FRAME_UNIFORM_SIZE,
   VectorGpuBuffers,
 } from './vectorUtil.js';
+import {getWarpPlan} from './warpPlan.js';
 
 /**
  * @typedef {Object} Options
@@ -98,6 +103,18 @@ const MAX_STYLE_CACHES = 8;
  * @type {number}
  */
 const MAX_PENDING_BUILDS = 8;
+
+/**
+ * Sampled projections of tiles kept at once.
+ * @type {number}
+ */
+const MAX_TILE_WARPS = 32;
+
+/**
+ * Accepted reprojection error, in pixels.
+ * @type {number}
+ */
+const MAX_WARP_ERROR = 0.25;
 
 /**
  * Zoom levels below a tile that is not ready whose cached tiles can stand in.
@@ -161,6 +178,13 @@ function getByteLength(buffers) {
  */
 
 /**
+ * @typedef {Object} TileWarp
+ * @property {import("../../render/webgpu/tessellate.js").TessellateOptions} tessellate Tessellation options.
+ * @property {import("../../render/webgpu/warpGrid.js").WarpGrid} grid Sampled projection.
+ * @property {number} resolution Source units per pixel.
+ */
+
+/**
  * @typedef {Object} StyleCache
  * @property {WeakMap<import("../../Feature.js").FeatureLike, Array<import("../../render/webgpu/buffers.js").ResolvedStyleGeometry>>} resolved Resolved styles by feature.
  * @property {import("../../render/webgpu/styleSnapshot.js").StyleSnapshots} snapshots Last style snapshots.
@@ -182,6 +206,8 @@ class TileBatch extends Disposable {
    * icons and pattern fills were placed in.
    * @param {function(TileBatch): void} onDispose Called when the batch is
    * disposed, so the renderer can drop all references to it.
+   * @param {import("../../render/webgpu/warpGrid.js").WarpGrid} [warpGrid] Sampled
+   * projection to warp the geometry with.
    */
   constructor(
     key,
@@ -190,8 +216,15 @@ class TileBatch extends Disposable {
     fontAtlasGeneration,
     imageAtlasGeneration,
     onDispose,
+    warpGrid,
   ) {
     super();
+
+    /**
+     * @private
+     * @type {import("../../render/webgpu/warpGrid.js").WarpGrid|undefined}
+     */
+    this.warpGrid_ = warpGrid;
 
     /**
      * @private
@@ -312,6 +345,10 @@ class TileBatch extends Disposable {
       assert(!this.disposed, 'Cannot upload the geometry of a disposed batch');
       const buffers = this.buffers;
       this.gpu_ = new VectorGpuBuffers(helper, buffers);
+      if (this.warpGrid_) {
+        this.gpu_.applyWarp(helper, this.warpGrid_);
+        this.warpGrid_ = undefined;
+      }
       // Only the GPU buffers are drawn from, so the CPU copy of the geometry
       // arrays is nullified (throws in case of unintentional subsequent access).
       const released = /** @type {*} */ (null);
@@ -571,6 +608,21 @@ class WebGPUVectorTileLayerRenderer extends WebGPULayerRenderer {
     this.styleCaches_ = new Map();
 
     /**
+     * Sampled projections of render tiles. Null for tiles outside the source
+     * projection.
+     * @private
+     * @type {Map<string, TileWarp|null>}
+     */
+    this.tileWarps_ = new Map();
+
+    /**
+     * View projection the tiles were built for.
+     * @private
+     * @type {import("../../proj/Projection.js").default|null}
+     */
+    this.renderedProjection_ = null;
+
+    /**
      * Resolution and zoom each render tile's styles are evaluated at. Like the
      * Canvas renderer, a tile follows the view resolution once the view has
      * settled at its zoom level, and keeps its last value while the view moves.
@@ -827,6 +879,15 @@ class WebGPUVectorTileLayerRenderer extends WebGPULayerRenderer {
       startImageAtlasOver(this.imageAtlas_, this.getLayer());
     }
     this.releaseAtlases_();
+    // TODO Cut tiles on the tile grid of the source, so they can be warped
+    // again instead of being rebuilt when the view projection changes.
+    const projection = frameState.viewState.projection;
+    if (this.renderedProjection_ !== projection) {
+      if (this.renderedProjection_) {
+        this.clearCache();
+      }
+      this.renderedProjection_ = projection;
+    }
     // `layer.changed()` rebuilds the tile batches, e.g. for a style function
     // that depends on external state.
     const revision = this.getLayer().getRevision();
@@ -848,6 +909,7 @@ class WebGPUVectorTileLayerRenderer extends WebGPULayerRenderer {
       this.renderTiles_.clear();
       this.tileCache_.clear();
       this.renderBatchesByKey_.clear();
+      this.tileWarps_.clear();
     }
     return source.getState() === 'ready';
   }
@@ -1070,6 +1132,63 @@ class WebGPUVectorTileLayerRenderer extends WebGPULayerRenderer {
   }
 
   /**
+   * How to reproject the geometry of a render tile.
+   * @param {import("../../tilecoord.js").TileCoord} tileCoord Wrapped tile coordinate.
+   * @param {import("../../tilegrid/TileGrid.js").default} tileGrid Tile grid of the view projection.
+   * @param {import("../../proj/Projection.js").default} sourceProjection Source projection.
+   * @param {import("../../proj/Projection.js").default} projection View projection.
+   * @return {TileWarp|null} Tile warp, or null if the tile is outside the source projection.
+   * @private
+   */
+  getTileWarp_(tileCoord, tileGrid, sourceProjection, projection) {
+    const key = getTileCoordKey(tileCoord);
+    const cached = this.tileWarps_.get(key);
+    if (cached !== undefined) {
+      return cached;
+    }
+    const extent = tileGrid.getTileCoordExtent(tileCoord);
+    const resolution = tileGrid.getResolution(tileCoord[0]);
+    const plan = getWarpPlan(
+      sourceProjection,
+      projection,
+      getCenter(extent),
+      resolution,
+      extent,
+      extent,
+    );
+    /** @type {TileWarp|null} */
+    let tileWarp = null;
+    if (plan) {
+      const {tessellate, warp} = plan;
+      const grid = buildWarpGrid(
+        warp.extent,
+        warp.projectToTarget,
+        warp.maxEdge,
+        MAX_WARP_ERROR * resolution,
+      );
+      if (grid.usable) {
+        tileWarp = {
+          tessellate: {
+            ...tessellate,
+            projectAnchorsToTarget: warp.projectToTarget,
+            warpGrid: grid,
+            warpExtent: warp.extent,
+          },
+          grid,
+          resolution: warp.resolution,
+        };
+      }
+    }
+    this.tileWarps_.set(key, tileWarp);
+    if (this.tileWarps_.size > MAX_TILE_WARPS) {
+      this.tileWarps_.delete(
+        /** @type {string} */ (this.tileWarps_.keys().next().value),
+      );
+    }
+    return tileWarp;
+  }
+
+  /**
    * Build a GPU batch for a render tile that has at least one loaded source tile.
    * @param {import("../../VectorRenderTile.js").default} tile Render tile.
    * @param {import("../../tilecoord.js").TileCoord} tileCoord Tile coordinate.
@@ -1113,6 +1232,7 @@ class WebGPUVectorTileLayerRenderer extends WebGPULayerRenderer {
       ? tileGrid.getTileCoordExtent(tileCoord, this.tempExtent_)[0] -
         tileGrid.getTileCoordExtent(wrappedCoord, this.tempWrappedExtent_)[0]
       : 0;
+    // TODO Also share batches between overzoomed tiles that are reprojected.
     const sourceTile = loadedSourceTiles[0];
     const sourceTileCoord = sourceTile?.tileCoord;
     const reuseSourceBatch =
@@ -1184,10 +1304,23 @@ class WebGPUVectorTileLayerRenderer extends WebGPULayerRenderer {
     const anchorExtents = this.declutterGroup_ ? undefined : new Map();
     const sameProjection =
       !sourceProjection || equivalent(sourceProjection, viewState.projection);
-    for (const loadedSourceTile of loadedSourceTiles) {
+    const tileWarp =
+      sameProjection || !tileGrid
+        ? undefined
+        : this.getTileWarp_(
+            wrappedCoord,
+            tileGrid,
+            sourceProjection,
+            viewState.projection,
+          );
+    // TODO Clip the features of reprojected source tiles to the extent of their
+    // tile, so nothing is drawn twice where the buffers of source tiles overlap.
+    for (const loadedSourceTile of tileWarp === null ? [] : loadedSourceTiles) {
       const tileFeatures = loadedSourceTile.getFeatures() ?? [];
       let anchorExtent = loadedSourceTile.extent;
-      if (anchorExtent && clipExtent && sameProjection) {
+      if (!sameProjection) {
+        anchorExtent = clipExtent ?? null;
+      } else if (anchorExtent && clipExtent) {
         anchorExtent = getIntersection(anchorExtent, clipExtent);
       }
       for (const feature of tileFeatures) {
@@ -1232,15 +1365,25 @@ class WebGPUVectorTileLayerRenderer extends WebGPULayerRenderer {
       ? this.pendingBuilds_.get(cacheKey)
       : undefined;
     if (!pendingBuild) {
+      /** @type {import("../../render/webgpu/buffers.js").VectorReprojOptions|undefined} */
+      let options;
+      if (tileWarp) {
+        options = {
+          ...tileWarp.tessellate,
+          anchorExtents,
+          maxTargetError: MAX_WARP_ERROR * styleResolution,
+          squaredTolerance: getSquaredRenderTolerance(tileWarp.resolution, dpr),
+        };
+      } else if (clipExtent || anchorExtents) {
+        options = {clipExtent, filterExtent, anchorExtents};
+      }
       pendingBuild = {
         builder: new VectorRequestBuilder(
           buildFeatures,
           this.styleFunction_,
           styleResolution,
           this.atlas_,
-          clipExtent || anchorExtents
-            ? {clipExtent, filterExtent, anchorExtents}
-            : undefined,
+          options,
           dpr,
           styleState.zoom,
           undefined,
@@ -1304,6 +1447,7 @@ class WebGPUVectorTileLayerRenderer extends WebGPULayerRenderer {
                 fontAtlasGeneration,
                 imageAtlasGeneration,
                 this.handleBatchDispose_,
+                tileWarp?.grid,
               ),
             );
           }
@@ -1331,6 +1475,7 @@ class WebGPUVectorTileLayerRenderer extends WebGPULayerRenderer {
       fontAtlasGeneration,
       imageAtlasGeneration,
       this.handleBatchDispose_,
+      tileWarp?.grid,
     );
     if (cacheable) {
       this.tileCache_.set(cacheKey, batch);
@@ -2665,6 +2810,33 @@ class WebGPUVectorTileLayerRenderer extends WebGPULayerRenderer {
     if (!tileGrid) {
       return features;
     }
+    const sourceProjection = source.getProjection();
+    const projection = this.renderedProjection_;
+    const reproject =
+      sourceProjection &&
+      projection &&
+      !equivalent(sourceProjection, projection);
+    /**
+     * @param {import("../../extent.js").Extent} sourceExtent Extent in the source projection.
+     * @return {boolean} The extents intersect in the view projection.
+     */
+    const inExtent = (sourceExtent) => {
+      if (!reproject) {
+        return intersects(extent, sourceExtent);
+      }
+      const clipped = clipExtentToProjection(
+        sourceExtent,
+        sourceProjection,
+        true,
+      );
+      return (
+        !!clipped &&
+        intersects(
+          extent,
+          transformExtent(clipped, sourceProjection, projection, 8),
+        )
+      );
+    };
     /** @type {Object<string, true>} */
     const visitedSourceTiles = {};
     this.renderTiles_.forEach((tile) => {
@@ -2680,14 +2852,12 @@ class WebGPUVectorTileLayerRenderer extends WebGPULayerRenderer {
           continue;
         }
         visitedSourceTiles[key] = true;
-        if (
-          !intersects(extent, tileGrid.getTileCoordExtent(sourceTile.tileCoord))
-        ) {
+        if (!inExtent(tileGrid.getTileCoordExtent(sourceTile.tileCoord))) {
           continue;
         }
         for (const candidate of sourceTile.getFeatures() ?? []) {
           const geometry = candidate.getGeometry();
-          if (geometry && intersects(extent, geometry.getExtent())) {
+          if (geometry && inExtent(geometry.getExtent())) {
             features.push(candidate);
           }
         }
@@ -2738,6 +2908,7 @@ class WebGPUVectorTileLayerRenderer extends WebGPULayerRenderer {
     this.renderBatchesByKey_.clear();
     this.styleCaches_.clear();
     this.pendingBuilds_.clear();
+    this.tileWarps_.clear();
     this.paintCache_ = {};
     this.renderedBatches_ = [];
     this.labelKey_ = '';

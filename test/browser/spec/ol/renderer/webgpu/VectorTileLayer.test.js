@@ -2,7 +2,10 @@ import {assert} from 'chai';
 import Feature from '../../../../../../src/ol/Feature.js';
 import Point from '../../../../../../src/ol/geom/Point.js';
 import VectorTileLayer from '../../../../../../src/ol/layer/VectorTile.js';
-import {get as getProjection} from '../../../../../../src/ol/proj.js';
+import {
+  fromLonLat,
+  get as getProjection,
+} from '../../../../../../src/ol/proj.js';
 import {preferRenderer} from '../../../../../../src/ol/renderer.js';
 import VectorTileSource from '../../../../../../src/ol/source/VectorTile.js';
 import CircleStyle from '../../../../../../src/ol/style/Circle.js';
@@ -806,6 +809,66 @@ describe('ol/renderer/webgpu/VectorTileLayer', () => {
     const features = renderer.getFeaturesInExtent([-2e6, 0, 0, 2e6]);
 
     assert.deepEqual(features, [inside]);
+  });
+
+  describe('with a source in another projection', () => {
+    /** @type {Feature} */
+    let feature;
+
+    beforeEach(() => {
+      source = new VectorTileSource({
+        url: '{z}/{x}/{y}.pbf',
+        projection: 'EPSG:4326',
+      });
+      feature = new Feature(new Point([90, 45]));
+      source.getTile = (z, x, y) =>
+        Object.assign(loadedTile(z, x, y), {
+          getSourceTiles: () => [
+            {
+              tileCoord: [0, 0, 0],
+              getKey: () => 'source',
+              getState: () => TileState.LOADED,
+              getFeatures: () => [feature],
+            },
+          ],
+        });
+      layer.setSource(source);
+    });
+
+    it('projects tiles without copying their features', async () => {
+      const [batch] = await collectBatches(frameAtZ(0), 1);
+
+      const {labels, featuresByRef} = batch.buffers;
+      assert.lengthOf(labels, 1);
+      const expected = fromLonLat([90, 45]);
+      assert.approximately(labels[0].anchor[0], expected[0], 1e-3);
+      assert.approximately(labels[0].anchor[1], expected[1], 1e-3);
+      assert.include(Object.values(featuresByRef), feature);
+      assert.isTrue(batch.warpGrid_.usable);
+    });
+
+    it('finds features in an extent in the view projection', async () => {
+      const frameState = frameAtZ(0);
+      renderer.prepareFrameInternal(frameState);
+      await collectBatches(frameState, 1);
+
+      assert.deepEqual(renderer.getFeaturesInExtent([9e6, 5e6, 11e6, 6e6]), [
+        feature,
+      ]);
+      assert.deepEqual(renderer.getFeaturesInExtent([0, 0, 100, 100]), []);
+    });
+
+    it('drops its tiles when the view projection changes', () => {
+      const frameState = frameAtZ(0);
+      renderer.prepareFrameInternal(frameState);
+      renderer.collectBatches_(frameState);
+      assert.isAbove(renderer.renderTiles_.getCount(), 0);
+
+      frameState.viewState.projection = getProjection('EPSG:4326');
+      renderer.prepareFrameInternal(frameState);
+
+      assert.strictEqual(renderer.renderTiles_.getCount(), 0);
+    });
   });
 
   it('releases its render tiles when the source is refreshed', () => {

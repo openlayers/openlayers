@@ -189,12 +189,12 @@ export function clipPolygonRings(xy, holes, extent) {
 }
 
 /**
- * How far a triangle may be split before its remaining error is accepted. Each
- * level halves an edge and so quarters the gap between it and the projection,
- * which covers a chord that starts out a thousand pixels adrift.
+ * How often a triangle may be split before its remaining error is accepted.
+ * Each split halves one of its edges. Stopping early leaves cracks to
+ * neighbors that split a shared edge further.
  * @type {number}
  */
-const MAX_REFINE_DEPTH = 6;
+const MAX_REFINE_DEPTH = 12;
 
 /**
  * Split triangles until their edges follow the projection, and drop the ones

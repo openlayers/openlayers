@@ -8,7 +8,7 @@ import {
   getHeight,
   getWidth,
 } from '../../extent.js';
-import {equivalent, get as getProjection, getTransform} from '../../proj.js';
+import {equivalent, get as getProjection} from '../../proj.js';
 import {
   combineVectorBuffers,
   VectorRequestBuilder,
@@ -26,7 +26,6 @@ import {
 } from '../../render/webgpu/declutter.js';
 import {buildGeometryBuffers} from '../../render/webgpu/geometryBuffers.js';
 import {clearWidthCaches} from '../../render/webgpu/glyphLayout.js';
-import {LOCAL_EXTENT} from '../../render/webgpu/localGrid.js';
 import {PlacementScheduler} from '../../render/webgpu/placement.js';
 import {compileStyle} from '../../render/webgpu/style.js';
 import {buildWarpGrid, warpGridKey} from '../../render/webgpu/warpGrid.js';
@@ -37,7 +36,6 @@ import ViewHint from '../../ViewHint.js';
 import FontAtlas from '../../webgpu/FontAtlas.js';
 import ImageAtlas from '../../webgpu/ImageAtlas.js';
 import {
-  clipExtentToProjection,
   estimateSourceExtent,
   poleInView,
   sourceResolutionForView,
@@ -66,6 +64,7 @@ import {
   VECTOR_FRAME_UNIFORM_SIZE,
   VectorGpuBuffers,
 } from './vectorUtil.js';
+import {getWarpPlan} from './warpPlan.js';
 
 /**
  * @typedef {Object} Options
@@ -90,7 +89,7 @@ import {
  * @property {number} resolution Resolution.
  * @property {number} candidateResolution Resolution to find declutter
  * candidates for, see `candidateResolution()`.
- * @property {WarpSetup|null} warp Warp setup.
+ * @property {import("./warpPlan.js").WarpSetup|null} warp Warp setup.
  */
 
 /**
@@ -331,17 +330,13 @@ export function featuresForExtent(source, extent, projection) {
  * @param {import("../../Map.js").FrameState} frameState Frame.
  * @param {import("../../extent.js").Extent} viewExtent Extent geometry is built for.
  * @param {import("../../extent.js").Extent} onScreen Extent the view actually shows.
- * @return {{tessellate: import("../../render/webgpu/tessellate.js").TessellateOptions, warp: WarpSetup|null}|null} Plan.
+ * @return {{tessellate: import("../../render/webgpu/tessellate.js").TessellateOptions, warp: import("./warpPlan.js").WarpSetup|null}|null} Plan.
  */
 function getBuildPlan(source, frameState, viewExtent, onScreen) {
   const viewState = frameState.viewState;
   const viewProj = viewState.projection;
   const sourceProj = getFeatureProjection(source, viewProj);
-  const transformFn = !equivalent(sourceProj, viewProj)
-    ? getTransform(sourceProj, viewProj)
-    : null;
-
-  if (!transformFn || !sourceProj) {
+  if (equivalent(sourceProj, viewProj)) {
     // Source and view agree, so the clip extent doubles as the local grid.
     const viewWorld = viewProj.getExtent();
     const worldWidth =
@@ -351,79 +346,15 @@ function getBuildPlan(source, frameState, viewExtent, onScreen) {
     return {tessellate: {clipExtent: viewExtent, worldWidth}, warp: null};
   }
 
-  // Geometry is clipped to this extent and quantized against it, so it has to
-  // cover everything the view can see and stay inside the source's own world.
-  // Geometry is built for more than the view shows so panning need not rebuild
-  // it. Whether a pole is on screen is judged by the view alone: a pole just
-  // outside it would widen the extent to every longitude, and a batch that
-  // wide loses the precision its grid is quantised to.
-  const estimated = estimateSourceExtent(
-    viewExtent,
-    sourceProj,
-    viewProj,
-    undefined,
-    onScreen,
-  );
-  const sourceExtent =
-    estimated &&
-    clipExtentToProjection(estimated, sourceProj, sourceProj.canWrapX());
-  if (!sourceExtent) {
-    return null;
-  }
-  const sourceResolution = sourceResolutionForView(
+  return getWarpPlan(
     sourceProj,
     viewProj,
     viewState.center,
     viewState.resolution,
     viewExtent,
+    onScreen,
   );
-  // Subdivision granularity follows the zoom, as tile renderers do: coarser
-  // when zoomed out, finer as the view closes in.
-  const bucket = Math.pow(2, Math.round(Math.log2(sourceResolution) || 0));
-  // Geometry is quantised onto a grid spanning the clip extent, so densifying
-  // below one step of it cannot add anything: the points land on the
-  // coordinate their neighbours already have. Without the floor, a resolution
-  // that comes out near zero asks for an unbounded number of them.
-  const gridStep =
-    Math.max(getWidth(sourceExtent), getHeight(sourceExtent)) / LOCAL_EXTENT;
-  const sourceWorld = sourceProj.getExtent();
-  const worldWidth =
-    sourceProj.canWrapX() && sourceWorld ? getWidth(sourceWorld) : 0;
-  const viewCut = Math.min(getWidth(viewExtent), getHeight(viewExtent));
-
-  return {
-    tessellate: {
-      clipExtent: sourceExtent,
-      maxSegmentLength: Math.max(bucket * 8, gridStep),
-      maxSpanX: worldWidth > 0 ? worldWidth * 0.5 : 0,
-      worldWidth,
-    },
-    warp: {
-      extent: sourceExtent,
-      sourceProj,
-      targetProj: viewProj,
-      maxEdge: viewCut > 0 ? viewCut : 0,
-      resolution: sourceResolution,
-      projectToTarget: (coord) => {
-        const projected = transformFn(coord);
-        if (!projected || !isFinite(projected[0]) || !isFinite(projected[1])) {
-          return null;
-        }
-        return [projected[0], projected[1]];
-      },
-    },
-  };
 }
-
-/**
- * @typedef {Object} WarpSetup
- * @property {import("../../extent.js").Extent} extent Source extent the grid covers.
- * @property {import("../../proj/Projection.js").default} sourceProj Source projection.
- * @property {import("../../proj/Projection.js").default} targetProj Target projection.
- * @property {number} maxEdge Target distance treated as a projection cut.
- * @property {number} resolution Source units per pixel.
- * @property {function(import("../../coordinate.js").Coordinate): (import("../../coordinate.js").Coordinate|null)} projectToTarget Source to target.
- */
 
 /**
  * @typedef {Object} DeclutterCandidates
@@ -638,7 +569,7 @@ class WebGPUVectorLayerRenderer extends WebGPULayerRenderer {
     /**
      * How the next batch should be warped, if at all.
      * @private
-     * @type {WarpSetup|null}
+     * @type {import("./warpPlan.js").WarpSetup|null}
      */
     this.pendingWarp_ = null;
 
@@ -1007,7 +938,7 @@ class WebGPUVectorLayerRenderer extends WebGPULayerRenderer {
    * is the only proj4 work left in the vector path, and it happens per grid
    * rather than per vertex.
    *
-   * @param {WarpSetup} setup Warp setup.
+   * @param {import("./warpPlan.js").WarpSetup} setup Warp setup.
    * @return {import("../../render/webgpu/warpGrid.js").WarpGrid} Grid.
    * @private
    */
