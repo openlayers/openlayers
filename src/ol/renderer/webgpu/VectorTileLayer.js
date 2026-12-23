@@ -2048,7 +2048,7 @@ class WebGPUVectorTileLayerRenderer extends WebGPULayerRenderer {
       this.paintSorted_(frameState);
     }
     this.postRender(frameState);
-    return helper.getCanvas();
+    return helper.getElement();
   }
 
   /**
