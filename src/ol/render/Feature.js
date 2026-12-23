@@ -50,6 +50,7 @@ const tmpTransform = createTransform();
  * Lightweight, read-only, {@link module:ol/Feature~Feature} and {@link module:ol/geom/Geometry~Geometry} like
  * structure, optimized for vector tile rendering and styling. Geometry access
  * through the API is limited to getting the type and extent of the geometry.
+ * @api
  */
 class RenderFeature {
   /**
@@ -59,7 +60,7 @@ class RenderFeature {
    * @param {Array<number>} ends Ends.
    * @param {number} stride Stride.
    * @param {Object<string, *>} properties Properties.
-   * @param {number|string|undefined} id Feature id.
+   * @param {number|string} [id] Feature id.
    */
   constructor(type, flatCoordinates, ends, stride, properties, id) {
     /**

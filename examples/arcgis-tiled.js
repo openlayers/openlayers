@@ -16,6 +16,7 @@ const layers = [
     extent: [-13884991, 2870341, -7455066, 6338219],
     source: new TileArcGISRest({
       url: url,
+      crossOrigin: 'anonymous',
     }),
   }),
 ];

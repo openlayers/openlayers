@@ -32,6 +32,7 @@ const tileGrid = new WMTSTileGrid({
 
 const ign_source = new WMTS({
   url: 'https://data.geopf.fr/wmts',
+  crossOrigin: 'anonymous',
   layer: 'GEOGRAPHICALGRIDSYSTEMS.PLANIGNV2',
   matrixSet: 'PM',
   format: 'image/png',

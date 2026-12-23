@@ -27,6 +27,7 @@ const scalgoToken = 'CC5BF28A7D96B320C7DFBFD1236B5BEB';
 
 const wmtsSource = new WMTS({
   url: 'https://ts2.scalgo.com/olpatch/wmts?token=' + scalgoToken,
+  crossOrigin: 'anonymous',
   layer: 'SRTM_4_1:SRTM_4_1_flooded_sealevels',
   format: 'image/png',
   matrixSet: 'EPSG:3857',

@@ -16,6 +16,7 @@ const layers = [
     source: new ImageSource({
       loader: createLoader({
         url: 'https://ahocevar.com/geoserver/wms',
+        crossOrigin: 'anonymous',
         params: {'LAYERS': 'topp:states', 'FORMAT': 'image/svg+xml'},
         ratio: 1,
         load: load,

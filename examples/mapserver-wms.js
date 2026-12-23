@@ -8,6 +8,7 @@ const layer = new ImageLayer({
   source: new ImageSource({
     loader: createLoader({
       url: 'https://demo.mapserver.org/cgi-bin/wms?',
+      crossOrigin: 'anonymous',
       params: {
         LAYERS: ['bluemarble,country_bounds,cities'],
         VERSION: '1.3.0',

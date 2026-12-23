@@ -21,6 +21,7 @@ const map = new Map({
       source: new Static({
         attributions: '© <a href="https://xkcd.com/license.html">xkcd</a>',
         url: 'https://imgs.xkcd.com/comics/online_communities.png',
+        crossOrigin: 'anonymous',
         projection: projection,
         imageExtent: extent,
       }),
