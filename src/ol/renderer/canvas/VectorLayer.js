@@ -14,11 +14,9 @@ import {
   wrapX as wrapExtentX,
 } from '../../extent.js';
 import {
+  equivalent,
   fromUserExtent,
   getTransformFromProjections,
-  getUserProjection,
-  toUserExtent,
-  toUserResolution,
 } from '../../proj.js';
 import RenderEventType from '../../render/EventType.js';
 import CanvasBuilderGroup from '../../render/canvas/BuilderGroup.js';
@@ -27,6 +25,11 @@ import ExecutorGroup, {
   DECLUTTER,
   NON_DECLUTTER,
 } from '../../render/canvas/ExecutorGroup.js';
+import {
+  getFeatureProjection,
+  toFeatureExtent,
+  toFeatureResolution,
+} from '../../source/featureprojection.js';
 import {getUid} from '../../util.js';
 import {
   defaultOrder as defaultRenderOrder,
@@ -630,28 +633,18 @@ class CanvasVectorLayerRenderer extends CanvasLayerRenderer {
       pixelRatio,
     );
 
-    const userProjection = getUserProjection();
-    /** @type {import("../../proj.js").TransformFunction|undefined} */
-    let userTransform;
-    if (userProjection) {
-      for (let i = 0, ii = loadExtents.length; i < ii; ++i) {
-        const extent = loadExtents[i];
-        const userExtent = toUserExtent(extent, projection);
-        vectorSource.loadFeatures(
-          userExtent,
-          toUserResolution(resolution, projection),
-          userProjection,
-        );
-      }
-      userTransform =
-        /** @type {import("../../proj.js").TransformFunction|undefined} */ (
-          getTransformFromProjections(userProjection, projection)
-        );
-    } else {
-      for (let i = 0, ii = loadExtents.length; i < ii; ++i) {
-        vectorSource.loadFeatures(loadExtents[i], resolution, projection);
-      }
+    const featureProjection = getFeatureProjection(vectorSource, projection);
+    for (const loadExtent of loadExtents) {
+      vectorSource.loadFeatures(
+        toFeatureExtent(loadExtent, vectorSource, projection),
+        toFeatureResolution(resolution, vectorSource, projection),
+        featureProjection,
+      );
     }
+    const featureTransform = equivalent(featureProjection, projection)
+      ? undefined
+      : (getTransformFromProjections(featureProjection, projection) ??
+        undefined);
 
     const squaredTolerance = getSquaredRenderTolerance(resolution, pixelRatio);
     let ready = true;
@@ -673,7 +666,7 @@ class CanvasVectorLayerRenderer extends CanvasLayerRenderer {
             squaredTolerance,
             styles,
             replayGroup,
-            userTransform,
+            featureTransform,
             /** @type {boolean|undefined} */ (
               /** @type {unknown} */ (this.getLayer().getDeclutter())
             ),
@@ -683,9 +676,10 @@ class CanvasVectorLayerRenderer extends CanvasLayerRenderer {
         }
       };
 
-    const userExtent = toUserExtent(extent, projection);
     /** @type {Array<import("../../Feature.js").default>} */
-    const features = vectorSource.getFeaturesInExtent(userExtent);
+    const features = vectorSource.getFeaturesInExtent(
+      toFeatureExtent(extent, vectorSource, projection),
+    );
     if (vectorLayerRenderOrder) {
       features.sort(vectorLayerRenderOrder);
     }

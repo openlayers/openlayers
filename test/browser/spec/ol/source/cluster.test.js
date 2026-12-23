@@ -22,6 +22,17 @@ describe('ol.source.Cluster', function () {
     });
   });
 
+  describe('#getProjection', function () {
+    it('returns the projection of the wrapped source', function () {
+      const source = new Cluster({
+        source: new VectorSource({projection: 'EPSG:4326'}),
+      });
+      assert.strictEqual(source.getProjection().getCode(), 'EPSG:4326');
+      source.setSource(null);
+      assert.isNull(source.getProjection());
+    });
+  });
+
   describe('#loadFeatures', function () {
     const extent = [-1, -1, 1, 1];
     const projection = getProjection('EPSG:3857');

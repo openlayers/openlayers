@@ -146,8 +146,9 @@ const raster = new TileLayer({
 const vectorSource = new VectorSource({
   url: 'https://openlayers.org/data/vector/ecoregions.json',
   format: new GeoJSON(),
+  // keep the features when the view projection changes
+  projection: 'EPSG:4326',
 });
-vectorSource.setProjection('EPSG:4326');
 
 const vector = new VectorLayer({
   source: vectorSource,

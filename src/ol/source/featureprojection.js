@@ -71,6 +71,23 @@ export function toFeatureExtent(extent, source, viewProjection) {
 }
 
 /**
+ * @param {number} resolution Resolution in the view projection.
+ * @param {Source} source Source to query.
+ * @param {Projection} viewProjection View projection.
+ * @return {number} Resolution in the projection of the features.
+ */
+export function toFeatureResolution(resolution, source, viewProjection) {
+  const viewUnit = viewProjection.getMetersPerUnit();
+  const featureUnit = getFeatureProjection(
+    source,
+    viewProjection,
+  ).getMetersPerUnit();
+  return viewUnit && featureUnit
+    ? (resolution * viewUnit) / featureUnit
+    : resolution;
+}
+
+/**
  * @template {import("../geom/Geometry.js").default} T
  * @param {T} geometry Geometry of a feature.
  * @param {Source} source Source of the feature.

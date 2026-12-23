@@ -4,6 +4,7 @@ import Map from '../../../../../../src/ol/Map.js';
 import View from '../../../../../../src/ol/View.js';
 import {
   buffer as bufferExtent,
+  containsCoordinate,
   getCenter,
   getWidth,
 } from '../../../../../../src/ol/extent.js';
@@ -11,7 +12,10 @@ import GeoJSON from '../../../../../../src/ol/format/GeoJSON.js';
 import Point from '../../../../../../src/ol/geom/Point.js';
 import VectorLayer from '../../../../../../src/ol/layer/Vector.js';
 import {bbox as bboxStrategy} from '../../../../../../src/ol/loadingstrategy.js';
-import {get as getProjection} from '../../../../../../src/ol/proj.js';
+import {
+  fromLonLat,
+  get as getProjection,
+} from '../../../../../../src/ol/proj.js';
 import {checkedFonts} from '../../../../../../src/ol/render/canvas.js';
 import CanvasVectorLayerRenderer from '../../../../../../src/ol/renderer/canvas/VectorLayer.js';
 import VectorSource from '../../../../../../src/ol/source/Vector.js';
@@ -291,6 +295,37 @@ describe('ol/renderer/canvas/VectorLayer', function () {
           matches,
         ),
       );
+    });
+  });
+
+  describe('with a source in another projection', function () {
+    it('loads and renders the features in the source projection', function () {
+      const loaded = [];
+      const feature = new Feature(new Point([16, 48]));
+      const source = new VectorSource({
+        projection: 'EPSG:4326',
+        strategy: bboxStrategy,
+        loader: (extent, resolution, projection) => {
+          loaded.push([extent, projection.getCode()]);
+          source.addFeature(feature);
+        },
+      });
+      const map = new Map({
+        pixelRatio: 1,
+        target: createMapDiv(100, 100),
+        layers: [new VectorLayer({source, renderer: 'canvas'})],
+        view: new View({center: fromLonLat([16, 48]), zoom: 10}),
+      });
+      map.renderSync();
+      map.renderSync();
+      const hit = map.getFeaturesAtPixel([50, 50]);
+      disposeMap(map);
+      assert.strictEqual(loaded.length, 1);
+      assert.strictEqual(loaded[0][1], 'EPSG:4326');
+      assert.isTrue(containsCoordinate(loaded[0][0], [16, 48]));
+      assert.isBelow(getWidth(loaded[0][0]), 1);
+      assert.deepEqual(hit, [feature]);
+      assert.deepEqual(feature.getGeometry().getCoordinates(), [16, 48]);
     });
   });
 

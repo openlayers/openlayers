@@ -139,6 +139,10 @@ export class VectorSourceEvent extends Event {
  * Setting this to `false` (e.g. for sources with polygons that represent administrative
  * boundaries or TopoJSON sources) allows the renderer to optimise fill and
  * stroke operations.
+ * @property {import("../proj.js").ProjectionLike} [projection] Projection of the feature geometries. By default,
+ * features are in the view projection. A user projection, e.g. from `useGeographic()`, takes precedence. Features
+ * from a `url` are transformed to this projection, features from a custom `loader` or `features` have to be in it.
+ * Not supported by WebGL layers.
  * @property {LoadingStrategy} [strategy] The loading strategy to use.
  * By default an {@link module:ol/loadingstrategy.all}
  * strategy is used, a one-off strategy which loads all features at once.
@@ -150,8 +154,8 @@ export class VectorSourceEvent extends Event {
  * other loading strategies.
  * Requires `format` to be set as well.
  * When default XHR feature loader is provided, the features will
- * be transformed from the data projection to the view projection
- * during parsing. If your remote data source does not advertise its projection
+ * be transformed from the data projection to the `projection` of the source
+ * (the view projection by default) during parsing. If your remote data source does not advertise its projection
  * properly, this transformation will be incorrect. For some formats, the
  * default projection (usually EPSG:4326) can be overridden by setting the
  * dataProjection constructor option on the format.
@@ -197,7 +201,7 @@ class VectorSource extends Source {
     super({
       attributions: options.attributions,
       interpolate: true,
-      projection: undefined,
+      projection: options.projection,
       state: 'ready',
       wrapX: options.wrapX !== undefined ? options.wrapX : true,
     });

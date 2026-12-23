@@ -183,6 +183,16 @@ class Cluster extends VectorSource {
   }
 
   /**
+   * Get the projection of the wrapped source.
+   * @return {import("../proj/Projection.js").default|null} Projection.
+   * @api
+   * @override
+   */
+  getProjection() {
+    return this.source?.getProjection() ?? null;
+  }
+
+  /**
    * @param {import("../extent.js").Extent} extent Extent.
    * @param {number} resolution Resolution.
    * @param {import("../proj/Projection.js").default} projection Projection.
