@@ -11,6 +11,7 @@ const layers = [
   new TileLayer({
     source: new TileWMS({
       url: 'https://ahocevar.com/geoserver/ne/wms',
+      crossOrigin: 'anonymous',
       params: {'LAYERS': 'ne:ne_10m_admin_0_countries', 'TILED': true},
       serverType: 'geoserver',
     }),

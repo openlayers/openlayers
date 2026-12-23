@@ -13,6 +13,7 @@ const layers = [
     extent: [-13884991, 2870341, -7455066, 6338219],
     source: new ImageWMS({
       url: 'https://ahocevar.com/geoserver/wms',
+      crossOrigin: 'anonymous',
       params: {'LAYERS': 'topp:states'},
       ratio: 1,
       serverType: 'geoserver',

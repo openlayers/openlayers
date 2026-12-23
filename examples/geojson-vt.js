@@ -1,49 +1,34 @@
 import geojsonvt from 'geojson-vt';
 import Map from '../src/ol/Map.js';
 import View from '../src/ol/View.js';
-import GeoJSON from '../src/ol/format/GeoJSON.js';
+import {getWidth} from '../src/ol/extent.js';
 import VectorTileLayer from '../src/ol/layer/VectorTile.js';
-import Projection from '../src/ol/proj/Projection.js';
+import RenderFeature from '../src/ol/render/Feature.js';
 import VectorTileSource from '../src/ol/source/VectorTile.js';
 
-// Converts geojson-vt data to GeoJSON
-const replacer = function (key, value) {
-  if (!value || !value.geometry) {
-    return value;
-  }
+const tileSize = 4096;
+const geometryTypes = {1: 'MultiPoint', 2: 'MultiLineString', 3: 'Polygon'};
 
-  let type;
-  const rawType = value.type;
-  let geometry = value.geometry;
-  if (rawType === 1) {
-    type = 'MultiPoint';
-    if (geometry.length == 1) {
-      type = 'Point';
-      geometry = geometry[0];
+// Converts a geojson-vt feature to a render feature
+function createFeature(feature, extent) {
+  const scale = getWidth(extent) / tileSize;
+  const parts = feature.type === 1 ? [feature.geometry] : feature.geometry;
+  const flatCoordinates = [];
+  const ends = [];
+  for (const part of parts) {
+    for (const [x, y] of part) {
+      flatCoordinates.push(extent[0] + x * scale, extent[3] - y * scale);
     }
-  } else if (rawType === 2) {
-    type = 'MultiLineString';
-    if (geometry.length == 1) {
-      type = 'LineString';
-      geometry = geometry[0];
-    }
-  } else if (rawType === 3) {
-    type = 'Polygon';
-    if (geometry.length > 1) {
-      type = 'MultiPolygon';
-      geometry = [geometry];
-    }
+    ends.push(flatCoordinates.length);
   }
-
-  return {
-    'type': 'Feature',
-    'geometry': {
-      'type': type,
-      'coordinates': geometry,
-    },
-    'properties': value.tags,
-  };
-};
+  return new RenderFeature(
+    geometryTypes[feature.type],
+    flatCoordinates,
+    ends,
+    2,
+    feature.tags,
+  );
+}
 
 const layer = new VectorTileLayer({
   background: '#1a2b39',
@@ -68,16 +53,8 @@ fetch(url)
   })
   .then(function (json) {
     const tileIndex = geojsonvt(json, {
-      extent: 4096,
+      extent: tileSize,
       debug: 1,
-    });
-    const format = new GeoJSON({
-      // Data returned from geojson-vt is in tile pixel units
-      dataProjection: new Projection({
-        code: 'TILE_PIXELS',
-        units: 'tile-pixels',
-        extent: [0, 0, 4096, 4096],
-      }),
     });
     const vectorSource = new VectorTileSource({
       tileUrlFunction: function (tileCoord) {
@@ -91,18 +68,11 @@ fetch(url)
           tileCoord[1],
           tileCoord[2],
         );
-        const geojson = JSON.stringify(
-          {
-            type: 'FeatureCollection',
-            features: data ? data.features : [],
-          },
-          replacer,
+        const extent = vectorSource.getTileGrid().getTileCoordExtent(tileCoord);
+        const features = data ? data.features : [];
+        tile.setFeatures(
+          features.map((feature) => createFeature(feature, extent)),
         );
-        const features = format.readFeatures(geojson, {
-          extent: vectorSource.getTileGrid().getTileCoordExtent(tileCoord),
-          featureProjection: map.getView().getProjection(),
-        });
-        tile.setFeatures(features);
       },
     });
     layer.setSource(vectorSource);

@@ -18,6 +18,7 @@ const map = new Map({
       minZoom: 14, // visible at zoom levels above 14
       source: new TileJSON({
         url: 'https://api.maptiler.com/maps/outdoor-v2/tiles.json?key=' + key,
+        crossOrigin: 'anonymous',
         tileSize: 512,
       }),
     }),

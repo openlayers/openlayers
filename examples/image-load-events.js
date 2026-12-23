@@ -60,6 +60,7 @@ const progress = new Progress(document.getElementById('progress'));
 
 const source = new ImageWMS({
   url: 'https://ahocevar.com/geoserver/wms',
+  crossOrigin: 'anonymous',
   params: {'LAYERS': 'topp:states'},
   serverType: 'geoserver',
 });

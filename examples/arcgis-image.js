@@ -18,6 +18,7 @@ const layers = [
       ratio: 1,
       params: {},
       url: url,
+      crossOrigin: 'anonymous',
     }),
   }),
 ];

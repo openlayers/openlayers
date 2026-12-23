@@ -12,6 +12,7 @@ const mapServerLayer = new ImageLayer({
   source: new ImageSource({
     loader: createLoader({
       url: mapserverUrl,
+      crossOrigin: 'anonymous',
       params: {
         'map': '/mapserver/apps/itasca_legend/map/itasca3.map',
         'layers': 'boundaries water roads other cities',

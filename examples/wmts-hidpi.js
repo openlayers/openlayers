@@ -33,6 +33,7 @@ fetch(capabilitiesUrl)
       layer: layer,
       matrixSet: 'google3857',
       style: 'normal',
+      crossOrigin: 'anonymous',
     });
     options.tilePixelRatio = tilePixelRatio;
     options.attributions =

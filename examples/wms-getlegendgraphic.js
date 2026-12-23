@@ -7,6 +7,7 @@ import OSM from '../src/ol/source/OSM.js';
 
 const wmsSource = new ImageWMS({
   url: 'https://ahocevar.com/geoserver/wms',
+  crossOrigin: 'anonymous',
   params: {'LAYERS': 'topp:states'},
   ratio: 1,
   serverType: 'geoserver',
