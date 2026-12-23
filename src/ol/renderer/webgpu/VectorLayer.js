@@ -131,16 +131,27 @@ const ZOOM_OUT_HEADROOM = 0.5;
 
 /**
  * The extent that buffers are built for: the view plus headroom, so small view
- * changes stay inside it.
+ * changes stay inside it. The headroom does not repeat the world.
  *
  * @param {import("../../extent.js").Extent} viewExtent View extent.
- * @param {number} resolution View resolution.
+ * @param {import("../../View.js").State} viewState View state.
  * @param {number} [headroom] Headroom, as a fraction of the view size.
  * @return {import("../../extent.js").Extent} Build extent.
  */
-function getBuildExtent(viewExtent, resolution, headroom = BUILD_HEADROOM) {
-  const size = Math.max(getWidth(viewExtent), getHeight(viewExtent));
-  return buffer(viewExtent, RENDER_BUFFER * resolution + size * headroom);
+function getBuildExtent(viewExtent, viewState, headroom = BUILD_HEADROOM) {
+  const {projection, resolution} = viewState;
+  const viewWidth = getWidth(viewExtent);
+  const padding = Math.max(viewWidth, getHeight(viewExtent)) * headroom;
+  const extent = buffer(viewExtent, padding);
+  if (projection.canWrapX()) {
+    const worldWidth = getWidth(projection.getExtent());
+    const excess = getWidth(extent) - Math.max(viewWidth, worldWidth);
+    if (excess > 0) {
+      extent[0] += excess / 2;
+      extent[2] -= excess / 2;
+    }
+  }
+  return buffer(extent, RENDER_BUFFER * resolution);
 }
 
 /**
@@ -233,11 +244,7 @@ const SOURCE_GROWTH_LIMIT = 2;
  * @return {import("../../extent.js").Extent} Extent to build for.
  */
 function chooseBuildExtent(source, frameState, onScreen, headroom) {
-  const padded = getBuildExtent(
-    onScreen,
-    frameState.viewState.resolution,
-    headroom,
-  );
+  const padded = getBuildExtent(onScreen, frameState.viewState, headroom);
   const viewProj = frameState.viewState.projection;
   const sourceProj = getFeatureProjection(source, viewProj);
   if (equivalent(sourceProj, viewProj)) {
@@ -807,7 +814,7 @@ class WebGPUVectorLayerRenderer extends WebGPULayerRenderer {
       loadSourceFeatures(
         source,
         frameState,
-        getBuildExtent(extent, frameState.viewState.resolution),
+        getBuildExtent(extent, frameState.viewState),
       );
     }
     return true;

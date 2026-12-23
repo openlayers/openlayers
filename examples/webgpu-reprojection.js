@@ -152,31 +152,25 @@ const vectorSource = new VectorSource({
 
 const vector = new VectorLayer({
   source: vectorSource,
-  style: [
-    {
-      filter: ['==', ['var', 'highlightedId'], ['id']],
-      style: {
-        'stroke-color': 'white',
-        'stroke-width': 2.5,
-        'fill-color': '#00AAFF99',
-      },
-    },
-    {
-      else: true,
-      style: {
-        'stroke-color': '#777777aa',
-        'stroke-width': 0.5,
-        'fill-color': [255, 255, 255, 0.1],
-      },
-    },
-  ],
-  variables: {
-    highlightedId: -1,
+  style: {
+    'stroke-color': '#777777aa',
+    'stroke-width': 0.5,
+    'fill-color': [255, 255, 255, 0.1],
+  },
+});
+
+const highlightSource = new VectorSource({projection: 'EPSG:4326'});
+const highlight = new VectorLayer({
+  source: highlightSource,
+  style: {
+    'stroke-color': 'white',
+    'stroke-width': 2.5,
+    'fill-color': '#00AAFF99',
   },
 });
 
 const map = new Map({
-  layers: [base, vector, raster],
+  layers: [base, vector, highlight, raster],
   target: 'map',
   view: new View({
     projection: 'EPSG:3857',
@@ -244,6 +238,7 @@ visibleRaster.addEventListener('change', () => {
 });
 visibleVector.addEventListener('change', () => {
   vector.setVisible(visibleVector.checked);
+  highlight.setVisible(visibleVector.checked);
 });
 raster.on('change:visible', () => {
   visibleRaster.checked = raster.getVisible();
@@ -254,7 +249,7 @@ vector.on('change:visible', () => {
 
 map.addInteraction(link);
 
-let highlightedId = -1;
+let highlighted;
 function displayFeatureInfo(feature) {
   const info = document.getElementById('info');
   if (info) {
@@ -262,10 +257,14 @@ function displayFeatureInfo(feature) {
   }
   map.getTargetElement().style.cursor = feature ? 'pointer' : '';
 
-  const id = feature ? feature.getId() : -1;
-  if (id !== highlightedId) {
-    highlightedId = id;
-    vector.updateStyleVariables({highlightedId});
+  if (feature !== highlighted) {
+    if (highlighted) {
+      highlightSource.removeFeature(highlighted);
+    }
+    if (feature) {
+      highlightSource.addFeature(feature);
+    }
+    highlighted = feature;
   }
 }
 
