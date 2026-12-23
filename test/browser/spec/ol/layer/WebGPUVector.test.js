@@ -3,12 +3,13 @@ import Feature from '../../../../../src/ol/Feature.js';
 import Map from '../../../../../src/ol/Map.js';
 import View from '../../../../../src/ol/View.js';
 import ViewHint from '../../../../../src/ol/ViewHint.js';
+import {getWidth} from '../../../../../src/ol/extent.js';
 import GeoJSON from '../../../../../src/ol/format/GeoJSON.js';
 import Point from '../../../../../src/ol/geom/Point.js';
 import Polygon from '../../../../../src/ol/geom/Polygon.js';
 import {WEBGPU} from '../../../../../src/ol/has.js';
 import VectorLayer from '../../../../../src/ol/layer/Vector.js';
-import {fromLonLat} from '../../../../../src/ol/proj.js';
+import {fromLonLat, get as getProjection} from '../../../../../src/ol/proj.js';
 import {preferRenderer} from '../../../../../src/ol/renderer.js';
 import CanvasVectorLayerRenderer from '../../../../../src/ol/renderer/canvas/VectorLayer.js';
 import WebGPUVectorLayerRenderer from '../../../../../src/ol/renderer/webgpu/VectorLayer.js';
@@ -96,6 +97,25 @@ where('WebGPU').describe('ol/layer/WebGPUVector', function () {
     layer.changed();
     await renderComplete(map);
     assert.isAtLeast(spy.mock.calls.length, 1);
+  });
+
+  it('does not repeat the world in the headroom', async () => {
+    const worldWidth = getWidth(getProjection('EPSG:3857').getExtent());
+    const resolution = worldWidth / 100;
+    map.setView(
+      new View({
+        center: [0, 0],
+        resolution,
+        maxResolution: resolution,
+        multiWorld: true,
+      }),
+    );
+    await renderComplete(map);
+    assert.approximately(
+      getWidth(layer.getRenderer().renderedExtent_),
+      worldWidth + 200 * resolution,
+      1,
+    );
   });
 
   it('loads features in the view projection by default', async () => {
