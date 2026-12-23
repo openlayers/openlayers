@@ -31,6 +31,12 @@ describe('ol/source/Vector', function () {
     it('declares that rotation can be requested', function () {
       assert.isTrue(new VectorSource().canRotate);
     });
+
+    it('accepts a projection', function () {
+      assert.isNull(new VectorSource().getProjection());
+      const source = new VectorSource({projection: 'EPSG:4326'});
+      assert.strictEqual(source.getProjection().getCode(), 'EPSG:4326');
+    });
   });
 
   describe('when empty', function () {

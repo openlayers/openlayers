@@ -3,6 +3,7 @@ import Feature from '../../../../../src/ol/Feature.js';
 import Map from '../../../../../src/ol/Map.js';
 import View from '../../../../../src/ol/View.js';
 import ViewHint from '../../../../../src/ol/ViewHint.js';
+import GeoJSON from '../../../../../src/ol/format/GeoJSON.js';
 import Point from '../../../../../src/ol/geom/Point.js';
 import Polygon from '../../../../../src/ol/geom/Polygon.js';
 import {WEBGPU} from '../../../../../src/ol/has.js';
@@ -95,6 +96,17 @@ where('WebGPU').describe('ol/layer/WebGPUVector', function () {
     layer.changed();
     await renderComplete(map);
     assert.isAtLeast(spy.mock.calls.length, 1);
+  });
+
+  it('loads features in the view projection by default', async () => {
+    const source = new VectorSource({
+      format: new GeoJSON(),
+      url: 'spec/ol/source/vectorsource/single-feature.json',
+    });
+    const spy = vi.spyOn(source, 'loadFeatures');
+    layer.setSource(source);
+    await renderComplete(map);
+    assert.strictEqual(spy.mock.calls[0][2].getCode(), 'EPSG:3857');
   });
 
   it('hits a fill whose geometry stays in a different CRS than the view', async () => {

@@ -8,7 +8,7 @@ import {
   getHeight,
   getWidth,
 } from '../../extent.js';
-import {equivalent, get as getProjection} from '../../proj.js';
+import {equivalent} from '../../proj.js';
 import {
   combineVectorBuffers,
   VectorRequestBuilder,
@@ -167,25 +167,6 @@ function mayStartBuild(frameState, layer) {
     (!hints[ViewHint.ANIMATING] || layer.getUpdateWhileAnimating()) &&
     (!hints[ViewHint.INTERACTING] || layer.getUpdateWhileInteracting())
   );
-}
-
-/**
- * Keep a source's features in the data projection of its format, so a view
- * projection change does not mutate them.
- *
- * @param {import("../../source/Vector.js").default} source Source.
- */
-function ensureSourceProjection(source) {
-  if (source.getProjection()) {
-    return;
-  }
-  const format = /** @type {any} */ (source).getFormat?.();
-  const dataProjection = format?.dataProjection
-    ? getProjection(format.dataProjection)
-    : null;
-  if (dataProjection) {
-    source.setProjection(dataProjection);
-  }
 }
 
 /**
@@ -821,7 +802,6 @@ class WebGPUVectorLayerRenderer extends WebGPULayerRenderer {
     if (!source) {
       return false;
     }
-    ensureSourceProjection(source);
     const extent = frameState.extent;
     if (extent) {
       loadSourceFeatures(
@@ -1134,7 +1114,6 @@ class WebGPUVectorLayerRenderer extends WebGPULayerRenderer {
       extent,
       zoomingOut ? ZOOM_OUT_HEADROOM : undefined,
     );
-    ensureSourceProjection(source);
     const queryExtent = loadSourceFeatures(source, frameState, buildExtent);
     const features = featuresForExtent(
       source,

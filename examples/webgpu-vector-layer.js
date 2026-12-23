@@ -35,8 +35,6 @@ const labelLayer = new VectorLayer({
 });
 
 const highlightSource = new VectorSource();
-// ideally this could be provided to the constructor above
-highlightSource.setProjection('EPSG:4326');
 
 const highlightLayer = new VectorLayer({
   source: highlightSource,
