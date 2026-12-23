@@ -114,9 +114,10 @@ function centreError(grid, extent, projectToTarget) {
  * @param {import("../../extent.js").Extent} extent Source extent the batch's local grid covers.
  * @param {function(import("../../coordinate.js").Coordinate): (import("../../coordinate.js").Coordinate|null)} projectToTarget Source to target.
  * @param {number} maxEdge Target distance above which a cell spans a projection cut.
+ * @param {number} [maxError] Interpolation error in target units that is always accepted.
  * @return {WarpGrid} Grid.
  */
-export function buildWarpGrid(extent, projectToTarget, maxEdge) {
+export function buildWarpGrid(extent, projectToTarget, maxEdge, maxError = 0) {
   let cells = MIN_CELLS;
   let grid = sampleWarpGrid(extent, projectToTarget, cells, maxEdge);
   if (!grid.usable) {
@@ -126,7 +127,7 @@ export function buildWarpGrid(extent, projectToTarget, maxEdge) {
   for (let i = 0; i < grid.nodes.length; i += WARP_NODE_STRIDE) {
     span = Math.max(span, Math.abs(grid.nodes[i]), Math.abs(grid.nodes[i + 1]));
   }
-  const tolerance = span * 2 * ERROR_FRACTION;
+  const tolerance = Math.max(span * 2 * ERROR_FRACTION, maxError);
   while (
     cells < MAX_CELLS &&
     centreError(grid, extent, projectToTarget) > tolerance

@@ -211,6 +211,34 @@ describe('ol/render/webgpu/tessellate', () => {
       }
     });
 
+    it('leaves no cracks between triangles that are split often', () => {
+      const polar = (x, y, out) => {
+        out[0] = (90 - y) * Math.sin((x * Math.PI) / 180);
+        out[1] = (90 - y) * Math.cos((x * Math.PI) / 180);
+        return true;
+      };
+      const {flatCoordinates, indices} = refineTriangles(
+        [0, 0, 170, 0, 170, 90, 0, 90],
+        [0, 1, 2, 0, 2, 3],
+        polar,
+        0.05,
+        0,
+      );
+      /** @type {Object<string, number>} */
+      const inner = {};
+      for (let i = 0; i < indices.length; ++i) {
+        const p = indices[i];
+        const q = indices[i % 3 === 2 ? i - 2 : i + 1];
+        const x = [flatCoordinates[p * 2], flatCoordinates[q * 2]];
+        const y = [flatCoordinates[p * 2 + 1], flatCoordinates[q * 2 + 1]];
+        if (![x, y].some(([a, b]) => a === b && [0, 90, 170].includes(a))) {
+          const key = [p, q].sort().join();
+          inner[key] = (inner[key] || 0) + 1;
+        }
+      }
+      assert.deepEqual([...new Set(Object.values(inner))], [2]);
+    });
+
     it('leaves a triangle alone where the projection is straight', () => {
       const refined = refineTriangles(
         [0, 0, 10, 0, 0, 10],
