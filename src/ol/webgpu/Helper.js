@@ -29,6 +29,7 @@ import {
 
 /**
  * @typedef {Object} CanvasCacheItem
+ * @property {HTMLElement} element Element with the canvas.
  * @property {HTMLCanvasElement} canvas Canvas.
  * @property {GPUCanvasContext} context Canvas context.
  * @property {GPUDevice} device Device the context is configured for.
@@ -115,6 +116,12 @@ function acquireCanvas(key, device, format) {
     canvas.height = 1;
     canvas.style.position = 'absolute';
     canvas.style.left = '0';
+    // class names go on this element, `ol.css` resets the styles of canvases
+    const element = document.createElement('div');
+    element.style.position = 'absolute';
+    element.style.width = '100%';
+    element.style.height = '100%';
+    element.appendChild(canvas);
     const context = /** @type {GPUCanvasContext} */ (
       canvas.getContext('webgpu')
     );
@@ -125,6 +132,7 @@ function acquireCanvas(key, device, format) {
       alphaMode: 'premultiplied',
     });
     item = {
+      element,
       canvas,
       context,
       device,
@@ -303,10 +311,10 @@ class WebGPUHelper extends Disposable {
   }
 
   /**
-   * @return {HTMLCanvasElement} Canvas.
+   * @return {HTMLElement} Element with the canvas.
    */
-  getCanvas() {
-    return this.cacheItem_.canvas;
+  getElement() {
+    return this.cacheItem_.element;
   }
 
   /**

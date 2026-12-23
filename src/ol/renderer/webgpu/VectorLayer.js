@@ -1397,11 +1397,11 @@ class WebGPUVectorLayerRenderer extends WebGPULayerRenderer {
     }
     if (frameState.declutter) {
       this.postRender(frameState);
-      return helper.getCanvas();
+      return helper.getElement();
     }
     this.paintSorted_(frameState);
     this.postRender(frameState);
-    return helper.getCanvas();
+    return helper.getElement();
   }
 
   /**

@@ -192,7 +192,7 @@ class WebGPUImageLayerRenderer extends WebGPULayerRenderer {
     if (!frameState.declutter) {
       this.paintFrame_(frameState);
     }
-    return helper.getCanvas();
+    return helper.getElement();
   }
 
   /**

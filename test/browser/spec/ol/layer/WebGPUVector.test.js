@@ -74,6 +74,13 @@ where('WebGPU').describe('ol/layer/WebGPUVector', function () {
     assert.strictEqual(layer.getDeclutter(), 'true');
   });
 
+  it('sets the class name on an element around the canvas', async () => {
+    await renderComplete(map);
+    const element = target.querySelector('.testlayer');
+    assert.instanceOf(element, HTMLDivElement);
+    assert.instanceOf(element.firstElementChild, HTMLCanvasElement);
+  });
+
   it('uses the renderer option over the preferred renderer', () => {
     const canvasLayer = new VectorLayer({renderer: 'canvas'});
     assert.instanceOf(canvasLayer.getRenderer(), CanvasVectorLayerRenderer);

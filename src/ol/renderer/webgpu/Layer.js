@@ -216,7 +216,7 @@ class WebGPULayerRenderer extends LayerRenderer {
       this.helper = new WebGPUHelper({canvasCacheKey});
       this.watchDevice_();
       if (group.className) {
-        this.helper.getCanvas().className = group.className;
+        this.helper.getElement().className = group.className;
       }
       this.afterHelperCreated();
     }
@@ -224,7 +224,7 @@ class WebGPULayerRenderer extends LayerRenderer {
     // The element composites the finished layer. Baking the opacity into each
     // draw would blend a background with the features on top of it, and
     // overlapping translucent features with each other.
-    this.helper.getCanvas().style.opacity =
+    this.helper.getElement().style.opacity =
       group.opacity === 1 ? '' : String(group.opacity);
 
     return this.prepareFrameInternal(frameState);

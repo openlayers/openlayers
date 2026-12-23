@@ -904,13 +904,13 @@ class WebGPUTileLayerRenderer extends WebGPULayerRenderer {
     const tileLayer = this.getLayer();
     if (!helper || !frameState.extent) {
       this.pendingPaints_ = null;
-      return helper ? helper.getCanvas() : /** @type {HTMLElement} */ (target);
+      return helper ? helper.getElement() : /** @type {HTMLElement} */ (target);
     }
     const sources = this.frameSources_ || this.collectFrameSources_(frameState);
     this.frameSources_ = null;
     if (!sources.length) {
       this.pendingPaints_ = null;
-      return helper.getCanvas();
+      return helper.getElement();
     }
     /** @type {Array<PreparedTiles>} */
     const prepared = [];
@@ -934,7 +934,7 @@ class WebGPUTileLayerRenderer extends WebGPULayerRenderer {
     if (!frameState.declutter) {
       this.paintFrame_(frameState);
     }
-    return helper.getCanvas();
+    return helper.getElement();
   }
 
   /**
