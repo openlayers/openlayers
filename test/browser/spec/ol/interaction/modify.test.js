@@ -123,6 +123,31 @@ describe('ol.interaction.Modify', function () {
     map.handleMapBrowserEvent(event);
   }
 
+  for (const world of [-2, 0, 1, 3]) {
+    it(`edits the source polygon from world ${world}`, function () {
+      map.setView(
+        new View({
+          projection: 'EPSG:4326',
+          center: [world * 360, 0],
+          resolution: 0.5,
+          multiWorld: true,
+        }),
+      );
+      const modify = new Modify({source});
+      map.addInteraction(modify);
+      map.renderSync();
+      const geometry = features[0].getGeometry();
+      const events = trackEvents(features[0], modify);
+      assert.closeTo(map.getView().getCenter()[0], world * 360, 1e-10);
+      simulateEvent('pointermove', 20, -40, null, 0);
+      simulateEvent('pointerdown', 20, -40, null, 0);
+      simulateEvent('pointerdrag', 30, -50, null, 0);
+      simulateEvent('pointerup', 30, -50, null, 0);
+      assert.deepEqual(geometry.getCoordinates()[0][1], [15, 25]);
+      validateEvents(events, [features[0]]);
+    });
+  }
+
   /**
    * Tracks events triggered by the interaction as well as feature
    * modifications. Helper function to
@@ -2427,7 +2452,9 @@ describe('ol.interaction.Modify', function () {
     it('keeps the exact coordinate of a snapped vertex', () => {
       const vertex = [10.123456789, 10.3456789];
       map.addInteraction(
-        new Snap({features: new Collection([new Feature(new Point(vertex))])}),
+        new Snap({
+          features: new Collection([new Feature(new Point(vertex))]),
+        }),
       );
       const [startX, startY] = map.getPixelFromCoordinate([9, 10]);
       const [endX, endY] = map.getPixelFromCoordinate(vertex);
