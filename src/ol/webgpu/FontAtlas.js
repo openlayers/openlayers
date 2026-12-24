@@ -136,9 +136,9 @@ export function measureCell(context, font, text, strokeWidth, pixelRatio) {
 }
 
 /**
- * Draw the halo in red and the fill in green. Additive compositing preserves
+ * Draw the fill in red and the halo in green. Additive compositing preserves
  * the independently antialiased coverage masks where they overlap, so the
- * premultiplied red and green channels are the halo and fill coverage.
+ * premultiplied red and green channels are the fill and halo coverage.
  * @param {CanvasRenderingContext2D|OffscreenCanvasRenderingContext2D} context Context.
  * @param {string} text Grapheme or text.
  * @param {GlyphCell} cell Cell.
@@ -149,8 +149,8 @@ export function drawCell(context, text, cell, x, y) {
   context.save();
   context.font = cell.font;
   context.globalCompositeOperation = 'lighter';
-  context.fillStyle = '#0f0';
-  context.strokeStyle = '#f00';
+  context.fillStyle = '#f00';
+  context.strokeStyle = '#0f0';
   context.textBaseline = 'alphabetic';
   context.lineJoin = 'round';
   if (cell.lineWidth > 0) {
@@ -221,7 +221,7 @@ function createStagingCanvas(size) {
 /**
  * @classdesc
  * Shelf-packed font atlas rasterized with Canvas 2D. The red channel stores
- * halo coverage and the green channel stores fill coverage. Keeping the masks
+ * fill coverage and the green channel stores halo coverage. Keeping the masks
  * independent lets the renderer draw every halo before any fill in a label.
  *
  * Pages exist only on the GPU. New cells are rasterized on a small staging

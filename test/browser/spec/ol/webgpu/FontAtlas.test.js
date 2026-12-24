@@ -156,7 +156,7 @@ describe('ol/webgpu/FontAtlas', () => {
     assert.isFalse(atlas.usesFont('normal 700 16px "Noto Sans"'));
   });
 
-  it('encodes fill and halo coverage in independent channels', () => {
+  it('encodes fill coverage in red and halo coverage in green', () => {
     /**
      * @param {string} text Text.
      * @param {number} strokeWidth Stroke width.
@@ -180,10 +180,10 @@ describe('ol/webgpu/FontAtlas', () => {
     let haloOnly = 0;
     let fill = 0;
     for (let i = 0; i < data.length; i += 4) {
-      if (data[i] > 100 && data[i + 1] < 20 && data[i + 3] > 100) {
+      if (data[i + 1] > 100 && data[i] < 20 && data[i + 3] > 100) {
         ++haloOnly;
       }
-      if (data[i + 1] > 200 && data[i + 3] > 200) {
+      if (data[i] > 200 && data[i + 3] > 200) {
         ++fill;
       }
     }
@@ -194,8 +194,8 @@ describe('ol/webgpu/FontAtlas', () => {
     let maxHalo = 0;
     let maxFill = 0;
     for (let i = 0; i < fillData.length; i += 4) {
-      maxHalo = Math.max(maxHalo, fillData[i]);
-      maxFill = Math.max(maxFill, fillData[i + 1]);
+      maxHalo = Math.max(maxHalo, fillData[i + 1]);
+      maxFill = Math.max(maxFill, fillData[i]);
     }
     assert.strictEqual(maxHalo, 0);
     assert.isAbove(maxFill, 200);

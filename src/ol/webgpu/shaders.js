@@ -1297,6 +1297,15 @@ fn vs_main(
   return out;
 }
 
+fn luminance(color: vec3<f32>) -> f32 {
+  return dot(color, vec3(0.2126, 0.7152, 0.0722));
+}
+
+// Makes glyph edges heavier (positive weight) or lighter (negative weight).
+fn weightCoverage(coverage: f32, weight: f32) -> f32 {
+  return coverage + weight * coverage * (1.0 - coverage);
+}
+
 @fragment
 fn fs_halo(in: VertexOut) -> @location(0) vec4<f32> {
   let atlasSize = vec2<f32>(textureDimensions(atlasTexture));
@@ -1307,15 +1316,17 @@ fn fs_halo(in: VertexOut) -> @location(0) vec4<f32> {
   if (!insideLayerExtent(in.position.xy)) {
     discard;
   }
-  // Atlas red stores halo coverage.
+  // Atlas green stores halo coverage.
   if (uniforms.hitDetection > 0.5) {
-    if (atlas.r < 0.01) {
+    if (atlas.g < 0.01) {
       discard;
     }
     return hitOutput(in.hitColor, uniforms.hitDetection);
   }
   var color = in.strokeColor;
-  color.a = color.a * atlas.r * uniforms.globalAlpha;
+  // Atlas coverage is for a green halo. Light colors draw heavier.
+  let coverage = weightCoverage(atlas.g, 0.4 * (luminance(color.rgb) - 0.7));
+  color.a = color.a * coverage * uniforms.globalAlpha;
   if (color.a < 0.01) {
     discard;
   }
@@ -1332,15 +1343,17 @@ fn fs_fill(in: VertexOut) -> @location(0) vec4<f32> {
   if (!insideLayerExtent(in.position.xy)) {
     discard;
   }
-  // Atlas green stores fill coverage.
+  // Atlas red stores fill coverage.
   if (uniforms.hitDetection > 0.5) {
-    if (atlas.g < 0.01) {
+    if (atlas.r < 0.01) {
       discard;
     }
     return hitOutput(in.hitColor, uniforms.hitDetection);
   }
   var color = in.fillColor;
-  color.a = color.a * atlas.g * uniforms.globalAlpha;
+  // Atlas coverage is for a red fill. Light colors draw heavier.
+  let coverage = weightCoverage(atlas.r, max(luminance(color.rgb) - 0.2, 0.0));
+  color.a = color.a * coverage * uniforms.globalAlpha;
   if (color.a < 0.01) {
     discard;
   }
