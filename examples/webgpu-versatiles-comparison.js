@@ -268,6 +268,9 @@ function fillRules(layer, sprite) {
   const style = {
     'fill-color': color(paint['fill-color'] || '#000', opacity),
   };
+  if (paint['fill-translate']) {
+    style['fill-displacement'] = paint['fill-translate'];
+  }
   if (paint['fill-outline-color']) {
     style['stroke-color'] = color(paint['fill-outline-color'], opacity);
     style['stroke-width'] = 1;
