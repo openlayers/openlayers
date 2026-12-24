@@ -27,6 +27,12 @@ const Instruction = {
 export const fillInstruction = [Instruction.FILL];
 
 /**
+ * Fill that also covers the anti-aliased edge of the path.
+ * @type {Array<Instruction|boolean>}
+ */
+export const gaplessFillInstruction = [Instruction.FILL, true];
+
+/**
  * @type {Array<Instruction>}
  */
 export const strokeInstruction = [Instruction.STROKE];
