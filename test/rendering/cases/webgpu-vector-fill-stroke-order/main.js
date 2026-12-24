@@ -40,28 +40,26 @@ if (!navigator.gpu || !(await navigator.gpu.requestAdapter())) {
   const layer = new VectorLayer({
     source: new VectorSource({
       features: [
-        box(-120, -100, -40, 20, 'plain-under'),
-        box(-100, -40, -10, 100, 'plain-over'),
+        box(-120, -100, -40, 20, 'split-under'),
+        box(-100, -40, -10, 100, 'split-over'),
         box(10, -100, 90, 20, 'stacked-under'),
         box(30, -40, 120, 100, 'stacked-over'),
       ],
     }),
     style: [
       {
-        filter: ['==', ['get', 'kind'], 'plain-under'],
-        style: {
-          'fill-color': '#e11d48',
-          'stroke-color': '#1d4ed8',
-          'stroke-width': 18,
-        },
+        filter: ['==', ['get', 'kind'], 'split-under'],
+        style: [
+          {'fill-color': '#e11d48'},
+          {'z-index': 1, 'stroke-color': '#1d4ed8', 'stroke-width': 18},
+        ],
       },
       {
-        filter: ['==', ['get', 'kind'], 'plain-over'],
-        style: {
-          'fill-color': '#f59e0b',
-          'stroke-color': '#111111',
-          'stroke-width': 18,
-        },
+        filter: ['==', ['get', 'kind'], 'split-over'],
+        style: [
+          {'fill-color': '#f59e0b'},
+          {'z-index': 1, 'stroke-color': '#111111', 'stroke-width': 18},
+        ],
       },
       {
         filter: ['==', ['get', 'kind'], 'stacked-under'],
@@ -102,7 +100,7 @@ if (!navigator.gpu || !(await navigator.gpu.requestAdapter())) {
     map.un('rendercomplete', onComplete);
     render({
       message:
-        'A shared z-index paints every fill before any stroke; a higher z-index keeps the later feature on top',
+        'Strokes with a higher z-index are above all fills; a feature with a higher z-index covers the stroke of the other',
       tolerance: 0.02,
     });
   });

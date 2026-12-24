@@ -1884,7 +1884,7 @@ describe('ol/render/webgpu/buffers', () => {
     assert.strictEqual(fills[1].start, fills[0].count);
   });
 
-  it('draws every fill before any stroke when features share a z-index', () => {
+  it('draws the stroke of a feature before the fill of the next when they share a z-index', () => {
     const early = new Feature(square(0, 0, 4));
     const late = new Feature(square(1, 1, 4));
     early.set('order', 1);
@@ -1910,8 +1910,8 @@ describe('ol/render/webgpu/buffers', () => {
       ]),
       [
         [late, 'fill'],
-        [early, 'fill'],
         [late, 'stroke'],
+        [early, 'fill'],
         [early, 'stroke'],
       ],
     );
