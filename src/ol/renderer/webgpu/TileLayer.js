@@ -1150,12 +1150,13 @@ class WebGPUTileLayerRenderer extends WebGPULayerRenderer {
           }
           alphaLookup[tileCoordKey] = alpha;
         }
-        this.renderComplete = false;
+        if (tile.getState() !== TileState.ERROR) {
+          this.renderComplete = false;
+        }
 
         if (this.findStaleTile_(tileCoord, lookup)) {
           delete alphaLookup[tileCoordKey];
           removeTileRepresentationFromLookup(lookup, tileRepresentation, z);
-          frameState.animate = true;
           continue;
         }
 

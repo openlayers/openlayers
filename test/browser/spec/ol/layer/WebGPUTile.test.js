@@ -1,8 +1,11 @@
 import {assert} from 'chai';
+import Map from '../../../../../src/ol/Map.js';
+import View from '../../../../../src/ol/View.js';
 import {WEBGPU} from '../../../../../src/ol/has.js';
 import TileLayer from '../../../../../src/ol/layer/Tile.js';
 import {preferRenderer} from '../../../../../src/ol/renderer.js';
 import WebGPUTileLayerRenderer from '../../../../../src/ol/renderer/webgpu/TileLayer.js';
+import DataTile from '../../../../../src/ol/source/DataTile.js';
 import OSM from '../../../../../src/ol/source/OSM.js';
 import XYZ from '../../../../../src/ol/source/XYZ.js';
 import {getKey as getTileCoordKey} from '../../../../../src/ol/tilecoord.js';
@@ -25,6 +28,29 @@ describe('ol/layer/WebGPUTile', () => {
     const renderer = layer.createRenderer();
     assert.instanceOf(renderer, WebGPUTileLayerRenderer);
     layer.dispose();
+  });
+
+  it('completes rendering when tiles fail to load', async function () {
+    if (!WEBGPU) {
+      this.skip();
+    }
+    const target = document.createElement('div');
+    target.style.width = '100px';
+    target.style.height = '100px';
+    document.body.appendChild(target);
+    const map = new Map({
+      target,
+      layers: [
+        new TileLayer({
+          source: new DataTile({
+            loader: () => Promise.reject(new Error('failed')),
+          }),
+        }),
+      ],
+      view: new View({center: [0, 0], zoom: 1}),
+    });
+    await new Promise((resolve) => map.once('rendercomplete', resolve));
+    disposeMap(map);
   });
 
   it('finds cached parent tiles when the target zoom is not ready', () => {
