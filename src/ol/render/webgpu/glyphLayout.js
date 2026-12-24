@@ -658,7 +658,9 @@ export function layoutPointLabel(
   const rotation = textStyle.getRotation() || 0;
   const rotateWithView = !!textStyle.getRotateWithView();
   const stroke = textStyle.getStroke();
-  const strokeWidth = quantizeStrokeWidth(stroke ? stroke.getWidth() || 0 : 0);
+  const strokeWidth = quantizeStrokeWidth(
+    stroke ? (stroke.getWidth() ?? 1) : 0,
+  );
   const color = fillColor(textStyle);
   const halo = strokeColor(textStyle);
   const padding = textStyle.getPadding() || [0, 0, 0, 0];
@@ -918,7 +920,9 @@ export function layoutLineLabel(
     }
   }
   const stroke = textStyle.getStroke();
-  const strokeWidth = quantizeStrokeWidth(stroke ? stroke.getWidth() || 0 : 0);
+  const strokeWidth = quantizeStrokeWidth(
+    stroke ? (stroke.getWidth() ?? 1) : 0,
+  );
   const color = fillColor(textStyle);
   const halo = strokeColor(textStyle);
   const hasHalo = strokeWidth > 0 && halo[3] > 0;
