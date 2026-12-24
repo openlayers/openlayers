@@ -79,32 +79,20 @@ export function pipelineRank(pipeline) {
 }
 
 /**
- * Order inside one tile. Fills of one `z-index` and class are drawn before
- * its strokes, so a polygon's stroke is not interleaved with the next
- * polygon. Sequence only orders commands that share a pipeline.
+ * Order inside one tile, as in Canvas: by `z-index`, class, and render
+ * sequence. The fill of a style is drawn before its stroke.
  *
  * @param {DrawCommand} a A.
  * @param {DrawCommand} b B.
  * @return {number} Negative when `a` paints first.
  */
 export function compareDraw(a, b) {
-  if (a.zIndex !== b.zIndex) {
-    return a.zIndex - b.zIndex;
-  }
-  if (a.classRank !== b.classRank) {
-    return a.classRank - b.classRank;
-  }
-  const pipeline = pipelineRank(a.pipeline) - pipelineRank(b.pipeline);
-  if (pipeline !== 0) {
-    return pipeline;
-  }
-  return a.sequence - b.sequence;
+  return comparePaint(a, 0, b, 0);
 }
 
 /**
- * Order across tiles. Within one `z-index` and class, every fill is drawn
- * before any stroke. Each tile's sequence restarts at zero, so the tile is
- * the tie-break inside one pipeline.
+ * Order across tiles. Each tile's sequence restarts at zero, so within one
+ * `z-index` and class, tiles are drawn one after the other.
  *
  * @param {DrawCommand} a A.
  * @param {number} tileA Tile order of `a`.
@@ -113,18 +101,11 @@ export function compareDraw(a, b) {
  * @return {number} Negative when `a` paints first.
  */
 export function comparePaint(a, tileA, b, tileB) {
-  if (a.zIndex !== b.zIndex) {
-    return a.zIndex - b.zIndex;
-  }
-  if (a.classRank !== b.classRank) {
-    return a.classRank - b.classRank;
-  }
-  const pipeline = pipelineRank(a.pipeline) - pipelineRank(b.pipeline);
-  if (pipeline !== 0) {
-    return pipeline;
-  }
-  if (tileA !== tileB) {
-    return tileA - tileB;
-  }
-  return a.sequence - b.sequence;
+  return (
+    a.zIndex - b.zIndex ||
+    a.classRank - b.classRank ||
+    tileA - tileB ||
+    a.sequence - b.sequence ||
+    pipelineRank(a.pipeline) - pipelineRank(b.pipeline)
+  );
 }
