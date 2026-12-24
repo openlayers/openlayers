@@ -230,6 +230,17 @@ describe('ol/render/webgpu/glyphLayout', () => {
     assert.isBelow(box.minX, box.textBox[0]);
   });
 
+  it('draws a text stroke that has no width', () => {
+    const atlas = new FontAtlas();
+    const style = new Text({text: 'H', stroke: new Stroke({color: '#fff'})});
+    const point = [];
+    const line = [];
+    layoutPointLabel(point, style, [0, 0], atlas, [0, 0, 0, 1]);
+    layoutLineLabel(line, style, [0, 0, 100, 0], 1, atlas, [0, 0, 0, 1]);
+    assert.isTrue(point[0].hasHalo);
+    assert.isTrue(line[0].hasHalo);
+  });
+
   it('draws the background box and its stroke before the text', () => {
     const atlas = new FontAtlas();
     const out = [];

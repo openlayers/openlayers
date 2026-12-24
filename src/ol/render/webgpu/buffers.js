@@ -1130,11 +1130,13 @@ function appendStyledGeometry(
     }
     const [x1, y1, x2, y2] = box.textBox;
     if (fitToWidth) {
+      const textStroke = text.getStroke();
       // the width of the label image of Canvas 2D
       const width =
         x2 -
         x1 +
-        ((text.getStroke()?.getWidth() ?? 0) + 2) * text.getScaleArray()[0];
+        ((textStroke ? (textStroke.getWidth() ?? 1) : 0) + 2) *
+          text.getScaleArray()[0];
       if (!(anchorWidths[a] / state.resolution >= width)) {
         glyphs.length = start;
         continue;
