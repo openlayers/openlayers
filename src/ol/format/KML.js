@@ -98,6 +98,8 @@ const NAMESPACE_URIS = [
  */
 const SCHEMA_LOCATION =
   'http://www.opengis.net/kml/2.2 ' +
+  'https://schemas.opengis.net/kml/2.2.0/ogckml22.xsd ' +
+  'http://www.google.com/kml/ext/2.2 ' +
   'https://developers.google.com/kml/schema/kml22gx.xsd';
 
 /**
