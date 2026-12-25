@@ -4,6 +4,7 @@
 import {parseLiteralStyle} from '../render/webgl/style.js';
 import WebGLPointsLayerRenderer from '../renderer/webgl/PointsLayer.js';
 import Layer from './Layer.js';
+import LayerProperty from './Property.js';
 
 /**
  * @template {import("../source/Vector.js").default<import('../Feature.js').FeatureLike>} VectorSourceType
@@ -104,6 +105,8 @@ class WebGLPointsLayer extends Layer {
      * @type {boolean}
      */
     this.hitDetectionDisabled_ = !!options.disableHitDetection;
+
+    this.addChangeListener(LayerProperty.SOURCE, this.clearRenderer);
   }
 
   /**
