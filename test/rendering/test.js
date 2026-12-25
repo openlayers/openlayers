@@ -15,6 +15,8 @@ import {createServer} from 'vite';
 import yargs from 'yargs';
 import {hideBin} from 'yargs/helpers';
 import viteConfig from './vite.config.mjs';
+import webgpuExceptions from './webgpu-exceptions.js';
+import {writeReport} from './webgpu-report.js';
 
 const baseDir = dirname(fileURLToPath(import.meta.url));
 
@@ -50,7 +52,7 @@ function indexHandler(req, res) {
 function notFound(req, res) {
   return () => {
     // first, try the default directory
-    if (/^\/cases\/[^\/]+\/(index.html)?$/.test(req.url)) {
+    if (/^\/cases\/[^\/]+\/(index.html)?(\?.*)?$/.test(req.url)) {
       // request for a case index file, and file not found, use default
       req.url = '/index.html';
       return defaultHandler(req, res, () => indexHandler(req, res));
@@ -61,10 +63,23 @@ function notFound(req, res) {
   };
 }
 
+const preferWebGPU = {
+  name: 'prefer-webgpu',
+  enforce: 'pre',
+  transform(code, id) {
+    if (/\/cases\/[^/]+\/main\.js$/.test(id)) {
+      return `import '/prefer-webgpu.js';${code}`;
+    }
+  },
+};
+
 async function serve(options) {
   const vite = await createServer({
     ...viteConfig,
     configFile: false,
+    plugins: options.compareWebgpu
+      ? [preferWebGPU, ...viteConfig.plugins]
+      : viteConfig.plugins,
     appType: 'custom',
     server: {middlewareMode: true},
   });
@@ -99,8 +114,9 @@ async function serve(options) {
   });
 }
 
-function getActualScreenshotPath(entry) {
-  return path.join(baseDir, path.dirname(entry), 'actual.png');
+function getActualScreenshotPath(entry, renderer) {
+  const name = renderer ? `actual-${renderer}.png` : 'actual.png';
+  return path.join(baseDir, path.dirname(entry), name);
 }
 
 function getExpectedScreenshotPath(entry) {
@@ -173,6 +189,11 @@ async function exposeRender(page) {
     handleRender(config);
   });
   await page.evaluateOnNewDocument(() => {
+    const getContext = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (type, ...args) {
+      window.usesWebGPU ||= type === 'webgpu';
+      return getContext.call(this, type, ...args);
+    };
     window.render = (options = {}) => {
       const {map, ...config} = options;
       if (!map) {
@@ -183,14 +204,15 @@ async function exposeRender(page) {
   });
 }
 
-async function renderPage(page, entry, options) {
+async function renderPage(page, entry, options, renderer) {
   const renderCalled = new Promise((resolve) => {
     handleRender = (config) => {
       handleRender = null;
       resolve(config || {});
     };
   });
-  const href = `/${path.dirname(entry)}/`;
+  const query = renderer ? `?renderer=${renderer}` : '';
+  const href = `/${path.dirname(entry)}/${query}`;
   options.log.debug('navigating', entry);
   await page.goto(`http://${options.host}:${options.port}${href}`, {
     waitUntil: 'networkidle0',
@@ -212,7 +234,7 @@ async function renderPage(page, entry, options) {
     clearTimeout(timer);
   }
   options.log.debug('screenshot', entry);
-  await screenshotPage(page, getActualScreenshotPath(entry));
+  await screenshotPage(page, getActualScreenshotPath(entry, renderer));
   return config;
 }
 
@@ -223,10 +245,7 @@ async function renderPage(page, entry, options) {
  * @param {string} filePath Destination PNG.
  */
 async function screenshotPage(page, filePath) {
-  const webgpu = await page.evaluate(() => {
-    const canvas = document.querySelector('canvas');
-    return !!(canvas && canvas.getContext('webgpu'));
-  });
+  const webgpu = await page.evaluate(() => !!window.usesWebGPU);
   if (!webgpu) {
     await page.screenshot({path: filePath});
     return;
@@ -329,6 +348,70 @@ async function renderEach(page, entries, options) {
 }
 
 /**
+ * Renders a case with Canvas and with WebGPU, and compares the screenshots.
+ * @param {import('puppeteer').Page} page Page.
+ * @param {string} entry Entry.
+ * @param {Object} options Options.
+ * @return {Promise<import('./webgpu-report.js').ComparisonResult>} Result.
+ */
+async function compare(page, entry, options) {
+  const name = path.basename(path.dirname(entry));
+  const exception = webgpuExceptions[name];
+  if (exception?.skip) {
+    return {name, message: exception.skip};
+  }
+  try {
+    const config = await renderPage(page, entry, options, 'canvas');
+    if (config.skip) {
+      return {name, message: config.message || 'Skipped by the case'};
+    }
+    await renderPage(page, entry, options, 'webgpu');
+    if (!(await page.evaluate(() => window.usesWebGPU))) {
+      return {name, message: 'Does not use WebGPU'};
+    }
+    const canvas = getActualScreenshotPath(entry, 'canvas');
+    const webgpu = getActualScreenshotPath(entry, 'webgpu');
+    const mismatch = await match(webgpu, canvas);
+    const tolerance = exception?.tolerance ?? config.tolerance ?? 0.005;
+    return {
+      name,
+      fail: mismatch > tolerance,
+      message: `Mismatch ${mismatch.toFixed(4)}, tolerance ${tolerance}`,
+      mismatch,
+      canvas,
+      webgpu,
+    };
+  } catch (error) {
+    return {name, fail: true, message: error.message};
+  }
+}
+
+/**
+ * Compares WebGPU with Canvas for all entries, and writes the comparison page.
+ * @param {import('puppeteer').Page} page Page.
+ * @param {Array<string>} entries Entries.
+ * @param {Object} options Options.
+ * @return {Promise<boolean>} A case failed.
+ */
+async function compareEach(page, entries, options) {
+  const results = [];
+  for (const entry of entries) {
+    const result = await compare(page, entry, options);
+    results.push(result);
+    const detail = `case ${entry}: ${result.message}`;
+    if (result.fail) {
+      options.log.error(detail);
+    } else {
+      options.log.info(detail);
+    }
+  }
+  const reportPath = path.join(baseDir, 'webgpu-comparison.html');
+  await writeReport(reportPath, results);
+  options.log.info('comparison page', reportPath);
+  return results.some(({fail}) => fail);
+}
+
+/**
  * WebGPU cases skip without an adapter. Where they are expected to run, a
  * missing or software adapter has to fail instead.
  * @param {import('puppeteer').Page} page Page.
@@ -383,7 +466,9 @@ async function render(entries, options) {
     if (options.requireWebgpu) {
       await checkWebGPU(page, options);
     }
-    fail = await renderEach(page, entries, options);
+    fail = options.compareWebgpu
+      ? await compareEach(page, entries, options)
+      : await renderEach(page, entries, options);
   } finally {
     if (options.interactive) {
       options.log.info('🐛 you have thirty minutes to debug, go!');
@@ -438,7 +523,11 @@ async function getOutdated(entries, options) {
 }
 
 async function main(entries, options) {
-  if (!options.force && !options.match) {
+  if (options.compareWebgpu) {
+    entries = entries.filter(
+      (entry) => !/\/(canvas|webgl|webgpu)-/.test(entry),
+    );
+  } else if (!options.force && !options.match) {
     entries = await getOutdated(entries, options);
   }
   if (options.match) {
@@ -502,6 +591,12 @@ if (esMain(import.meta)) {
       describe: 'The timeout for loading pages (in milliseconds)',
       type: 'number',
       default: 60000,
+    })
+    .option('compare-webgpu', {
+      describe:
+        'Render the cases with Canvas and with WebGPU, and compare the two',
+      type: 'boolean',
+      default: false,
     })
     .option('require-webgpu', {
       describe:

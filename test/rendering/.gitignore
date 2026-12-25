@@ -1,2 +1,3 @@
-actual.png
+actual*.png
 pass
+webgpu-comparison.html
