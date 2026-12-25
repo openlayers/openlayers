@@ -30,7 +30,7 @@ import {
 
 export {ICON_STRIDE, SYMBOL_STRIDE};
 export const MAX_RENDER_CLIP_EXTENTS = 64;
-export const FRAME_UNIFORM_SIZE = 128;
+export const FRAME_UNIFORM_SIZE = 144;
 export const VECTOR_FRAME_UNIFORM_SIZE =
   (40 + MAX_RENDER_CLIP_EXTENTS * 4) * Float32Array.BYTES_PER_ELEMENT;
 
@@ -778,6 +778,9 @@ export class FrameUniformSlot extends Disposable {
     data[25] = LABEL_FADE_DURATION;
     data[26] = 1 / frameState.viewState.resolution;
     data[27] = frameState.viewState.rotation;
+    const hints = frameState.viewHints;
+    const moving = hints[ViewHint.ANIMATING] || hints[ViewHint.INTERACTING];
+    data[32] = moving ? 0 : frameState.pixelRatio;
     helper.writeBuffer(this.buffer, data);
   }
 
