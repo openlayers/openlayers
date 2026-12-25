@@ -63,6 +63,26 @@ jobs:
             if (!/^[1-9]\d*$/.test(pullRequestNumber)) {
               throw new Error('Invalid pull request number');
             }
+
+            const associatedPullRequests = context.payload.workflow_run.pull_requests;
+            if (!associatedPullRequests || associatedPullRequests.length !== 1) {
+              throw new Error('Unable to identify exactly one associated pull request');
+            }
+
+            const associatedPullRequestNumber = associatedPullRequests[0].number;
+            if (Number(pullRequestNumber) !== associatedPullRequestNumber) {
+              throw new Error('Pull request number does not match workflow run');
+            }
+
+            const pullRequest = await github.rest.pulls.get({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              pull_number: associatedPullRequestNumber
+            });
+            if (pullRequest.data.head.sha !== context.payload.workflow_run.head_sha) {
+              throw new Error('Pull request head does not match workflow run');
+            }
+
             return pullRequestNumber;
 
       - uses: dawidd6/action-download-artifact@v28
