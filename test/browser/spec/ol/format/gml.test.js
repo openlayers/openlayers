@@ -3,6 +3,7 @@ import Feature from '../../../../../src/ol/Feature.js';
 import GML from '../../../../../src/ol/format/GML.js';
 import GML2 from '../../../../../src/ol/format/GML2.js';
 import GML32 from '../../../../../src/ol/format/GML32.js';
+import Geometry from '../../../../../src/ol/geom/Geometry.js';
 import LineString from '../../../../../src/ol/geom/LineString.js';
 import LinearRing from '../../../../../src/ol/geom/LinearRing.js';
 import MultiLineString from '../../../../../src/ol/geom/MultiLineString.js';
@@ -3133,6 +3134,14 @@ describe('ol.format.GML32', function () {
         features[0].values_['attributeB'][1].Attribute.value,
         'bar',
       );
+    });
+
+    it('parses deeply nested geometries to Geometry instances', function () {
+      assert.instanceOf(
+        features[1].values_['location'].Location.position,
+        Geometry,
+      );
+      assert.instanceOf(features[1].values_['position'].point, Geometry);
     });
   });
 });

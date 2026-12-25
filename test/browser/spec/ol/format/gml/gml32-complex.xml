@@ -40,10 +40,21 @@
         </ex:Attribute>
       </ex:attributeB>
       <ex:location>
-        <gml:Point gml:id="point.1" srsName="http://www.opengis.net/def/crs/EPSG/0/4326">
-          <gml:pos srsDimensions="2">1 1</gml:pos>
-        </gml:Point>
+        <ex:Location>
+          <ex:position>
+            <gml:Point gml:id="point.1" srsName="http://www.opengis.net/def/crs/EPSG/0/4326">
+              <gml:pos srsDimensions="2">1 1</gml:pos>
+            </gml:Point>
+          </ex:position>
+        </ex:Location>
       </ex:location>
+      <ex:position>
+        <ex:point>
+          <gml:Point gml:id="point.2" srsName="http://www.opengis.net/def/crs/EPSG/0/4326">
+            <gml:pos srsDimensions="2">2 2</gml:pos>
+          </gml:Point>
+        </ex:point>
+      </ex:position>
     </ex:FeatureB>
   </gml:featureMember>
 </gml:FeatureCollection>
