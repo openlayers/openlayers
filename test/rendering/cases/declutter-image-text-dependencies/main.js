@@ -9,13 +9,13 @@ import Fill from '../../../../src/ol/style/Fill.js';
 import Style from '../../../../src/ol/style/Style.js';
 import Text from '../../../../src/ol/style/Text.js';
 
-function createLayer(y, imageOptions, textOptions) {
+function createLayer(y, imageOptions, textOptions, x = 12) {
   return new VectorLayer({
     declutter: true,
     source: new VectorSource({
       features: [
-        new Feature(new Point([-12, y])),
-        new Feature(new Point([12, y])),
+        new Feature(new Point([-x, y])),
+        new Feature(new Point([x, y])),
       ],
     }),
     style: new Style({
@@ -55,6 +55,9 @@ new Map({
       {declutterMode: 'obstacle'},
       {declutterMode: 'declutter', optional: false},
     ),
+    // The second feature's text collides with the first one. Its image is
+    // shown, because the text is optional.
+    createLayer(0, {radius: 18}, {text: 'decluttered', optional: true}, 40),
   ],
   view: new View({center: [0, 0], resolution: 1}),
 });
