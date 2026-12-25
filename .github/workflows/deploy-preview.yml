@@ -9,6 +9,10 @@ on:
 jobs:
   deploy-preview:
     runs-on: ubuntu-latest
+    permissions:
+      actions: write
+      contents: read
+      issues: write
     if: ${{github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion == 'success'}}
     steps:
       - uses: actions/checkout@v7.0.1
@@ -51,8 +55,15 @@ jobs:
 
             const directory = await unzipper.Open.buffer(Buffer.from(download.data));
             const file = directory.files.find(d => d.path === 'number');
+            if (!file) {
+              throw new Error('No number file found in pr artifact');
+            }
             const content = await file.buffer();
-            return content.toString();
+            const pullRequestNumber = content.toString().trim();
+            if (!/^[1-9]\d*$/.test(pullRequestNumber)) {
+              throw new Error('Invalid pull request number');
+            }
+            return pullRequestNumber;
 
       - uses: dawidd6/action-download-artifact@v28
         with:
@@ -67,13 +78,16 @@ jobs:
         env:
           NETLIFY_AUTH_TOKEN: ${{secrets.NETLIFY_AUTH_TOKEN}}
           NETLIFY_SITE_ID: ${{secrets.NETLIFY_SITE_ID}}
-        run: netlify deploy --dir=build/site --alias=deploy-preview-${{steps.pull-request-number.outputs.result}}
+          PR_NUMBER: ${{steps.pull-request-number.outputs.result}}
+        run: netlify deploy --dir=build/site --alias="deploy-preview-$PR_NUMBER"
 
       - name: Add comment to pull request
         uses: actions/github-script@v9
+        env:
+          PR_NUMBER: ${{steps.pull-request-number.outputs.result}}
         with:
           script: |
-            const pullRequestNumber = parseInt(${{steps.pull-request-number.outputs.result}}, 10);
+            const pullRequestNumber = Number.parseInt(process.env.PR_NUMBER, 10);
 
             const start = '📦';
             const author = 'github-actions[bot]';
