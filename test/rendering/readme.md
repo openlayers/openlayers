@@ -57,6 +57,8 @@ After creating a new test case, commit your `main.js` and `expected.png` files.
 
 Test cases for the WebGPU renderer must be named with a `webgpu-` prefix (e.g. `webgpu-vector-z-index`). The WebGPU CI job runs only the cases matching `webgpu`, and stores screenshots only for `webgpu-*` directories.
 
+These cases are skipped in Docker, which has no GPU. Create their `expected.png` on a Mac, or use the `actual.png` from the WebGPU CI job, which runs on macOS.
+
 ## Comparing WebGPU with Canvas
 
 To render the other test cases with both the Canvas and the WebGPU renderer, and compare the two screenshots:
