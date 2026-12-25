@@ -688,6 +688,11 @@ export function layoutPointLabel(
     /** @type {any} */ (TEXT_ALIGN)[baselineKey] ?? 0.5
   );
   const hasHalo = strokeWidth > 0 && halo[3] > 0;
+  // Glyphs drawn at their size start on whole device pixels.
+  const dpr = pixelRatio > 0 ? pixelRatio : 1;
+  const aligned = scaleX === 1 && scaleY === 1 && !rotation;
+  // Half pixels keep the letter spacing even on low resolution screens.
+  const steps = dpr < 2 ? 2 : 1;
 
   // Atlas cells include halo padding, so they are not the line height.
   // An explicit line-height is the CSS line box; the default `normal` is
@@ -724,18 +729,27 @@ export function layoutPointLabel(
     for (const run of lines[i]) {
       const alphabetic = lineCenter + measureTextBaseline(run.font) * scaleY;
       for (const segment of atlasSegments(run.text)) {
+        let left = x;
+        let shift = 0;
+        if (aligned) {
+          const texel = Math.round(x * dpr * steps) / steps;
+          left = Math.floor(texel) / dpr;
+          shift = texel - Math.floor(texel);
+        }
         const glyph = atlas.getGlyph(
           run.font,
           segment,
           strokeWidth,
           pixelRatio,
+          shift,
         );
+        const cellTop = alphabetic - glyph.ascent * scaleY;
         out.push({
           x: anchor[0],
           y: anchor[1],
           // the cell starts `pad` before the advance origin
-          offsetX: x - glyph.pad * scaleX,
-          offsetY: alphabetic - glyph.ascent * scaleY,
+          offsetX: left - glyph.pad * scaleX,
+          offsetY: aligned ? Math.round(cellTop * dpr) / dpr : cellTop,
           width: glyph.width * scaleX,
           height: glyph.height * scaleY,
           texX0: glyph.texX0,

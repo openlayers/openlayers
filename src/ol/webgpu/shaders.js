@@ -1218,6 +1218,8 @@ struct FrameUniforms {
   pixelsPerUnit: f32,
   viewRotation: f32,
   layerExtentV: vec4<f32>,
+  // Device pixel ratio while labels snap to device pixels, otherwise 0.
+  snapPixelRatio: f32,
 }
 
 @group(0) @binding(0) var<uniform> uniforms: FrameUniforms;
@@ -1277,6 +1279,12 @@ fn vs_main(
   var clip = uniforms.projectionMatrix * vec4(position, 0.0, 1.0);
   var local = corner * sizePx + offsetPx;
   let rotation = angle + rotateWithView * uniforms.viewRotation;
+  // Line labels, which have a reading direction, stay on their line.
+  if (uniforms.snapPixelRatio > 0.0 && rotation == 0.0 &&
+      upright.x == 0.0 && upright.y == 0.0) {
+    let halfSize = uniforms.viewportSizePx * uniforms.snapPixelRatio * 0.5;
+    clip = vec4(round((clip.xy + 1.0) * halfSize) / halfSize - 1.0, clip.zw);
+  }
   let c = cos(rotation);
   let s = sin(rotation);
   let rotated = vec2(c * local.x - s * local.y, s * local.x + c * local.y);

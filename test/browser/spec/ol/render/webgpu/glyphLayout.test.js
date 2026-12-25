@@ -186,9 +186,10 @@ describe('ol/render/webgpu/glyphLayout', () => {
 
   it('starts point label text at the anchor, not its halo padding', () => {
     const atlas = new FontAtlas();
+    const pixelRatio = 10;
     const font = '12px sans-serif';
     const stroke = new Stroke({color: '#fff', width: 4});
-    const glyph = atlas.getGlyph(font, 'H', 4);
+    const glyph = atlas.getGlyph(font, 'H', 4, pixelRatio);
     const textLeft = (textAlign) => {
       const glyphs = [];
       layoutPointLabel(
@@ -197,12 +198,32 @@ describe('ol/render/webgpu/glyphLayout', () => {
         [0, 0],
         atlas,
         [1, 0, 0, 1],
+        pixelRatio,
       );
       return glyphs[0].offsetX + glyph.pad;
     };
-    assert.approximately(textLeft('left'), 0, 1e-6);
-    assert.approximately(textLeft('center'), -glyph.advance / 2, 1e-6);
-    assert.approximately(textLeft('right'), -glyph.advance, 1e-6);
+    assert.approximately(textLeft('left'), 0, 0.1);
+    assert.approximately(textLeft('center'), -glyph.advance / 2, 0.1);
+    assert.approximately(textLeft('right'), -glyph.advance, 0.1);
+  });
+
+  it('starts glyphs on whole device pixels', () => {
+    const atlas = new FontAtlas();
+    for (const pixelRatio of [1, 2]) {
+      const glyphs = [];
+      layoutPointLabel(
+        glyphs,
+        new Text({text: 'Berlin\nWien', font: '13px sans-serif', offsetY: 0.3}),
+        [0, 0],
+        atlas,
+        [1, 0, 0, 1],
+        pixelRatio,
+      );
+      for (const {offsetX, offsetY} of glyphs) {
+        assert.isTrue(Number.isInteger(offsetX * pixelRatio));
+        assert.isTrue(Number.isInteger(offsetY * pixelRatio));
+      }
+    }
   });
 
   it('returns the text box without the halo, not the glyph quads', () => {
@@ -310,6 +331,7 @@ describe('ol/render/webgpu/glyphLayout', () => {
 
   it('spaces glyphs by the advance of their own font', () => {
     const atlas = new FontAtlas();
+    const pixelRatio = 10;
     /**
      * @param {string} font Font.
      * @return {Array<number>} Glyph offsets.
@@ -322,6 +344,7 @@ describe('ol/render/webgpu/glyphLayout', () => {
         [0, 0],
         atlas,
         [1, 0, 0, 1],
+        pixelRatio,
       );
       return glyphs.map((glyph) => glyph.offsetX);
     };
@@ -395,6 +418,7 @@ describe('ol/render/webgpu/glyphLayout', () => {
 
   it('spaces wrapped lines by the canvas line height', () => {
     const atlas = new FontAtlas();
+    const pixelRatio = 10;
     const font = '16px/1.2 sans-serif';
     const glyphs = [];
     layoutPointLabel(
@@ -409,6 +433,7 @@ describe('ol/render/webgpu/glyphLayout', () => {
       [0, 0],
       atlas,
       [1, 0, 0, 1],
+      pixelRatio,
     );
 
     const lineHeight = measureWrappedLineHeight(font);
@@ -419,15 +444,15 @@ describe('ol/render/webgpu/glyphLayout', () => {
     let index = 0;
     const alphabetic = [];
     for (const line of lines) {
-      const metrics = atlas.getGlyph(font, line[0], 4);
+      const metrics = atlas.getGlyph(font, line[0], 4, pixelRatio);
       alphabetic.push(glyphs[index].offsetY + metrics.ascent);
       index += line.length;
     }
-    assert.approximately(alphabetic[0], -lineHeight + baselineOffset, 0.01);
-    assert.approximately(alphabetic[1], baselineOffset, 0.01);
-    assert.approximately(alphabetic[2], lineHeight + baselineOffset, 0.01);
-    assert.approximately(alphabetic[1] - alphabetic[0], lineHeight, 0.01);
-    assert.approximately(alphabetic[2] - alphabetic[1], lineHeight, 0.01);
+    assert.approximately(alphabetic[0], -lineHeight + baselineOffset, 0.1);
+    assert.approximately(alphabetic[1], baselineOffset, 0.1);
+    assert.approximately(alphabetic[2], lineHeight + baselineOffset, 0.1);
+    assert.approximately(alphabetic[1] - alphabetic[0], lineHeight, 0.1);
+    assert.approximately(alphabetic[2] - alphabetic[1], lineHeight, 0.1);
     // The halo padding makes the atlas cell taller than the line box.
     const cell = atlas.getGlyph(font, 'O', 4);
     assert.isAbove(cell.height, lineHeight);
@@ -435,6 +460,7 @@ describe('ol/render/webgpu/glyphLayout', () => {
 
   it('spaces a normal line-height by the font ink, not its CSS line box', () => {
     const atlas = new FontAtlas();
+    const pixelRatio = 10;
     const font = 'bold 12px sans-serif';
     const context = document.createElement('canvas').getContext('2d');
     context.font = font;
@@ -452,16 +478,17 @@ describe('ol/render/webgpu/glyphLayout', () => {
       [0, 0],
       atlas,
       [1, 0, 0, 1],
+      pixelRatio,
     );
     const lines = ['Hg', 'py'];
     let index = 0;
     const alphabetic = [];
     for (const line of lines) {
-      const metrics = atlas.getGlyph(font, line[0]);
+      const metrics = atlas.getGlyph(font, line[0], 0, pixelRatio);
       alphabetic.push(glyphs[index].offsetY + metrics.ascent);
       index += line.length;
     }
-    assert.approximately(alphabetic[1] - alphabetic[0], ink, 0.01);
+    assert.approximately(alphabetic[1] - alphabetic[0], ink, 0.1);
   });
 
   it('wraps point labels at word boundaries and preserves newlines', () => {
@@ -789,6 +816,7 @@ describe('ol/render/webgpu/glyphLayout', () => {
 
   it('lays out rich text runs in their own fonts and line heights', () => {
     const atlas = new FontAtlas();
+    const pixelRatio = 10;
     const large = 'bold 20px/20px sans-serif';
     const small = '10px/10px sans-serif';
     const glyphs = [];
@@ -802,11 +830,12 @@ describe('ol/render/webgpu/glyphLayout', () => {
       [0, 0],
       atlas,
       [1, 0, 0, 1],
+      pixelRatio,
     );
 
     assert.strictEqual(glyphs.length, 2);
-    const a = atlas.getGlyph(large, 'A', 0);
-    const b = atlas.getGlyph(small, 'b', 0);
+    const a = atlas.getGlyph(large, 'A', 0, pixelRatio);
+    const b = atlas.getGlyph(small, 'b', 0, pixelRatio);
     assert.strictEqual(glyphs[0].texX0, a.texX0);
     assert.strictEqual(glyphs[1].texX0, b.texX0);
     const largeHeight = measureWrappedLineHeight(large);
@@ -815,12 +844,12 @@ describe('ol/render/webgpu/glyphLayout', () => {
     assert.approximately(
       glyphs[0].offsetY + a.ascent,
       top + largeHeight / 2 + measureTextBaseline(large),
-      0.01,
+      0.1,
     );
     assert.approximately(
       glyphs[1].offsetY + b.ascent,
       top + largeHeight + smallHeight / 2 + measureTextBaseline(small),
-      0.01,
+      0.1,
     );
   });
 

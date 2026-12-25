@@ -28,6 +28,7 @@ import {getFontKey, measureAndCacheTextWidth} from '../render/canvas.js';
  * @property {number} height Height.
  * @property {number} ascent Distance from the top to the alphabetic baseline.
  * @property {number} pad Inset from the cell edge to the advance origin.
+ * @property {number} shift Fraction of a texel the glyph is shifted right.
  */
 
 /**
@@ -115,13 +116,21 @@ function scaleFont(font, pixelRatio) {
  * @param {string} text Grapheme or text.
  * @param {number} strokeWidth Halo stroke width in CSS pixels.
  * @param {number} pixelRatio Device pixel ratio.
+ * @param {number} [shift] Fraction of a texel to shift the glyph right.
  * @return {GlyphCell} Cell.
  */
-export function measureCell(context, font, text, strokeWidth, pixelRatio) {
+export function measureCell(
+  context,
+  font,
+  text,
+  strokeWidth,
+  pixelRatio,
+  shift = 0,
+) {
   const scaledFont = scaleFont(font, pixelRatio);
   context.font = scaledFont;
   const metrics = context.measureText(text);
-  const width = Math.ceil(metrics.width || 0);
+  const width = Math.ceil((metrics.width || 0) + shift);
   const ascent = Math.ceil(metrics.actualBoundingBoxAscent || 12 * pixelRatio);
   const descent = Math.ceil(metrics.actualBoundingBoxDescent || 4 * pixelRatio);
   const pad = Math.ceil(strokeWidth * pixelRatio) + 1;
@@ -132,6 +141,7 @@ export function measureCell(context, font, text, strokeWidth, pixelRatio) {
     height: ascent + descent + pad * 2,
     ascent: pad + ascent,
     pad,
+    shift,
   };
 }
 
@@ -153,11 +163,12 @@ export function drawCell(context, text, cell, x, y) {
   context.strokeStyle = '#0f0';
   context.textBaseline = 'alphabetic';
   context.lineJoin = 'round';
+  const left = x + cell.pad + cell.shift;
   if (cell.lineWidth > 0) {
     context.lineWidth = cell.lineWidth;
-    context.strokeText(text, x + cell.pad, y + cell.ascent);
+    context.strokeText(text, left, y + cell.ascent);
   }
-  context.fillText(text, x + cell.pad, y + cell.ascent);
+  context.fillText(text, left, y + cell.ascent);
   context.restore();
 }
 
@@ -309,12 +320,14 @@ class FontAtlas {
    * @param {string} glyph Grapheme.
    * @param {number} [strokeWidth] Stroke width in CSS pixels.
    * @param {number} [pixelRatio] Device pixel ratio for rasterization.
+   * @param {number} [shift] Fraction of a texel to shift the glyph right.
    * @return {GlyphMetrics} Metrics in CSS pixels and stable atlas texels. A
    * glyph that does not fit in a full atlas has its advance but no size.
    */
-  getGlyph(font, glyph, strokeWidth = 0, pixelRatio = 1) {
+  getGlyph(font, glyph, strokeWidth = 0, pixelRatio = 1, shift = 0) {
     const dpr = pixelRatio > 0 ? pixelRatio : 1;
-    const key = font + '\n' + glyph + '\n' + strokeWidth + '\n' + dpr;
+    const key =
+      font + '\n' + glyph + '\n' + strokeWidth + '\n' + dpr + '\n' + shift;
     if (key in this.glyphs_) {
       return this.glyphs_[key];
     }
@@ -325,7 +338,14 @@ class FontAtlas {
     );
     this.ensurePages_();
     let staging = this.staging_[this.staging_.length - 1];
-    const cell = measureCell(staging.context, font, glyph, strokeWidth, dpr);
+    const cell = measureCell(
+      staging.context,
+      font,
+      glyph,
+      strokeWidth,
+      dpr,
+      shift,
+    );
     const w = cell.width;
     const h = cell.height;
     const placed = this.placeCell_(w, h);

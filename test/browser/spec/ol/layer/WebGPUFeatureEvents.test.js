@@ -274,7 +274,7 @@ where('WebGPU').describe('WebGPU layer feature queries', function () {
       });
       await renderComplete(map);
       const renderer = layer.getRenderer();
-      assert.deepEqual(await renderer.queryFeatures([50, 50], 4, true), [
+      assert.deepEqual(await renderer.queryFeatures([50, 50], 6, true), [
         labelled,
       ]);
       assert.deepEqual(await renderer.queryFeatures([5, 95], 0, true), []);

@@ -64,6 +64,8 @@ describe('ol/renderer/webgpu/vectorUtil', () => {
     });
     const frame = /** @type {any} */ ({
       size: [200, 100],
+      pixelRatio: 1,
+      viewHints: [0, 0],
       viewState: {resolution: 1},
       coordinateToPixelTransform: [1, 0, 0, 1, 0, 0],
       layerStatesArray: [{opacity: 1}],
@@ -122,6 +124,8 @@ describe('ol/renderer/webgpu/vectorUtil', () => {
     );
     const frame = /** @type {any} */ ({
       size: [width, height],
+      pixelRatio: 1,
+      viewHints: [0, 0],
       viewState: {resolution},
       coordinateToPixelTransform: transform,
       layerStatesArray: [{opacity: 1}],
