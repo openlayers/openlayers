@@ -3,11 +3,14 @@
  */
 import ImageState from '../../ImageState.js';
 import ViewHint from '../../ViewHint.js';
+import {wrapXNearest} from '../../coordinate.js';
 import {
   containsCoordinate,
+  getCenter,
   getHeight,
   getIntersection,
   getWidth,
+  getWorldOffsets,
   isEmpty,
 } from '../../extent.js';
 import {fromUserExtent} from '../../proj.js';
@@ -21,6 +24,13 @@ import {getUid} from '../../util.js';
 import {readImagePixel} from '../../webgpu/TileTexture.js';
 import {TILE_SHADER} from '../../webgpu/shaders.js';
 import WebGPULayerRenderer from './Layer.js';
+
+/**
+ * Uniforms for the image in one world.
+ * @typedef {Object} ImageCopy
+ * @property {GPUBuffer} uniformBuffer Uniform buffer.
+ * @property {GPUBindGroup|null} bindGroup Bind group for the current texture.
+ */
 
 /**
  * @classdesc
@@ -65,16 +75,11 @@ class WebGPUImageLayerRenderer extends WebGPULayerRenderer {
     this.pipeline_ = null;
 
     /**
+     * One entry for each world the image was visible in at the same time.
      * @private
-     * @type {GPUBuffer|null}
+     * @type {Array<ImageCopy>}
      */
-    this.uniformBuffer_ = null;
-
-    /**
-     * @private
-     * @type {GPUBindGroup|null}
-     */
-    this.bindGroup_ = null;
+    this.copies_ = [];
 
     /**
      * @private
@@ -242,77 +247,145 @@ class WebGPUImageLayerRenderer extends WebGPULayerRenderer {
       return;
     }
     const imageExtent = image.getExtent();
-    const viewState = frameState.viewState;
-    let renderExtent = imageExtent;
-    const layerExtent =
-      frameState.layerStatesArray[frameState.layerIndex].extent;
-    if (layerExtent) {
-      renderExtent = getIntersection(
-        imageExtent,
-        fromUserExtent(layerExtent, viewState.projection),
-      );
-      if (isEmpty(renderExtent)) {
-        return;
-      }
+    const offsets = getWorldOffsets(
+      imageExtent,
+      /** @type {import("../../extent.js").Extent} */ (frameState.extent),
+      this.getWorldWidth_(frameState),
+    );
+    if (!offsets.length) {
+      return;
     }
-
     const texture = this.uploadImage_(
       image,
       /** @type {GPUCopyExternalImageSource} */ (img),
     );
     const interpolate = this.getLayer().getSource()?.getInterpolate() ?? true;
-    if (!this.bindGroup_ || this.bindGroupInterpolate_ !== interpolate) {
-      this.uniformBuffer_ ??= helper.getDevice().createBuffer({
-        size: this.uniformData_.byteLength,
-        usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
-      });
-      this.bindGroup_ = helper.getDevice().createBindGroup({
-        layout: this.getPipeline_().getBindGroupLayout(0),
-        entries: [
-          {binding: 0, resource: {buffer: this.uniformBuffer_}},
-          {
-            binding: 1,
-            resource: interpolate
-              ? helper.getLinearSampler()
-              : helper.getNearestSampler(),
-          },
-          {binding: 2, resource: texture.createView()},
-        ],
-      });
+    if (this.bindGroupInterpolate_ !== interpolate) {
       this.bindGroupInterpolate_ = interpolate;
+      this.clearBindGroups_();
     }
 
-    const width = getWidth(imageExtent);
-    const height = getHeight(imageExtent);
+    pass.setPipeline(this.getPipeline_());
+    pass.setVertexBuffer(0, helper.getQuadBuffer());
+    const layerExtent =
+      frameState.layerStatesArray[frameState.layerIndex].extent;
+    const clipExtent =
+      layerExtent &&
+      fromUserExtent(layerExtent, frameState.viewState.projection);
+    offsets.forEach((offset, i) => {
+      const extent = [
+        imageExtent[0] + offset,
+        imageExtent[1],
+        imageExtent[2] + offset,
+        imageExtent[3],
+      ];
+      const renderExtent = clipExtent
+        ? getIntersection(extent, clipExtent)
+        : extent;
+      if (isEmpty(renderExtent)) {
+        return;
+      }
+      const copy = this.getCopy_(i, texture, interpolate);
+      this.writeUniforms_(frameState, copy, extent, renderExtent);
+      pass.setBindGroup(0, copy.bindGroup);
+      pass.draw(4);
+    });
+  }
+
+  /**
+   * @param {number} index Index of the visible world.
+   * @param {GPUTexture} texture Texture.
+   * @param {boolean} interpolate Interpolate between texels.
+   * @return {ImageCopy} Uniform buffer and bind group.
+   * @private
+   */
+  getCopy_(index, texture, interpolate) {
+    const helper = /** @type {import("../../webgpu/Helper.js").default} */ (
+      this.helper
+    );
+    this.copies_[index] ??= {
+      uniformBuffer: helper.getDevice().createBuffer({
+        size: this.uniformData_.byteLength,
+        usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+      }),
+      bindGroup: null,
+    };
+    const copy = this.copies_[index];
+    copy.bindGroup ??= helper.getDevice().createBindGroup({
+      layout: this.getPipeline_().getBindGroupLayout(0),
+      entries: [
+        {binding: 0, resource: {buffer: copy.uniformBuffer}},
+        {
+          binding: 1,
+          resource: interpolate
+            ? helper.getLinearSampler()
+            : helper.getNearestSampler(),
+        },
+        {binding: 2, resource: texture.createView()},
+      ],
+    });
+    return copy;
+  }
+
+  /**
+   * @param {import("../../Map.js").FrameState} frameState Frame.
+   * @param {ImageCopy} copy Copy.
+   * @param {import("../../extent.js").Extent} extent Extent of the copy.
+   * @param {import("../../extent.js").Extent} renderExtent Part to draw.
+   * @private
+   */
+  writeUniforms_(frameState, copy, extent, renderExtent) {
+    const helper = /** @type {import("../../webgpu/Helper.js").default} */ (
+      this.helper
+    );
+    const width = getWidth(extent);
+    const height = getHeight(extent);
     // Texture coordinates to view pixels.
     const transform = multiplyTransform(
       setTransformFromArray(
         this.transform_,
         frameState.coordinateToPixelTransform,
       ),
-      [width, 0, 0, -height, imageExtent[0], imageExtent[3]],
+      [width, 0, 0, -height, extent[0], extent[3]],
     );
 
     const data = this.uniformData_;
     data.fill(0);
     data.set(helper.worldToClip(frameState, transform), 0);
     // The shader clips in map units from the image's top left corner.
-    data[16] = renderExtent[0] - imageExtent[0];
-    data[17] = renderExtent[1] - imageExtent[3];
-    data[18] = renderExtent[2] - imageExtent[0];
-    data[19] = renderExtent[3] - imageExtent[3];
+    data[16] = renderExtent[0] - extent[0];
+    data[17] = renderExtent[1] - extent[3];
+    data[18] = renderExtent[2] - extent[0];
+    data[19] = renderExtent[3] - extent[3];
     data[21] = 1;
     data[22] = width;
     data[23] = height;
     data[24] = 1;
     // Layer opacity is applied by the canvas element.
     data[25] = 1;
-    helper.writeBuffer(/** @type {GPUBuffer} */ (this.uniformBuffer_), data);
+    helper.writeBuffer(copy.uniformBuffer, data);
+  }
 
-    pass.setPipeline(this.getPipeline_());
-    pass.setBindGroup(0, this.bindGroup_);
-    pass.setVertexBuffer(0, helper.getQuadBuffer());
-    pass.draw(4);
+  /**
+   * @private
+   */
+  clearBindGroups_() {
+    for (const copy of this.copies_) {
+      copy.bindGroup = null;
+    }
+  }
+
+  /**
+   * @param {import("../../Map.js").FrameState} frameState Frame state.
+   * @return {number|undefined} The world width, or `undefined` if the source does not wrap.
+   * @private
+   */
+  getWorldWidth_(frameState) {
+    const projection = frameState.viewState.projection;
+    if (!this.getLayer().getSource()?.getWrapX() || !projection.canWrapX()) {
+      return undefined;
+    }
+    return getWidth(projection.getExtent());
   }
 
   /**
@@ -340,7 +413,7 @@ class WebGPUImageLayerRenderer extends WebGPULayerRenderer {
     }
     texture?.destroy();
     this.texture_ = helper.createTextureFromImage(img);
-    this.bindGroup_ = null;
+    this.clearBindGroups_();
     return this.texture_;
   }
 
@@ -415,6 +488,13 @@ class WebGPUImageLayerRenderer extends WebGPULayerRenderer {
       return null;
     }
     const imageExtent = image.getExtent();
+    if (this.getWorldWidth_(frameState)) {
+      wrapXNearest(
+        coordinate,
+        frameState.viewState.projection,
+        getCenter(imageExtent)[0],
+      );
+    }
     const col = Math.floor(
       (img.width * (coordinate[0] - imageExtent[0])) / getWidth(imageExtent),
     );
@@ -437,9 +517,10 @@ class WebGPUImageLayerRenderer extends WebGPULayerRenderer {
     this.texture_?.destroy();
     this.texture_ = null;
     this.textureKey_ = '';
-    this.uniformBuffer_?.destroy();
-    this.uniformBuffer_ = null;
-    this.bindGroup_ = null;
+    for (const copy of this.copies_) {
+      copy.uniformBuffer.destroy();
+    }
+    this.copies_.length = 0;
     this.pipeline_ = null;
   }
 }
