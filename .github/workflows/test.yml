@@ -151,9 +151,20 @@ jobs:
       - name: Run WebGPU Rendering Tests
         run: npm run test-rendering -- --match webgpu
 
+      - name: Compare WebGPU with Canvas
+        if: ${{ !cancelled() }}
+        run: node test/rendering/test.js --compare-webgpu
+
       - name: Store Rendering Test Artifacts
         if: ${{ always() }}
         uses: actions/upload-artifact@v7
         with:
           name: webgpu-rendering-tests
           path: test/rendering/cases/webgpu-*/actual.png
+
+      - name: Store WebGPU Comparison Page
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v7
+        with:
+          path: test/rendering/webgpu-comparison.html
+          archive: false

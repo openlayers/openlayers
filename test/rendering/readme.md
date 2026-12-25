@@ -56,3 +56,17 @@ Note that your `main.js` needs to call the magic `render()` function after setti
 After creating a new test case, commit your `main.js` and `expected.png` files.
 
 Test cases for the WebGPU renderer must be named with a `webgpu-` prefix (e.g. `webgpu-vector-z-index`). The WebGPU CI job runs only the cases matching `webgpu`, and stores screenshots only for `webgpu-*` directories.
+
+## Comparing WebGPU with Canvas
+
+To render the other test cases with both the Canvas and the WebGPU renderer, and compare the two screenshots:
+
+```bash
+node test/rendering/test.js --compare-webgpu
+```
+
+No `expected.png` is involved, so this also works where fonts differ from GitHub CI. Cases with a `canvas-`, `webgl-` or `webgpu-` prefix, and cases that do not use the WebGPU renderer, are skipped.
+
+Open `test/rendering/webgpu-comparison.html` to see the screenshots side by side, with the failed cases first. The WebGPU CI job stores the same page as an artifact of the workflow run.
+
+Cases that cannot match are listed in `webgpu-exceptions.js`, with a reason to skip them or a higher tolerance.
