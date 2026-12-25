@@ -41,13 +41,6 @@ export default {
     skip: 'Uses a CanvasPattern or CanvasGradient',
   },
 
-  'layer-image-wrapx': {
-    skip: 'TODO Wrap images around the world',
-  },
-  'reproj-image-wrapx': {
-    skip: 'TODO Wrap images around the world',
-  },
-
   'reproj-tile-dateline-merc': {
     skip: 'TODO Reproject raster tiles across the dateline',
   },
