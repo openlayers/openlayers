@@ -23,6 +23,8 @@ import {
   setFromArray as transformSetFromArray,
 } from '../../transform.js';
 import {
+  defaultLineDash,
+  defaultLineJoin,
   defaultPadding,
   defaultTextAlign,
   defaultTextBaseline,
@@ -65,6 +67,12 @@ import {TEXT_ALIGN} from './TextBuilder.js';
  * @template T
  * @typedef {function(import("../../Feature.js").FeatureLike, import("../../geom/SimpleGeometry.js").default, import("../../style/Style.js").DeclutterMode): T} FeatureCallback
  */
+
+/**
+ * Width of the stroke that covers the anti-aliased edge of opaque fills, in CSS pixels.
+ * @type {number}
+ */
+const GAPLESS_STROKE_WIDTH = 0.5;
 
 /**
  * @type {import("../../extent.js").Extent}
@@ -850,6 +858,8 @@ class Executor {
       fillKey;
     let pendingFill = 0;
     let pendingStroke = 0;
+    let fillStyle;
+    let gaplessStyle;
     const coordinateCache = this.coordinateCache_;
     const viewRotation = this.viewRotation_;
     const viewRotationFromTransform =
@@ -1391,6 +1401,16 @@ class Executor {
             pendingFill++;
           } else {
             this.fill_(context);
+            if (instruction[1]) {
+              if (gaplessStyle !== fillStyle) {
+                gaplessStyle = fillStyle;
+                context.strokeStyle = fillStyle;
+                context.lineWidth = GAPLESS_STROKE_WIDTH * this.pixelRatio;
+                context.lineJoin = defaultLineJoin;
+                context.setLineDash(defaultLineDash);
+              }
+              context.stroke();
+            }
           }
           ++i;
           break;
@@ -1469,6 +1489,9 @@ class Executor {
               prevY = roundY;
             }
           }
+          if (instruction[5] && !batchSize) {
+            context.closePath();
+          }
           ++i;
           break;
         case CanvasInstruction.SET_FILL_STYLE:
@@ -1487,10 +1510,12 @@ class Executor {
           }
 
           /** @type {import("../../colorlike.js").ColorLike} */
-          context.fillStyle = instruction[1];
+          fillStyle = instruction[1];
+          context.fillStyle = fillStyle;
           ++i;
           break;
         case CanvasInstruction.SET_STROKE_STYLE:
+          gaplessStyle = undefined;
           if (pendingFill && instruction[1]) {
             this.fill_(context);
             pendingFill = 0;
