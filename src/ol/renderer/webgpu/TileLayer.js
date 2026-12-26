@@ -1720,6 +1720,7 @@ class WebGPUTileLayerRenderer extends WebGPULayerRenderer {
       this.drawReprojTile_(
         frameState,
         tileRepresentation,
+        gutter,
         extent,
         tileGrid,
         sourceProj,
@@ -1879,6 +1880,7 @@ class WebGPUTileLayerRenderer extends WebGPULayerRenderer {
   /**
    * @param {import("../../Map.js").FrameState} frameState Frame.
    * @param {TileTexture} tileTexture Tile.
+   * @param {number} gutter Gutter.
    * @param {import("../../extent.js").Extent} extent Extent to clip to.
    * @param {import("../../tilegrid/TileGrid.js").default} tileGrid Grid.
    * @param {import("../../proj/Projection.js").default} sourceProj Source projection.
@@ -1892,6 +1894,7 @@ class WebGPUTileLayerRenderer extends WebGPULayerRenderer {
   drawReprojTile_(
     frameState,
     tileTexture,
+    gutter,
     extent,
     tileGrid,
     sourceProj,
@@ -1921,6 +1924,7 @@ class WebGPUTileLayerRenderer extends WebGPULayerRenderer {
       sourceProj,
       targetProj,
       samples,
+      gutter,
     );
     if (
       samples !== DEFAULT_REPROJ_SAMPLES &&
@@ -1938,6 +1942,8 @@ class WebGPUTileLayerRenderer extends WebGPULayerRenderer {
           tileGrid,
           sourceProj,
           targetProj,
+          samples,
+          gutter,
         );
         frameState.animate = true;
       }
@@ -1961,9 +1967,16 @@ class WebGPUTileLayerRenderer extends WebGPULayerRenderer {
       const first = built.indices[0] * 4;
       const origin = [built.vertices[first], built.vertices[first + 1]];
       const vertices = new Float32Array(built.vertices);
+      const [tileWidth, tileHeight] = toSize(
+        tileGrid.getTileSize(tileCoord[0]),
+      );
+      const gutterU = gutter / (tileWidth + 2 * gutter);
+      const gutterV = gutter / (tileHeight + 2 * gutter);
       for (let i = 0; i < vertices.length; i += 4) {
         vertices[i] = built.vertices[i] - origin[0];
         vertices[i + 1] = built.vertices[i + 1] - origin[1];
+        vertices[i + 2] = gutterU + vertices[i + 2] * (1 - 2 * gutterU);
+        vertices[i + 3] = gutterV + vertices[i + 3] * (1 - 2 * gutterV);
       }
       mesh = {
         origin,

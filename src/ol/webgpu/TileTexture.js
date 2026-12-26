@@ -402,36 +402,38 @@ class TileTexture extends EventTarget {
       return;
     }
     const size = tile instanceof DataTile ? tile.getSize() : [256, 256];
-    const pixels = size[0] * size[1];
+    const width = size[0] + 2 * this.gutter;
+    const height = size[1] + 2 * this.gutter;
+    const pixels = width * height;
     const bands =
       pixels > 0 && array.length % pixels === 0 ? array.length / pixels : 4;
     this.bandCount = bands;
     this.premultiplied = byteData && this.nodataBand > 0;
     const packed = packTileSamples(
       array,
-      size[0],
-      size[1],
+      width,
+      height,
       bands,
       this.premultiplied ? this.nodataBand : 0,
     );
     const uploaded = padRows(
       packed.data,
-      size[0],
-      size[1] * packed.layers,
+      width,
+      height * packed.layers,
       packed.bytesPerPixel,
     );
     const texture = helper.getDevice().createTexture({
-      size: [size[0], size[1], packed.layers],
+      size: [width, height, packed.layers],
       format: packed.format,
       usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
     });
     helper.getDevice().queue.writeTexture(
       {texture},
       uploaded.data,
-      {bytesPerRow: uploaded.bytesPerRow, rowsPerImage: size[1]},
+      {bytesPerRow: uploaded.bytesPerRow, rowsPerImage: height},
       {
-        width: size[0],
-        height: size[1],
+        width,
+        height,
         depthOrArrayLayers: packed.layers,
       },
     );

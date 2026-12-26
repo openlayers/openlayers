@@ -286,6 +286,34 @@ describe('ol/layer/WebGPUTile', () => {
     }
   });
 
+  for (const projection of ['EPSG:3857', 'EPSG:4326']) {
+    it(`does not draw the gutter of data tiles in ${projection}`, async function () {
+      if (!WEBGPU) {
+        this.skip();
+      }
+      const red = [255, 0, 0, 255];
+      const green = [0, 255, 0, 255];
+      const size = 256 + 2 * 10;
+      const data = new Uint8Array(size * size * 4).map((_, i) => {
+        const x = Math.floor(i / 4) % size;
+        const y = Math.floor(i / 4 / size);
+        const inside = Math.min(x, y) >= 8 && Math.max(x, y) < size - 8;
+        return (inside ? green : red)[i % 4];
+      });
+      const layer = new TileLayer({
+        source: new DataTile({
+          loader: () => data,
+          gutter: 10,
+          projection,
+          transition: 0,
+        }),
+      });
+      for (const pixel of await getPixels([layer])) {
+        assert.deepEqual(pixel, green);
+      }
+    });
+  }
+
   it('applies the transform matrix of a reprojected source', async function () {
     if (!WEBGPU) {
       this.skip();

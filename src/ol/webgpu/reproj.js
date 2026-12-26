@@ -86,6 +86,7 @@ export function reprojMeshSamples(levelsCoarser) {
  * @param {import("../proj/Projection.js").default} sourceProj Source projection.
  * @param {import("../proj/Projection.js").default} targetProj Target projection.
  * @param {number} [samples] Samples per axis.
+ * @param {number} [gutter] Gutter of the tiles.
  * @return {string} Key.
  */
 export function reprojMeshCacheKey(
@@ -94,6 +95,7 @@ export function reprojMeshCacheKey(
   sourceProj,
   targetProj,
   samples,
+  gutter = 0,
 ) {
   return (
     getTileCoordKey(tileCoord) +
@@ -104,7 +106,9 @@ export function reprojMeshCacheKey(
     '/' +
     getUid(targetProj) +
     '/' +
-    (samples === undefined ? DEFAULT_REPROJ_SAMPLES : samples)
+    (samples === undefined ? DEFAULT_REPROJ_SAMPLES : samples) +
+    '/' +
+    gutter
   );
 }
 
