@@ -4,6 +4,7 @@ import Event from '../../../../../src/ol/events/Event.js';
 import EventTarget from '../../../../../src/ol/events/Target.js';
 import GeoJSON from '../../../../../src/ol/format/GeoJSON.js';
 import MVT from '../../../../../src/ol/format/MVT.js';
+import WKT from '../../../../../src/ol/format/WKT.js';
 import DragAndDrop from '../../../../../src/ol/interaction/DragAndDrop.js';
 import {
   clearUserProjection,
@@ -123,6 +124,23 @@ where('FileReader').describe('ol.interaction.DragAndDrop', function () {
 
     afterEach(function () {
       FileReader = OrigFileReader;
+    });
+
+    it('reports the first format that reads features', function () {
+      const wkt = new WKT();
+      const drop = new DragAndDrop({
+        formatConstructors: [GeoJSON, wkt, WKT],
+      });
+      drop.setMap(map);
+      let format;
+      drop.on('addfeatures', function (evt) {
+        format = evt.format;
+      });
+
+      const event = new Event('drop');
+      event.dataTransfer = {files: {length: 1, item: () => 'POINT (1 2)'}};
+      viewport.dispatchEvent(event);
+      assert.strictEqual(format, wkt);
     });
 
     it('reads dropped files as text', () =>
