@@ -127,13 +127,13 @@ function getRenderExtent(frameState, extent) {
  * `zoom` and `time` follow, then one float per style variable.
  * @type {number}
  */
-const TILE_STYLE_RESOLUTION_INDEX = 28;
+const TILE_STYLE_RESOLUTION_INDEX = 29;
 
 /**
  * Float index of `resolution` in the reprojection uniform buffer.
  * @type {number}
  */
-const REPROJ_STYLE_RESOLUTION_INDEX = 28;
+const REPROJ_STYLE_RESOLUTION_INDEX = 29;
 
 /**
  * Subdivisions along each edge of a raster tile quad. A single oversized
@@ -1705,6 +1705,7 @@ class WebGPUTileLayerRenderer extends WebGPULayerRenderer {
     data[25] = 1;
     data[26] = tileTexture.premultiplied ? 1 : 0;
     data[27] = tileTexture.nodataBand;
+    data[28] = tileTexture.bandCount;
     this.writeStyleUniforms_(data, TILE_STYLE_RESOLUTION_INDEX, frameState);
 
     const bindGroup = this.bindTile_(helper, tileTexture, pipeline, data);
@@ -1845,6 +1846,7 @@ class WebGPUTileLayerRenderer extends WebGPULayerRenderer {
     data[25] = tileGrid.getResolution(tileCoord[0]);
     data[26] = tileTexture.premultiplied ? 1 : 0;
     data[27] = tileTexture.nodataBand;
+    data[28] = tileTexture.bandCount;
     this.writeStyleUniforms_(data, REPROJ_STYLE_RESOLUTION_INDEX, frameState);
     const bindGroup = this.bindTile_(helper, tileTexture, pipeline, data);
     if (!bindGroup) {

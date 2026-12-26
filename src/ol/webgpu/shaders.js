@@ -206,6 +206,16 @@ fn dataCoverage(values: vec4<f32>) -> f32 {
   }
   return min(values[i32(uniforms.nodataBand) - 1], 1.0);
 }
+
+// One band is gray, two are gray and alpha.
+fn toColor(values: vec4<f32>) -> vec4<f32> {
+  let gray = uniforms.bandCount == 1.0 || uniforms.bandCount == 2.0;
+  let alpha = select(values.a, values.g, uniforms.bandCount == 2.0);
+  return vec4(
+    select(values.rgb, values.rrr, gray),
+    select(alpha, 1.0, uniforms.nodataBand > 0.0)
+  );
+}
 `;
 
 export const TILE_SHADER = `
@@ -220,6 +230,7 @@ struct TileUniforms {
   globalAlpha: f32,
   premultiplied: f32,
   nodataBand: f32,
+  bandCount: f32,
   resolution: f32,
   zoom: f32,
   time: f32,
@@ -259,9 +270,7 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
   }
   var color = sampleTile(in.texCoord);
   let coverage = dataCoverage(color);
-  if (uniforms.nodataBand > 0.0) {
-    color.a = 1.0;
-  }
+  color = toColor(color);
   // color pipeline
   let alpha = color.a * coverage * uniforms.transitionAlpha * uniforms.globalAlpha;
   return vec4(color.rgb * alpha, alpha);
@@ -280,6 +289,7 @@ struct ReprojUniforms {
   textureResolution: f32,
   premultiplied: f32,
   nodataBand: f32,
+  bandCount: f32,
   resolution: f32,
   zoom: f32,
   time: f32,
@@ -316,9 +326,7 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
   }
   var color = sampleTile(in.texCoord);
   let coverage = dataCoverage(color);
-  if (uniforms.nodataBand > 0.0) {
-    color.a = 1.0;
-  }
+  color = toColor(color);
   // color pipeline
   let alpha = color.a * coverage * uniforms.transitionAlpha * uniforms.globalAlpha;
   return vec4(color.rgb * alpha, alpha);

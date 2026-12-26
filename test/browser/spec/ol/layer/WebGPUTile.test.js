@@ -164,6 +164,32 @@ describe('ol/layer/WebGPUTile', () => {
     }
   });
 
+  it('renders data tiles with one band and nodata in gray', async function () {
+    if (!WEBGPU) {
+      this.skip();
+    }
+    const data = new Uint8Array(256 * 256 * 2);
+    for (let i = 0; i < data.length; i += 2) {
+      if ((i / 2) % 256 < 128) {
+        data[i] = 200;
+        data[i + 1] = 255;
+      }
+    }
+    const source = new DataTile({
+      loader: () => data,
+      bandCount: 2,
+      interpolate: true,
+      maxZoom: 0,
+      transition: 0,
+    });
+    source.nodataBandIndex = 2;
+    const colors = await getTranslucentColors(new TileLayer({source}));
+    assert.isAbove(colors.length, 0);
+    for (const value of colors.flat()) {
+      assert.closeTo(value, 200, 5);
+    }
+  });
+
   it('finds cached parent tiles when the target zoom is not ready', () => {
     const source = new XYZ({
       url: 'https://example.com/{z}/{x}/{y}.png',
