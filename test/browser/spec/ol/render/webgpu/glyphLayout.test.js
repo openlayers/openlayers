@@ -637,6 +637,27 @@ describe('ol/render/webgpu/glyphLayout', () => {
     }
   });
 
+  it('rasterizes enlarged labels with more texels', () => {
+    const atlas = new FontAtlas();
+    const texels = (scale, placement) => {
+      const glyphs = [];
+      const text = new Text({text: 'H', font: '20px sans-serif', scale});
+      if (placement === 'line') {
+        layoutLineLabel(glyphs, text, [0, 0, 9999, 0], 1, atlas, [1, 0, 0, 1]);
+      } else {
+        layoutPointLabel(glyphs, text, [0, 0], atlas, [1, 0, 0, 1]);
+      }
+      return glyphs[0].texY1 - glyphs[0].texY0;
+    };
+    for (const placement of ['point', 'line']) {
+      const plain = texels(1, placement);
+      assert.closeTo(texels(2, placement), 2 * plain, 4);
+      assert.closeTo(texels([1, -2], placement), 2 * plain, 4);
+      assert.strictEqual(texels(0.5, placement), plain);
+      assert.strictEqual(texels(100, placement), texels(4, placement));
+    }
+  });
+
   it('scales line labels', () => {
     const atlas = new FontAtlas();
     const layout = (scale, path = [0, 0, 1000, 0]) => {

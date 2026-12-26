@@ -619,6 +619,28 @@ function layoutBackground(textStyle, atlas, glyph, box) {
 }
 
 /**
+ * Largest text scale that glyphs are rasterized for.
+ * @type {number}
+ */
+const MAX_RASTER_SCALE = 4;
+
+/**
+ * Enlarged text needs more texels. Steps of 0.5 limit the number of cells.
+ * @param {number} pixelRatio Device pixel ratio.
+ * @param {number} scaleX Horizontal text scale.
+ * @param {number} scaleY Vertical text scale.
+ * @return {number} Texels per unscaled CSS pixel.
+ */
+function getRasterRatio(pixelRatio, scaleX, scaleY) {
+  const scale = Math.max(Math.abs(scaleX), Math.abs(scaleY));
+  const steps = Math.ceil(2 * scale) / 2;
+  return (
+    (pixelRatio > 0 ? pixelRatio : 1) *
+    Math.min(Math.max(1, steps), MAX_RASTER_SCALE)
+  );
+}
+
+/**
  * Layout a point (or polygon-interior) label.
  *
  * @param {Array<GlyphInstance>} out Instances.
@@ -691,7 +713,9 @@ export function layoutPointLabel(
   const hasHalo = strokeWidth > 0 && halo[3] > 0;
   // Glyphs drawn at their size start on whole device pixels.
   const dpr = pixelRatio > 0 ? pixelRatio : 1;
-  const aligned = scaleX === 1 && scaleY === 1 && !rotation;
+  const rasterRatio = getRasterRatio(pixelRatio, scaleX, scaleY);
+  const aligned =
+    scaleX === scaleY && rasterRatio === dpr * scaleX && !rotation;
   // Half pixels keep the letter spacing even on low resolution screens.
   const steps = dpr < 2 ? 2 : 1;
 
@@ -741,7 +765,7 @@ export function layoutPointLabel(
           run.font,
           segment,
           strokeWidth,
-          pixelRatio,
+          rasterRatio,
           shift,
         );
         const cellTop = alphabetic - glyph.ascent * scaleY;
@@ -968,9 +992,7 @@ export function layoutLineLabel(
   // continue across chunks. Cuts fall between characters, except in text that
   // mixes reading directions.
   const shaped = needsShaping(text);
-  // Enlarged text needs more texels. Steps of 0.5 limit the number of cells.
-  const enlarged = Math.ceil(2 * Math.max(pathScale, Math.abs(scaleY))) / 2;
-  const rasterRatio = (pixelRatio > 0 ? pixelRatio : 1) * Math.max(1, enlarged);
+  const rasterRatio = getRasterRatio(pixelRatio, scaleX, scaleY);
   const whole = shaped
     ? atlas.getGlyph(font, text, strokeWidth, rasterRatio)
     : null;
