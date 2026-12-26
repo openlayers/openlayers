@@ -463,4 +463,34 @@ describe('ol/geom/MultiPolygon.js', function () {
       ]);
     });
   });
+
+  describe('#getFlatInteriorPoints()', function () {
+    it('measures the intersections along the given rotation', function () {
+      const geom = new MultiPolygon([
+        [
+          [
+            [0, 7],
+            [1, 8],
+            [8, 1],
+            [7, 0],
+            [0, 7],
+          ],
+        ],
+        [
+          [
+            [10, 7],
+            [11, 8],
+            [18, 1],
+            [17, 0],
+            [10, 7],
+          ],
+        ],
+      ]);
+      const expected = [4, 4, 7 * Math.SQRT2, 14, 4, 7 * Math.SQRT2];
+      geom.getFlatInteriorPoints(Math.PI / 4).forEach((value, i) => {
+        assert.approximately(value, expected[i], 1e-9);
+      });
+      assert.deepEqual(geom.getFlatInteriorPoints(), [4, 4, 2, 14, 4, 2]);
+    });
+  });
 });
