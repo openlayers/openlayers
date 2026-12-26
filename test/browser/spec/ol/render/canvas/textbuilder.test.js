@@ -245,6 +245,30 @@ describe('ol.render.canvas.TextBuilder', function () {
     executeInstructions(builder, 1, 1);
   });
 
+  it('takes text rotation into account when fitting polygon labels', function () {
+    const geometry = new Polygon([
+      [
+        [0, 0.9],
+        [0.1, 1],
+        [1, 0.1],
+        [0.9, 0],
+        [0, 0.9],
+      ],
+    ]);
+    const feature = new Feature(geometry);
+
+    for (const [rotation, expectedLabels] of [
+      [0, 0],
+      [Math.PI / 4, 1],
+      [-Math.PI / 4, 0],
+    ]) {
+      const builder = createBuilder();
+      builder.setTextStyle(new Text({text: 'short', rotation}));
+      builder.drawText(geometry, feature);
+      executeInstructions(builder, 1, expectedLabels);
+    }
+  });
+
   it('renders multipolygon labels only when they fit', function () {
     const geometry = new MultiPolygon([
       [
