@@ -866,7 +866,9 @@ class CanvasImmediateRenderer extends VectorContext {
       }
     }
     if (this.text_ !== '') {
-      const flatInteriorPoint = geometry.getFlatInteriorPoint();
+      const flatInteriorPoint = geometry.getFlatInteriorPoint(
+        this.textRotation_,
+      );
       this.drawText_(flatInteriorPoint, 0, 2, 2);
     }
   }
@@ -920,7 +922,9 @@ class CanvasImmediateRenderer extends VectorContext {
       }
     }
     if (this.text_ !== '') {
-      const flatInteriorPoints = geometry.getFlatInteriorPoints();
+      const flatInteriorPoints = geometry.getFlatInteriorPoints(
+        this.textRotation_,
+      );
       this.drawText_(flatInteriorPoints, 0, flatInteriorPoints.length, 2);
     }
   }

@@ -324,7 +324,7 @@ class CanvasTextBuilder extends CanvasBuilder {
           flatCoordinates =
             /** @type {import("../../geom/Polygon.js").default} */ (
               geometry
-            ).getFlatInteriorPoint();
+            ).getFlatInteriorPoint(this.textRotation_);
           if (!textState.overflow && geometryWidths) {
             geometryWidths.push(flatCoordinates[2] / this.resolution);
           }
@@ -334,7 +334,7 @@ class CanvasTextBuilder extends CanvasBuilder {
           const interiorPoints =
             /** @type {import("../../geom/MultiPolygon.js").default} */ (
               geometry
-            ).getFlatInteriorPoints();
+            ).getFlatInteriorPoints(this.textRotation_);
           flatCoordinates = [];
           for (let i = 0, ii = interiorPoints.length; i < ii; i += 3) {
             if (!textState.overflow && geometryWidths) {
