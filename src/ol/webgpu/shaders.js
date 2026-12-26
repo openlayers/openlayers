@@ -389,7 +389,7 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     }
     return hitOutput(in.hitColor, uniforms.hitDetection);
   }
-  var color = in.color;
+  var color = vec4(in.color.rgb * in.color.a, in.color.a);
   if (in.pattern.z > 0.0) {
     // Repeat the pattern at CSS pixel size times its scale, as Canvas does.
     let px =
@@ -399,8 +399,7 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
       floor(fract(px / (in.pattern.zw * in.patternScale)) * in.pattern.zw);
     color = textureLoad(patternTexture, vec2<i32>(texel), 0);
   }
-  color.a = color.a * uniforms.globalAlpha * in.coverage;
-  return vec4(color.rgb * color.a, color.a);
+  return color * uniforms.globalAlpha * in.coverage;
 }
 `;
 
@@ -611,7 +610,7 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     }
     return hitOutput(in.hitColor, uniforms.hitDetection);
   }
-  var color = in.color;
+  var color = vec4(in.color.rgb * in.color.a, in.color.a);
   if (in.pattern.z > 0.0) {
     // Repeat the pattern at CSS pixel size times its scale, as Canvas does.
     let px =
@@ -621,8 +620,7 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
       floor(fract(px / (in.pattern.zw * in.patternScale)) * in.pattern.zw);
     color = textureLoad(patternTexture, vec2<i32>(texel), 0);
   }
-  color.a = color.a * uniforms.globalAlpha * in.coverage;
-  return vec4(color.rgb * color.a, color.a);
+  return color * uniforms.globalAlpha * in.coverage;
 }
 `;
 
@@ -1197,11 +1195,11 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
   if (uniforms.hitDetection > 0.5) {
     return hitOutput(in.hitColor, uniforms.hitDetection);
   }
-  let alpha = sample.a * in.opacity * uniforms.globalAlpha;
-  if (alpha < 0.01) {
+  let color = sample * in.opacity * uniforms.globalAlpha;
+  if (color.a < 0.01) {
     discard;
   }
-  return vec4(sample.rgb * alpha, alpha);
+  return color;
 }
 `;
 

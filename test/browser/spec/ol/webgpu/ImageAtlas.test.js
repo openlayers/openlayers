@@ -121,6 +121,30 @@ describe('ol/webgpu/ImageAtlas', () => {
     assert.strictEqual(entry.texY1 - entry.texY0, 818);
   });
 
+  it('stores premultiplied colors', async ({skip}) => {
+    const device = await requestDevice().then(
+      (handle) => handle.device,
+      () => null,
+    );
+    if (!device) {
+      skip();
+    }
+    const source = document.createElement('canvas');
+    source.width = 4;
+    source.height = 4;
+    const context = source.getContext('2d');
+    context.fillStyle = 'rgba(255, 255, 255, 0.2)';
+    context.fillRect(0, 0, 4, 4);
+    const atlas = new ImageAtlas();
+    const entry = atlas.add(imageData(source, 0, 0, 4, 4));
+    const texture = atlas.upload(/** @type {*} */ ({getDevice: () => device}));
+    assert.deepEqual(
+      await readTexel(device, texture, entry.texX0, entry.texY0),
+      [51, 51, 51, 51],
+    );
+    atlas.clear();
+  });
+
   it('copies sprite rectangles and keeps them when the texture grows', async ({
     skip,
   }) => {

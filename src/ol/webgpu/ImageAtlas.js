@@ -97,6 +97,7 @@ function getImageSize(image) {
 /**
  * Shelf-packed full-color atlas for image styles. The atlas exists only on
  * the GPU: new sprite rectangles are copied from their images to the texture.
+ * Colors are premultiplied, so interpolation does not darken edges.
  * The texture is replaced only when the atlas grows, by a copy on the GPU.
  * The atlas grows up to 4096 and is then full, so its user has to start it
  * over. That ceiling keeps it to 64 MiB of texture per layer, which is what
@@ -318,7 +319,7 @@ class ImageAtlas {
         {
           texture,
           origin: {x: pending.x, y: pending.y},
-          premultipliedAlpha: false,
+          premultipliedAlpha: true,
         },
         [pending.width, pending.height],
       );
