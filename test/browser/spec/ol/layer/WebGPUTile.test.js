@@ -321,6 +321,38 @@ describe('ol/layer/WebGPUTile', () => {
     disposeMap(map);
   });
 
+  it('clips reprojected tiles to the tile grid extent', async function () {
+    if (!WEBGPU) {
+      this.skip();
+    }
+    const green = [0, 255, 0, 255];
+    const layer = new TileLayer({
+      source: new DataTile({
+        loader: () => new Uint8Array(256 * 256 * 4).map((_, i) => green[i % 4]),
+        projection: 'EPSG:4326',
+        tileGrid: new TileGrid({
+          extent: [-10, -10, 10, 10],
+          origin: [-128, 128],
+          resolutions: [1],
+        }),
+        transition: 0,
+      }),
+    });
+    const map = new Map({
+      target: createMapDiv(100, 100),
+      pixelRatio: 1,
+      layers: [layer],
+      view: new View({center: [0, 0], zoom: 2}),
+    });
+    await new Promise((resolve) => map.once('rendercomplete', resolve));
+    const pixels = readPixels(map);
+    assert.deepEqual(pixels[50 * 100 + 75], green);
+    assert.deepEqual(pixels[50 * 100 + 82], [0, 0, 0, 0]);
+    assert.deepEqual(Array.from(layer.getData([75, 50])), green);
+    assert.isNull(layer.getData([82, 50]));
+    disposeMap(map);
+  });
+
   it('finds cached parent tiles when the target zoom is not ready', () => {
     const source = new XYZ({
       url: 'https://example.com/{z}/{x}/{y}.png',

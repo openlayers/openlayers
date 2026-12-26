@@ -5,7 +5,9 @@ import {
   containsXY,
   createEmpty,
   extendCoordinate,
+  getIntersection,
   getWidth,
+  isEmpty,
 } from '../extent.js';
 import {equivalent, get as getProjection, getTransform} from '../proj.js';
 import {calculateSourceResolution} from '../reproj.js';
@@ -458,6 +460,7 @@ const MAX_TARGET_WORLDS = 64;
  * @param {import("../proj/Projection.js").default} targetProj Target projection.
  * @param {number} [samples] Samples per axis.
  * @param {import("../transform.js").Transform|null} [sourceMatrix] Matrix from source projection to tile grid coordinates.
+ * @param {import("../extent.js").Extent|null} [clipExtent] Part of the grid to mesh, in the same coordinates as `sourceExtent`.
  * @return {{vertices: Float32Array, indices: Uint32Array}|null} Mesh or null if projection failed.
  */
 export function buildReprojMesh(
@@ -466,6 +469,7 @@ export function buildReprojMesh(
   targetProj,
   samples = DEFAULT_REPROJ_SAMPLES,
   sourceMatrix,
+  clipExtent,
 ) {
   const transform = getTransform(sourceProj, targetProj);
   if (!transform) {
@@ -484,6 +488,17 @@ export function buildReprojMesh(
 
   const width = sourceExtent[2] - sourceExtent[0];
   const height = sourceExtent[3] - sourceExtent[1];
+
+  const meshExtent = clipExtent
+    ? getIntersection(sourceExtent, clipExtent)
+    : sourceExtent;
+  if (isEmpty(meshExtent)) {
+    return null;
+  }
+  const left = (meshExtent[0] - sourceExtent[0]) / width;
+  const top = (sourceExtent[3] - meshExtent[3]) / height;
+  const right = (meshExtent[2] - sourceExtent[0]) / width;
+  const bottom = (sourceExtent[3] - meshExtent[1]) / height;
 
   /** @type {Array<number>} */
   const vertexData = [];
@@ -736,14 +751,18 @@ export function buildReprojMesh(
   }
 
   for (let j = 0; j < samples; ++j) {
+    const v0 = Math.max(j / samples, top);
+    const v1 = Math.min((j + 1) / samples, bottom);
+    if (v0 >= v1) {
+      continue;
+    }
     for (let i = 0; i < samples; ++i) {
-      emitQuad(
-        i / samples,
-        j / samples,
-        (i + 1) / samples,
-        (j + 1) / samples,
-        MAX_MESH_DEPTH,
-      );
+      const u0 = Math.max(i / samples, left);
+      const u1 = Math.min((i + 1) / samples, right);
+      if (u0 >= u1) {
+        continue;
+      }
+      emitQuad(u0, v0, u1, v1, MAX_MESH_DEPTH);
     }
   }
 

@@ -15,10 +15,12 @@ import {
   containsCoordinate,
   getBottomLeft,
   getBottomRight,
+  getCenter,
   getIntersection,
   getRotatedViewport,
   getTopLeft,
   getTopRight,
+  getWidth,
   isEmpty,
 } from '../../extent.js';
 import {fromUserExtent, getTransform} from '../../proj.js';
@@ -180,6 +182,29 @@ function createTessellatedQuad(divisions) {
     }
   }
   return {vertices, indices};
+}
+
+/**
+ * @param {import("../../tilecoord.js").TileCoord} tileCoord Tile coordinate.
+ * @param {import("../../tilegrid/TileGrid.js").default} tileGrid Tile grid.
+ * @param {import("../../proj/Projection.js").default} projection Projection of the grid.
+ * @return {import("../../extent.js").Extent|null} Extent of the grid, in the world of the tile.
+ */
+function getClipExtent(tileCoord, tileGrid, projection) {
+  const extent = tileGrid.getExtent();
+  if (!extent) {
+    return null;
+  }
+  const [z, x, y] = tileCoord;
+  const range = tileGrid.getFullTileRange(z);
+  if (!projection.canWrapX() || !range || range.containsXY(x, y)) {
+    return extent;
+  }
+  const worldWidth = getWidth(projection.getExtent());
+  const distance =
+    tileGrid.getTileCoordCenter(tileCoord)[0] - getCenter(extent)[0];
+  const offset = Math.round(distance / worldWidth) * worldWidth;
+  return [extent[0] + offset, extent[1], extent[2] + offset, extent[3]];
 }
 
 /**
@@ -1473,7 +1498,6 @@ class WebGPUTileLayerRenderer extends WebGPULayerRenderer {
 
     const gridExtent = tileGrid.getExtent();
     if (
-      !reprojecting &&
       !tileSource.getWrapX() &&
       gridExtent &&
       !containsCoordinate(gridExtent, sampleCoordinate)
@@ -1907,6 +1931,7 @@ class WebGPUTileLayerRenderer extends WebGPULayerRenderer {
         targetProj,
         samples,
         sourceMatrix,
+        getClipExtent(tileCoord, tileGrid, sourceProj),
       );
       if (!built || built.indices.length === 0) {
         return;
