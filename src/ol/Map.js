@@ -1923,6 +1923,10 @@ class Map extends BaseObject {
 
   /**
    * Set the target element to render this map into.
+   *
+   * To unbind event listeners and resize observers from the previous target,
+   * pass `null` before removing the target element.
+   *
    * For accessibility (focus and keyboard events for map navigation), the `target` element must have a
    *  properly configured `tabindex` attribute. If the `target` element is inside a Shadow DOM, the
    *  `tabindex` attribute must be set on the custom element's host element.
