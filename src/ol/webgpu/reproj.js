@@ -418,6 +418,12 @@ function insetWrapXEdges(x, y, sourceProj) {
 const MAX_MESH_DEPTH = 3;
 
 /**
+ * Bisection steps for finding a projection cut inside a quad.
+ * @type {number}
+ */
+const CUT_SEARCH_STEPS = 16;
+
+/**
  * Coordinates further out than this many target worlds are treated as a
  * projection failure. Polar stereographic sends the opposite pole to about
  * 1e23, which is not geometry worth keeping.
@@ -430,8 +436,8 @@ const MAX_TARGET_WORLDS = 64;
  *
  * A projection can both stretch a tile enormously and cut it in two, and the
  * mesh has to tell those apart: stretching is refined until the triangles are
- * small enough, while a cut is dropped so a jump cannot smear a triangle
- * across the map. The test is the same one the vector path uses: project the
+ * small enough, while quads are split along a cut so a jump cannot smear a
+ * triangle across the map. The test is the same one the vector path uses: project the
  * midpoint of a long edge and see whether it lands near the chord.
  *
  * @param {import("../extent.js").Extent} sourceExtent Tile extent in source projection.
@@ -470,6 +476,20 @@ export function buildReprojMesh(
   let validCount = 0;
 
   /**
+   * @param {number} u Fraction across the tile.
+   * @param {number} v Fraction down the tile.
+   * @return {Array<number>} Target coordinate.
+   */
+  function project(u, v) {
+    const source = insetWrapXEdges(
+      sourceExtent[0] + width * u,
+      sourceExtent[3] - height * v,
+      sourceProj,
+    );
+    return forward(source, undefined, undefined, 2);
+  }
+
+  /**
    * Project a point of the tile, reusing corners shared with neighbouring
    * quads so refined cells stay welded together.
    *
@@ -483,12 +503,7 @@ export function buildReprojMesh(
     if (cached !== undefined) {
       return cached;
     }
-    const [sx, sy] = insetWrapXEdges(
-      sourceExtent[0] + width * u,
-      sourceExtent[3] - height * v,
-      sourceProj,
-    );
-    const t = forward([sx, sy], undefined, undefined, 2);
+    const t = project(u, v);
     const ok =
       isFinite(t[0]) &&
       isFinite(t[1]) &&
@@ -556,6 +571,61 @@ export function buildReprojMesh(
   }
 
   /**
+   * Find the cut between two points of a row.
+   *
+   * @param {number} i Left vertex index.
+   * @param {number} k Right vertex index.
+   * @return {Array<number>} Vertex indices just left and just right of the cut.
+   */
+  function verticesAtCut(i, k) {
+    const v = vertexData[i * 4 + 3];
+    let left = vertexData[i * 4 + 2];
+    let right = vertexData[k * 4 + 2];
+    for (let step = 0; step < CUT_SEARCH_STEPS; ++step) {
+      const middle = (left + right) / 2;
+      const [x, y] = project(middle, v);
+      const toLeft = Math.hypot(
+        x - vertexData[i * 4],
+        y - vertexData[i * 4 + 1],
+      );
+      const toRight = Math.hypot(
+        x - vertexData[k * 4],
+        y - vertexData[k * 4 + 1],
+      );
+      if (toLeft < toRight) {
+        left = middle;
+      } else {
+        right = middle;
+      }
+    }
+    return [vertexAt(left, v), vertexAt(right, v)];
+  }
+
+  /**
+   * Draw the parts of a quad on both sides of a cut that runs from its top to
+   * its bottom edge.
+   *
+   * @param {number} a Top left vertex index.
+   * @param {number} b Top right vertex index.
+   * @param {number} c Bottom left vertex index.
+   * @param {number} d Bottom right vertex index.
+   */
+  function emitBesideCut(a, b, c, d) {
+    const [topLeft, topRight] = verticesAtCut(a, b);
+    const [bottomLeft, bottomRight] = verticesAtCut(c, d);
+    for (const [i, j, k] of [
+      [a, c, topLeft],
+      [topLeft, c, bottomLeft],
+      [topRight, bottomRight, b],
+      [b, bottomRight, d],
+    ]) {
+      if (valid[i] && valid[j] && valid[k] && triangleFits(i, j, k)) {
+        indexList.push(i, j, k);
+      }
+    }
+  }
+
+  /**
    * @param {number} u0 Left.
    * @param {number} v0 Top.
    * @param {number} u1 Right.
@@ -590,11 +660,17 @@ export function buildReprojMesh(
         return;
       }
       // A cut cannot be refined away, so stop as soon as one is found.
+      const topCut = edgeSq(a, b) > maxEdgeSq && jumpsCut(a, b);
+      const bottomCut = edgeSq(c, d) > maxEdgeSq && jumpsCut(c, d);
+      if (topCut && bottomCut) {
+        emitBesideCut(a, b, c, d);
+        return;
+      }
       if (
-        (edgeSq(a, b) > maxEdgeSq && jumpsCut(a, b)) ||
+        topCut ||
+        bottomCut ||
         (edgeSq(a, c) > maxEdgeSq && jumpsCut(a, c)) ||
-        (edgeSq(b, d) > maxEdgeSq && jumpsCut(b, d)) ||
-        (edgeSq(c, d) > maxEdgeSq && jumpsCut(c, d))
+        (edgeSq(b, d) > maxEdgeSq && jumpsCut(b, d))
       ) {
         return;
       }

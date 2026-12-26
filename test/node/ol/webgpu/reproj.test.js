@@ -25,7 +25,11 @@ proj4.defs(
   'ESRI:54009',
   '+proj=moll +lon_0=0 +x_0=0 +y_0=0 +datum=WGS84 +units=m +no_defs',
 );
+proj4.defs('merc_180', '+proj=merc +lon_0=180 +units=m +no_defs');
 register(proj4);
+getProjection('merc_180').setExtent([
+  -20026376.39, -20048966.1, 20026376.39, 20048966.1,
+]);
 getProjection('ESRI:54009').setExtent([-18e6, -9e6, 18e6, 9e6]);
 
 /**
@@ -316,6 +320,18 @@ describe('ol/webgpu/reproj', () => {
     if (mesh) {
       assertEdgesWithin(mesh, getWidth(mollweide.getExtent()) * 0.25);
     }
+  });
+
+  it('meshes a tile up to both sides of a projection cut', () => {
+    const geographic = /** @type {*} */ (getProjection('EPSG:4326'));
+    const pacific = /** @type {*} */ (getProjection('merc_180'));
+    // The cut at 0° is inside of a quad.
+    const mesh = buildReprojMesh([-100, -45, 80, 45], geographic, pacific, 4);
+    const [minX, , maxX] = pacific.getExtent();
+    assert.isTrue(meshCovers(mesh, minX + 1000, 1e6));
+    assert.isTrue(meshCovers(mesh, maxX - 1000, 1e6));
+    assert.isFalse(meshCovers(mesh, 0, 1e6));
+    assertEdgesWithin(mesh, getWidth(pacific.getExtent()) * 0.25);
   });
 
   it('keeps a world mercator tile meshed into 4326 without spanning the dateline', () => {

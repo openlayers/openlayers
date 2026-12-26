@@ -41,13 +41,6 @@ export default {
     skip: 'Uses a CanvasPattern or CanvasGradient',
   },
 
-  'reproj-tile-dateline-merc': {
-    skip: 'TODO Reproject raster tiles across the dateline',
-  },
-  'reproj-tile-no-wrap': {
-    skip: 'TODO Reproject raster tiles across the dateline',
-  },
-
   'text-style-linestring-nice': {
     skip: 'TODO Scale text along lines',
   },
@@ -80,6 +73,9 @@ export default {
   'layer-vectortile-reprojected': {tolerance: 0.047},
   'layer-vectortile-rotate-text': {tolerance: 0.019},
 
+  // Uses source tiles from another zoom level
+  'reproj-tile-no-wrap': {tolerance: 0.07},
+
   // Different anti-aliasing and image resampling
   'geometry-geographic': {tolerance: 0.007},
   'icon-opacity': {tolerance: 0.007},
@@ -106,6 +102,7 @@ export default {
   'layer-vectortile-simple': {tolerance: 0.065},
   'linestring-style-text-repeat': {tolerance: 0.044},
   'regularshape-style': {tolerance: 0.017},
+  'reproj-tile-dateline-merc': {tolerance: 0.018},
   'reproj-tile-none-square': {tolerance: 0.015},
   'reproj-tile-northpole': {tolerance: 0.016},
   'reproj-tile-retina': {tolerance: 0.007},

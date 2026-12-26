@@ -23,6 +23,7 @@ import {
   createOrUpdate as createTileCoord,
   getKey as getTileCoordKey,
 } from '../../tilecoord.js';
+import {wrapX} from '../../tilegrid.js';
 import {
   apply as applyTransform,
   create as createTransform,
@@ -714,9 +715,12 @@ class WebGPUTileLayerRenderer extends WebGPULayerRenderer {
     const estimated =
       estimateSourceExtent(viewExtent, sourceProj, viewState.projection) ||
       viewExtent;
+    // Keep the part across the dateline, unless the view shows it as another world.
+    const crossDateline =
+      tileSource.getWrapX() ||
+      (sourceProj.canWrapX() && !viewState.projection.canWrapX());
     const sourceExtent =
-      clipExtentToProjection(estimated, sourceProj, tileSource.getWrapX()) ||
-      estimated;
+      clipExtentToProjection(estimated, sourceProj, crossDateline) || estimated;
     const sourceResolution = sourceResolutionForView(
       sourceProj,
       viewState.projection,
@@ -760,6 +764,8 @@ class WebGPUTileLayerRenderer extends WebGPULayerRenderer {
       frameState.wantedTiles[tileSourceKey] = {};
     }
     const wantedTiles = frameState.wantedTiles[tileSourceKey];
+    const wrapTiles =
+      reprojecting && !tileSource.getWrapX() && tileProjection.canWrapX();
     const cache = this.tileRepresentationCache;
     const helper = this.helper;
     if (!helper) {
@@ -824,7 +830,10 @@ class WebGPUTileLayerRenderer extends WebGPULayerRenderer {
           if (fullRange && (y < fullRange.minY || y > fullRange.maxY)) {
             continue;
           }
-          const tileCoord = createTileCoord(z, x, y, this.tempTileCoord_);
+          let tileCoord = createTileCoord(z, x, y, this.tempTileCoord_);
+          if (wrapTiles && fullRange && !fullRange.containsXY(x, y)) {
+            tileCoord = wrapX(tileGrid, tileCoord, tileProjection);
+          }
           const cacheKey = getCacheKey(
             tileSource,
             tileCoord,
@@ -845,8 +854,8 @@ class WebGPUTileLayerRenderer extends WebGPULayerRenderer {
             tile =
               tileSource.getTile(
                 z,
-                x,
-                y,
+                tileCoord[1],
+                tileCoord[2],
                 frameState.pixelRatio,
                 tileProjection,
               ) || undefined;
