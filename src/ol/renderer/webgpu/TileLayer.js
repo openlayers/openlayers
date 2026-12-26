@@ -11,9 +11,14 @@ import {
   getStringNumberEquivalent,
 } from '../../expr/wgsl.js';
 import {
+  boundingExtent,
   containsCoordinate,
+  getBottomLeft,
+  getBottomRight,
   getIntersection,
   getRotatedViewport,
+  getTopLeft,
+  getTopRight,
   isEmpty,
 } from '../../extent.js';
 import {fromUserExtent, getTransform} from '../../proj.js';
@@ -43,6 +48,7 @@ import {
   clipExtentToProjection,
   DEFAULT_REPROJ_SAMPLES,
   estimateSourceExtent,
+  getSourceMatrix,
   needsReprojection,
   projectionMatrixFromFrame,
   reprojMeshCacheKey,
@@ -193,6 +199,7 @@ function createTessellatedQuad(divisions) {
  * @property {import("../../tilegrid/TileGrid.js").default} tileGrid Grid.
  * @property {boolean} needsReproj Draw through the reprojection mesh.
  * @property {import("../../proj/Projection.js").default|null} sourceProj Source projection.
+ * @property {import("../../transform.js").Transform|null} sourceMatrix Matrix from source projection to tile grid coordinates.
  * @property {number} wanted Tiles this source contributed to the frame queue.
  */
 
@@ -740,8 +747,16 @@ class WebGPUTileLayerRenderer extends WebGPULayerRenderer {
     const crossDateline =
       tileSource.getWrapX() ||
       (sourceProj.canWrapX() && !viewState.projection.canWrapX());
-    const sourceExtent =
+    let sourceExtent =
       clipExtentToProjection(estimated, sourceProj, crossDateline) || estimated;
+    const sourceMatrix = getSourceMatrix(tileSource);
+    if (sourceMatrix) {
+      sourceExtent = boundingExtent(
+        [getBottomLeft, getBottomRight, getTopRight, getTopLeft].map((corner) =>
+          applyTransform(sourceMatrix, corner(sourceExtent)),
+        ),
+      );
+    }
     const sourceResolution = sourceResolutionForView(
       sourceProj,
       viewState.projection,
@@ -779,6 +794,11 @@ class WebGPUTileLayerRenderer extends WebGPULayerRenderer {
       ? tileSource.getTileGrid() ||
         tileSource.getTileGridForProjection(tileProjection)
       : tileSource.getTileGridForProjection(tileProjection);
+    // With a projection, sources with a matrix return reprojected tiles.
+    const requestProjection =
+      /** @type {import("../../proj/Projection.js").default} */ (
+        reprojecting && getSourceMatrix(tileSource) ? undefined : tileProjection
+      );
     const gutter = tileSource.getGutterForProjection(tileProjection);
     const tileSourceKey = getUid(tileSource);
     if (!(tileSourceKey in frameState.wantedTiles)) {
@@ -878,7 +898,7 @@ class WebGPUTileLayerRenderer extends WebGPULayerRenderer {
                 tileCoord[1],
                 tileCoord[2],
                 frameState.pixelRatio,
-                tileProjection,
+                requestProjection,
               ) || undefined;
             if (!tile) {
               continue;
@@ -1282,6 +1302,7 @@ class WebGPUTileLayerRenderer extends WebGPULayerRenderer {
       tileGrid,
       needsReproj: query.reprojecting,
       sourceProj,
+      sourceMatrix: getSourceMatrix(tileSource),
       wanted: wantedTiles ? Object.keys(wantedTiles).length : 0,
     };
   }
@@ -1309,6 +1330,7 @@ class WebGPUTileLayerRenderer extends WebGPULayerRenderer {
       tileGrid,
       needsReproj,
       sourceProj,
+      sourceMatrix,
     } = prepared;
     const representationsByZ = lookup.representationsByZ;
     const zs = Object.keys(representationsByZ).map(Number).sort(descending);
@@ -1334,6 +1356,7 @@ class WebGPUTileLayerRenderer extends WebGPULayerRenderer {
           pass,
           needsReproj,
           sourceProj,
+          sourceMatrix,
           finestZ,
         );
       }
@@ -1354,6 +1377,7 @@ class WebGPUTileLayerRenderer extends WebGPULayerRenderer {
             pass,
             needsReproj,
             sourceProj,
+            sourceMatrix,
             finestZ,
           );
         }
@@ -1432,6 +1456,10 @@ class WebGPUTileLayerRenderer extends WebGPULayerRenderer {
         return null;
       }
       sampleCoordinate = inverse(coordinate.slice(), undefined, undefined, 2);
+      const sourceMatrix = getSourceMatrix(tileSource);
+      if (sourceMatrix) {
+        applyTransform(sourceMatrix, sampleCoordinate);
+      }
       sourceResolution = sourceResolutionForView(
         sourceProj,
         viewState.projection,
@@ -1625,6 +1653,7 @@ class WebGPUTileLayerRenderer extends WebGPULayerRenderer {
    * @param {GPURenderPassEncoder} pass Pass.
    * @param {boolean} needsReproj Reprojecting.
    * @param {import("../../proj/Projection.js").default|null} sourceProj Source projection.
+   * @param {import("../../transform.js").Transform|null} sourceMatrix Matrix from source projection to tile grid coordinates.
    * @param {number} finestZ Zoom of the finest tiles in this frame.
    * @private
    */
@@ -1639,6 +1668,7 @@ class WebGPUTileLayerRenderer extends WebGPULayerRenderer {
     pass,
     needsReproj,
     sourceProj,
+    sourceMatrix,
     finestZ,
   ) {
     if (!isDrawable(tileRepresentation) || alpha <= 0) {
@@ -1656,6 +1686,7 @@ class WebGPUTileLayerRenderer extends WebGPULayerRenderer {
         tileRepresentation,
         tileGrid,
         sourceProj,
+        sourceMatrix,
         alpha,
         depth,
         pass,
@@ -1813,6 +1844,7 @@ class WebGPUTileLayerRenderer extends WebGPULayerRenderer {
    * @param {TileTexture} tileTexture Tile.
    * @param {import("../../tilegrid/TileGrid.js").default} tileGrid Grid.
    * @param {import("../../proj/Projection.js").default} sourceProj Source projection.
+   * @param {import("../../transform.js").Transform|null} sourceMatrix Matrix from source projection to tile grid coordinates.
    * @param {number} alpha Alpha.
    * @param {number} depth Depth.
    * @param {GPURenderPassEncoder} pass Pass.
@@ -1824,6 +1856,7 @@ class WebGPUTileLayerRenderer extends WebGPULayerRenderer {
     tileTexture,
     tileGrid,
     sourceProj,
+    sourceMatrix,
     alpha,
     depth,
     pass,
@@ -1873,6 +1906,7 @@ class WebGPUTileLayerRenderer extends WebGPULayerRenderer {
         sourceProj,
         targetProj,
         samples,
+        sourceMatrix,
       );
       if (!built || built.indices.length === 0) {
         return;

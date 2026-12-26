@@ -10,7 +10,20 @@ import {
 import {equivalent, get as getProjection, getTransform} from '../proj.js';
 import {calculateSourceResolution} from '../reproj.js';
 import {getKey as getTileCoordKey} from '../tilecoord.js';
+import {apply as applyMatrix, makeInverse} from '../transform.js';
 import {getUid} from '../util.js';
+
+/**
+ * @param {import("../source/Source.js").default} source Source.
+ * @return {import("../transform.js").Transform|null} Matrix from source projection to tile grid coordinates.
+ */
+export function getSourceMatrix(source) {
+  return 'transformMatrix' in source
+    ? /** @type {import("../transform.js").Transform|null} */ (
+        source.transformMatrix
+      )
+    : null;
+}
 
 /**
  * @param {import("../source/Source.js").default} source Source.
@@ -444,6 +457,7 @@ const MAX_TARGET_WORLDS = 64;
  * @param {import("../proj/Projection.js").default} sourceProj Source projection.
  * @param {import("../proj/Projection.js").default} targetProj Target projection.
  * @param {number} [samples] Samples per axis.
+ * @param {import("../transform.js").Transform|null} [sourceMatrix] Matrix from source projection to tile grid coordinates.
  * @return {{vertices: Float32Array, indices: Uint32Array}|null} Mesh or null if projection failed.
  */
 export function buildReprojMesh(
@@ -451,12 +465,16 @@ export function buildReprojMesh(
   sourceProj,
   targetProj,
   samples = DEFAULT_REPROJ_SAMPLES,
+  sourceMatrix,
 ) {
   const transform = getTransform(sourceProj, targetProj);
   if (!transform) {
     return null;
   }
   const forward = transform;
+  const toSource = sourceMatrix
+    ? makeInverse(new Array(6), sourceMatrix)
+    : null;
   const targetWorld = targetProj.getExtent();
   const worldWidth = targetWorld ? getWidth(targetWorld) : 0;
   const maxEdgeSq =
@@ -481,11 +499,14 @@ export function buildReprojMesh(
    * @return {Array<number>} Target coordinate.
    */
   function project(u, v) {
-    const source = insetWrapXEdges(
+    const coordinate = [
       sourceExtent[0] + width * u,
       sourceExtent[3] - height * v,
-      sourceProj,
-    );
+    ];
+    if (toSource) {
+      applyMatrix(toSource, coordinate);
+    }
+    const source = insetWrapXEdges(coordinate[0], coordinate[1], sourceProj);
     return forward(source, undefined, undefined, 2);
   }
 

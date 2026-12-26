@@ -9,6 +9,7 @@ import DataTile from '../../../../../src/ol/source/DataTile.js';
 import OSM from '../../../../../src/ol/source/OSM.js';
 import XYZ from '../../../../../src/ol/source/XYZ.js';
 import {getKey as getTileCoordKey} from '../../../../../src/ol/tilecoord.js';
+import TileGrid from '../../../../../src/ol/tilegrid/TileGrid.js';
 import {getUid} from '../../../../../src/ol/util.js';
 
 beforeAll(() => {
@@ -283,6 +284,41 @@ describe('ol/layer/WebGPUTile', () => {
     for (const value of colors.flat()) {
       assert.closeTo(value, 200, 5);
     }
+  });
+
+  it('applies the transform matrix of a reprojected source', async function () {
+    if (!WEBGPU) {
+      this.skip();
+    }
+    const red = [255, 0, 0, 255];
+    const green = [0, 255, 0, 255];
+    const data = new Uint8Array(256 * 256 * 4).map(
+      (_, i) => (Math.floor(i / 4) % 256 < 128 ? red : green)[i % 4],
+    );
+    const source = new DataTile({
+      loader: () => data,
+      projection: 'EPSG:4326',
+      tileGrid: new TileGrid({
+        extent: [-128, -128, 128, 128],
+        resolutions: [1],
+      }),
+      transition: 0,
+    });
+    source.transformMatrix = [0, 1, -1, 0, 0, 0];
+    const layer = new TileLayer({source});
+    const map = new Map({
+      target: createMapDiv(100, 100),
+      pixelRatio: 1,
+      layers: [layer],
+      view: new View({center: [0, 0], zoom: 2}),
+    });
+    await new Promise((resolve) => map.once('rendercomplete', resolve));
+    const pixels = readPixels(map);
+    assert.deepEqual(pixels[10 * 100 + 10], red);
+    assert.deepEqual(pixels[10 * 100 + 90], red);
+    assert.deepEqual(pixels[90 * 100 + 10], green);
+    assert.deepEqual(Array.from(layer.getData([90, 10])), red);
+    disposeMap(map);
   });
 
   it('finds cached parent tiles when the target zoom is not ready', () => {
