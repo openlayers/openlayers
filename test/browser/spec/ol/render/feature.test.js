@@ -138,6 +138,30 @@ describe('ol.render.Feature', function () {
         feature.flatInteriorPoints_,
       );
     });
+
+    it('updates the cached point when the rotation changes', function () {
+      const polygon = new Polygon([
+        [
+          [0, 0],
+          [0, 10],
+          [20, 10],
+          [20, 0],
+          [0, 0],
+        ],
+      ]);
+      const feature = new RenderFeature(
+        'Polygon',
+        polygon.getOrientedFlatCoordinates(),
+        polygon.getEnds(),
+        2,
+      );
+      assert.deepEqual(feature.getFlatInteriorPoint(), [10, 5, 20]);
+      assert.approximately(
+        feature.getFlatInteriorPoint(Math.PI / 2)[2],
+        10,
+        1e-9,
+      );
+    });
   });
 
   describe('#getFlatInteriorPoints()', function () {
