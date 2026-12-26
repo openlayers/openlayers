@@ -380,6 +380,26 @@ describe('ol/layer/WebGPUTile', () => {
     assert.deepEqual(pixels[50 * 100 + 50], green);
   });
 
+  it('clips reprojected tiles to the layer extent', async function () {
+    if (!WEBGPU) {
+      this.skip();
+    }
+    const green = [0, 255, 0, 255];
+    const pixels = await getPixels([
+      new TileLayer({
+        extent: [-1e6, -1e6, 1e6, 1e6],
+        source: new DataTile({
+          loader: () =>
+            new Uint8Array(256 * 256 * 4).map((_, i) => green[i % 4]),
+          projection: 'EPSG:4326',
+          transition: 0,
+        }),
+      }),
+    ]);
+    assert.deepEqual(pixels[50 * 100 + 74], green);
+    assert.deepEqual(pixels[50 * 100 + 77], [0, 0, 0, 0]);
+  });
+
   it('finds cached parent tiles when the target zoom is not ready', () => {
     const source = new XYZ({
       url: 'https://example.com/{z}/{x}/{y}.png',

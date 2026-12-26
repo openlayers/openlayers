@@ -220,7 +220,7 @@ function getClipExtent(tileCoord, tileGrid, projection) {
  * @property {Object<string, number>} alphaLookup Fading target-zoom tiles.
  * @property {number} z Target zoom.
  * @property {number} gutter Gutter.
- * @property {import("../../extent.js").Extent} extent Extent the tiles cover.
+ * @property {import("../../extent.js").Extent} extent Extent to clip to, in the view projection.
  * @property {import("../../tilegrid/TileGrid.js").default} tileGrid Grid.
  * @property {boolean} needsReproj Draw through the reprojection mesh.
  * @property {import("../../proj/Projection.js").default|null} sourceProj Source projection.
@@ -1319,12 +1319,17 @@ class WebGPUTileLayerRenderer extends WebGPULayerRenderer {
 
     const sourceProj = tileSource.getProjection();
     const wantedTiles = frameState.wantedTiles[getUid(tileSource)];
+    const layerExtent =
+      frameState.layerStatesArray[frameState.layerIndex].extent;
+    const reprojExtent = layerExtent
+      ? fromUserExtent(layerExtent, frameState.viewState.projection)
+      : [-Infinity, -Infinity, Infinity, Infinity];
     return {
       lookup,
       alphaLookup,
       z,
       gutter,
-      extent,
+      extent: query.reprojecting ? reprojExtent : extent,
       tileGrid,
       needsReproj: query.reprojecting,
       sourceProj,
@@ -1708,6 +1713,7 @@ class WebGPUTileLayerRenderer extends WebGPULayerRenderer {
       this.drawReprojTile_(
         frameState,
         tileRepresentation,
+        extent,
         tileGrid,
         sourceProj,
         sourceMatrix,
@@ -1866,6 +1872,7 @@ class WebGPUTileLayerRenderer extends WebGPULayerRenderer {
   /**
    * @param {import("../../Map.js").FrameState} frameState Frame.
    * @param {TileTexture} tileTexture Tile.
+   * @param {import("../../extent.js").Extent} extent Extent to clip to.
    * @param {import("../../tilegrid/TileGrid.js").default} tileGrid Grid.
    * @param {import("../../proj/Projection.js").default} sourceProj Source projection.
    * @param {import("../../transform.js").Transform|null} sourceMatrix Matrix from source projection to tile grid coordinates.
@@ -1878,6 +1885,7 @@ class WebGPUTileLayerRenderer extends WebGPULayerRenderer {
   drawReprojTile_(
     frameState,
     tileTexture,
+    extent,
     tileGrid,
     sourceProj,
     sourceMatrix,
@@ -1965,10 +1973,7 @@ class WebGPUTileLayerRenderer extends WebGPULayerRenderer {
     const data = this.uniformData_;
     data.fill(0);
     data.set(this.projMat_, 0);
-    data[16] = -Infinity;
-    data[17] = -Infinity;
-    data[18] = Infinity;
-    data[19] = Infinity;
+    data.set(extent, 16);
     data[20] = Math.max(depth, 0);
     data[21] = alpha;
     // Layer opacity is applied by the canvas element, once, after every draw.
