@@ -390,6 +390,7 @@ class WebGPUHelper extends Disposable {
   }
 
   /**
+   * Colors are premultiplied, so interpolation does not darken edges.
    * @param {GPUCopyExternalImageSource} image Image.
    * @return {GPUTexture} Texture.
    */
@@ -410,14 +411,14 @@ class WebGPUHelper extends Disposable {
     });
     this.device_.queue.copyExternalImageToTexture(
       {source: image},
-      {texture, premultipliedAlpha: false},
+      {texture, premultipliedAlpha: true},
       [width, height],
     );
     return texture;
   }
 
   /**
-   * Copy an unpremultiplied rectangle of an external image into an existing texture.
+   * Copy a premultiplied rectangle of an external image into an existing texture.
    * @param {GPUTexture} texture Destination.
    * @param {GPUCopyExternalImageSource} image Source.
    * @param {number} x Left column.
@@ -431,7 +432,7 @@ class WebGPUHelper extends Disposable {
     }
     this.device_.queue.copyExternalImageToTexture(
       {source: image, origin: {x, y}},
-      {texture, origin: {x, y}, premultipliedAlpha: false},
+      {texture, origin: {x, y}, premultipliedAlpha: true},
       [width, height],
     );
   }

@@ -53,6 +53,89 @@ describe('ol/layer/WebGPUTile', () => {
     disposeMap(map);
   });
 
+  /**
+   * @param {TileLayer} layer Layer.
+   * @return {Promise<Array<Array<number>>>} Colors of the translucent pixels.
+   */
+  async function getTranslucentColors(layer) {
+    const target = document.createElement('div');
+    target.style.width = '100px';
+    target.style.height = '100px';
+    document.body.appendChild(target);
+    const map = new Map({
+      target,
+      pixelRatio: 1,
+      layers: [layer],
+      view: new View({center: [0, 0], zoom: 2}),
+    });
+    await new Promise((resolve) => map.once('rendercomplete', resolve));
+
+    map.renderSync();
+    const context = document.createElement('canvas').getContext('2d');
+    context.drawImage(target.querySelector('.ol-layers canvas'), 0, 0);
+    const pixels = context.getImageData(0, 0, 100, 100).data;
+    const colors = [];
+    for (let i = 0; i < pixels.length; i += 4) {
+      if (pixels[i + 3] > 20 && pixels[i + 3] < 235) {
+        colors.push(Array.from(pixels.slice(i, i + 3)));
+      }
+    }
+    disposeMap(map);
+    return colors;
+  }
+
+  it('does not darken the edges of enlarged transparent tiles', async function () {
+    if (!WEBGPU) {
+      this.skip();
+    }
+    const image = document.createElement('canvas');
+    image.width = 256;
+    image.height = 256;
+    const context = image.getContext('2d');
+    context.fillStyle = 'white';
+    context.fillRect(0, 0, 128, 256);
+    const colors = await getTranslucentColors(
+      new TileLayer({
+        source: new XYZ({url: image.toDataURL(), maxZoom: 0, transition: 0}),
+      }),
+    );
+    assert.isAbove(colors.length, 0);
+    assert.isAtLeast(Math.min(...colors.flat()), 250);
+  });
+
+  it('does not blend nodata into the values of enlarged data tiles', async function () {
+    if (!WEBGPU) {
+      this.skip();
+    }
+    const data = new Uint8Array(256 * 256 * 2);
+    for (let i = 0; i < data.length; i += 2) {
+      const masked = (i / 2) % 256 >= 128;
+      data[i] = masked ? 100 : 200;
+      data[i + 1] = masked ? 0 : 255;
+    }
+    const source = new DataTile({
+      loader: () => data,
+      bandCount: 2,
+      interpolate: true,
+      maxZoom: 0,
+      transition: 0,
+    });
+    source.nodataBandIndex = 2;
+    const colors = await getTranslucentColors(
+      new TileLayer({
+        source,
+        style: {
+          color: ['case', ['>', ['band', 1], 0.7], [0, 255, 0], [255, 0, 0]],
+        },
+      }),
+    );
+    assert.isAbove(colors.length, 0);
+    for (const [red, green] of colors) {
+      assert.isAtMost(red, 5);
+      assert.isAtLeast(green, 250);
+    }
+  });
+
   it('finds cached parent tiles when the target zoom is not ready', () => {
     const source = new XYZ({
       url: 'https://example.com/{z}/{x}/{y}.png',

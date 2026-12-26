@@ -65,6 +65,42 @@ function expandToRgba(array, width, height, bands) {
 }
 
 /**
+ * Set all bands of nodata pixels to 0, so they do not blend into valid ones.
+ * The nodata band still tells them apart from valid pixels with a value of 0.
+ * @param {Uint8Array|Uint8ClampedArray} data Packed samples.
+ * @param {number} bytesPerPixel Bytes per pixel, 2 or 4.
+ * @param {number} nodataBand The 1-based band that is 0 where there is no data.
+ * @return {Uint8Array|Uint8ClampedArray} Samples, copied if changed.
+ */
+function clearNodata(data, bytesPerPixel, nodataBand) {
+  const PixelArray = /** @type {Uint32ArrayConstructor} */ (
+    bytesPerPixel === 2 ? Uint16Array : Uint32Array
+  );
+  const aligned = data.byteOffset % bytesPerPixel ? data.slice() : data;
+  const length = Math.floor(aligned.length / bytesPerPixel);
+  const pixels = new PixelArray(aligned.buffer, aligned.byteOffset, length);
+  const maskBytes = new Uint8Array(bytesPerPixel);
+  maskBytes[nodataBand - 1] = 255;
+  const mask = new PixelArray(maskBytes.buffer)[0];
+
+  /** @type {Uint8Array|Uint8ClampedArray|undefined} */
+  let cleared;
+  let clearedPixels = pixels;
+  for (let i = 0; i < length; ++i) {
+    const pixel = pixels[i];
+    if (pixel === 0 || (pixel & mask) !== 0) {
+      continue;
+    }
+    if (!cleared) {
+      cleared = aligned.slice();
+      clearedPixels = new PixelArray(cleared.buffer, 0, length);
+    }
+    clearedPixels[i] = 0;
+  }
+  return cleared || data;
+}
+
+/**
  * writeTexture requires bytesPerRow to be a multiple of 256.
  * @param {Uint8Array|Uint8ClampedArray|Float32Array} data Tightly packed rows.
  * @param {number} width Width.
@@ -151,6 +187,7 @@ export function packTileSamples(array, width, height, bands) {
  * @property {import("../Tile.js").default} tile Tile.
  * @property {import("./Helper.js").default} helper Helper.
  * @property {number} [gutter=0] Gutter.
+ * @property {number} [nodataBand] The 1-based band that is 0 where there is no data.
  */
 
 /**
@@ -194,6 +231,19 @@ class TileTexture extends EventTarget {
      * @type {boolean}
      */
     this.unfilterable = false;
+
+    /**
+     * Whether the values in the texture are premultiplied.
+     * @type {boolean}
+     */
+    this.premultiplied = false;
+
+    /**
+     * The 1-based band that is 0 where there is no data, or 0 for none.
+     * @type {number}
+     */
+    this.nodataBand =
+      (options.nodataBand ?? 0) <= 4 ? options.nodataBand || 0 : 0;
 
     /**
      * Whether the texture is sampled with linear filtering, from the tile.
@@ -320,6 +370,8 @@ class TileTexture extends EventTarget {
     const image = asImageLike(data);
     if (image) {
       this.texture = helper.createTextureFromImage(image);
+      this.premultiplied = true;
+      this.nodataBand = 0;
       this.bandCount = 4;
       this.unfilterable = false;
       this.ready = true;
@@ -339,9 +391,16 @@ class TileTexture extends EventTarget {
     const bands =
       pixels > 0 && array.length % pixels === 0 ? array.length / pixels : 4;
     this.bandCount = bands;
+    this.premultiplied = byteData && this.nodataBand > 0;
     const packed = packTileSamples(array, size[0], size[1], bands);
     const uploaded = padRows(
-      packed.data,
+      this.premultiplied && packed.bytesPerPixel > 1
+        ? clearNodata(
+            /** @type {Uint8Array} */ (packed.data),
+            packed.bytesPerPixel,
+            this.nodataBand,
+          )
+        : packed.data,
       size[0],
       size[1],
       packed.bytesPerPixel,

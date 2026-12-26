@@ -363,6 +363,8 @@ class WebGPUImageLayerRenderer extends WebGPULayerRenderer {
     data[24] = 1;
     // Layer opacity is applied by the canvas element.
     data[25] = 1;
+    // The colors in the texture are premultiplied.
+    data[26] = 1;
     helper.writeBuffer(copy.uniformBuffer, data);
   }
 

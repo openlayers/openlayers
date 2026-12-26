@@ -180,6 +180,34 @@ fn offsetFill(clip: vec4<f32>, extrusion: vec2<f32>) -> vec4<f32> {
 }
 `;
 
+/**
+ * Samples a tile or image. Styles expect values that are not premultiplied.
+ */
+const SAMPLE_TILE_FUNCTION = `
+fn sampleTile(texCoord: vec2<f32>) -> vec4<f32> {
+  let texel = textureSample(tileTexture, tileSampler, texCoord);
+  if (uniforms.premultiplied == 0.0) {
+    return texel;
+  }
+  let alphaIndex = select(3, i32(uniforms.nodataBand) - 1, uniforms.nodataBand > 0.0);
+  let alpha = texel[alphaIndex];
+  if (alpha == 0.0) {
+    return texel;
+  }
+  var values = texel / alpha;
+  values[alphaIndex] = alpha;
+  return values;
+}
+
+// How much of the sample is covered by valid data.
+fn dataCoverage(values: vec4<f32>) -> f32 {
+  if (uniforms.nodataBand == 0.0) {
+    return 1.0;
+  }
+  return min(values[i32(uniforms.nodataBand) - 1], 1.0);
+}
+`;
+
 export const TILE_SHADER = `
 struct TileUniforms {
   tileTransform: mat4x4<f32>,
@@ -190,6 +218,8 @@ struct TileUniforms {
   texturePixelHeight: f32,
   textureResolution: f32,
   globalAlpha: f32,
+  premultiplied: f32,
+  nodataBand: f32,
   resolution: f32,
   zoom: f32,
   time: f32,
@@ -198,7 +228,7 @@ struct TileUniforms {
 @group(0) @binding(0) var<uniform> uniforms: TileUniforms;
 @group(0) @binding(1) var tileSampler: sampler;
 @group(0) @binding(2) var tileTexture: texture_2d<f32>;
-
+${SAMPLE_TILE_FUNCTION}
 struct VertexOut {
   @builtin(position) position: vec4<f32>,
   @location(0) texCoord: vec2<f32>,
@@ -227,8 +257,13 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
   ) {
     discard;
   }
-  var color = textureSample(tileTexture, tileSampler, in.texCoord);
-  let alpha = color.a * uniforms.transitionAlpha * uniforms.globalAlpha;
+  var color = sampleTile(in.texCoord);
+  let coverage = dataCoverage(color);
+  if (uniforms.nodataBand > 0.0) {
+    color.a = 1.0;
+  }
+  // color pipeline
+  let alpha = color.a * coverage * uniforms.transitionAlpha * uniforms.globalAlpha;
   return vec4(color.rgb * alpha, alpha);
 }
 `;
@@ -243,6 +278,8 @@ struct ReprojUniforms {
   texturePixelWidth: f32,
   texturePixelHeight: f32,
   textureResolution: f32,
+  premultiplied: f32,
+  nodataBand: f32,
   resolution: f32,
   zoom: f32,
   time: f32,
@@ -251,7 +288,7 @@ struct ReprojUniforms {
 @group(0) @binding(0) var<uniform> uniforms: ReprojUniforms;
 @group(0) @binding(1) var tileSampler: sampler;
 @group(0) @binding(2) var tileTexture: texture_2d<f32>;
-
+${SAMPLE_TILE_FUNCTION}
 struct VertexOut {
   @builtin(position) position: vec4<f32>,
   @location(0) texCoord: vec2<f32>,
@@ -277,8 +314,13 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
   ) {
     discard;
   }
-  var color = textureSample(tileTexture, tileSampler, in.texCoord);
-  let alpha = color.a * uniforms.transitionAlpha * uniforms.globalAlpha;
+  var color = sampleTile(in.texCoord);
+  let coverage = dataCoverage(color);
+  if (uniforms.nodataBand > 0.0) {
+    color.a = 1.0;
+  }
+  // color pipeline
+  let alpha = color.a * coverage * uniforms.transitionAlpha * uniforms.globalAlpha;
   return vec4(color.rgb * alpha, alpha);
 }
 `;
@@ -1471,13 +1513,7 @@ export function withTileColorPipeline(
     return result;
   }
   const prefix = functions ? functions + '\n' : '';
-  return (
-    prefix +
-    result.replace(
-      'var color = textureSample(tileTexture, tileSampler, in.texCoord);',
-      `var color = textureSample(tileTexture, tileSampler, in.texCoord);\n  ${fragmentBody}`,
-    )
-  );
+  return prefix + result.replace('// color pipeline', fragmentBody);
 }
 
 /**

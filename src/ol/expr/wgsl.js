@@ -290,7 +290,7 @@ fn getBandValue(texCoord: vec2<f32>, band: f32, xOffset: f32, yOffset: f32) -> f
     xOffset / uniforms.texturePixelWidth,
     yOffset / uniforms.texturePixelHeight
   );
-  let texel = textureSample(tileTexture, tileSampler, uv);
+  let texel = sampleTile(uv);
 ${body}  return 0.0;
 }
 `;
