@@ -3,6 +3,7 @@ import Map from '../../../../../../src/ol/Map.js';
 import TileQueue from '../../../../../../src/ol/TileQueue.js';
 import View from '../../../../../../src/ol/View.js';
 import {createCanvasContext2D} from '../../../../../../src/ol/dom.js';
+import {getForViewAndSize} from '../../../../../../src/ol/extent.js';
 import {VOID} from '../../../../../../src/ol/functions.js';
 import WebGLTileLayer from '../../../../../../src/ol/layer/WebGLTile.js';
 import {get} from '../../../../../../src/ol/proj.js';
@@ -316,6 +317,271 @@ describe('ol/renderer/webgl/TileLayer', function () {
         [sourceKey + '/10,512,512']: true,
       };
       assert.deepEqual(wantedTiles, expected);
+    });
+  });
+
+  describe('lookAhead', () => {
+    const z = 10;
+    let order;
+
+    beforeEach(() => {
+      order = [];
+      const enqueue = frameState.tileQueue.enqueue;
+      frameState.tileQueue.enqueue = function (element) {
+        order.push(element[0].tileCoord.slice(1).join('/'));
+        return enqueue.call(this, element);
+      };
+      tileLayer.set('lookAhead', 64);
+    });
+
+    /**
+     * Render a frame. Tiles are 256 pixels wide, and the viewport of 200 pixels
+     * is inside of tile 512/512 at [0, 0].
+     * @param {Array<number>} offset Pixels from the center of tile 512/512.
+     * @param {Object} [viewState] View state properties to override.
+     * @param {Array<number>} [size] Viewport size.
+     */
+    function render([x, y], viewState, size = [200, 200]) {
+      const resolution = createXYZ().getResolution(z);
+      frameState.size = size;
+      frameState.viewState = {
+        ...frameState.viewState,
+        center: [(128 + x) * resolution, (y - 128) * resolution],
+        resolution,
+        rotation: 0,
+        ...viewState,
+      };
+      frameState.extent = getForViewAndSize(
+        frameState.viewState.center,
+        frameState.viewState.resolution,
+        frameState.viewState.rotation,
+        frameState.size,
+      );
+      order.length = 0;
+      tileLayer.render(frameState, null);
+    }
+
+    const neighbors = [
+      '511/511',
+      '511/512',
+      '511/513',
+      '512/511',
+      '512/513',
+      '513/511',
+      '513/512',
+      '513/513',
+    ];
+
+    it('loads only the tiles in view by default', () => {
+      tileLayer.unset('lookAhead');
+      render([0, 0]);
+      assert.deepEqual(order, ['512/512']);
+    });
+
+    it('loads the tiles around the viewport when the view is at rest', () => {
+      render([0, 0]);
+      assert.strictEqual(order[0], '512/512');
+      assert.deepEqual(order.slice(1).sort(), neighbors);
+    });
+
+    it('loads only the tiles ahead while panning', () => {
+      frameState.viewHints = [0, 1];
+      tileLayer.set('lookAhead', 0.5); // looks ahead, but enqueues nothing
+      render([0, 0]);
+      tileLayer.set('lookAhead', 64);
+      render([10, 0]);
+      assert.deepEqual(order, ['513/512']);
+      render([10, 0]); // the pointer pauses
+      assert.deepEqual(order, []);
+      render([-10, 0]);
+      assert.deepEqual(order, ['511/512']);
+    });
+
+    it('looks at most a viewport ahead along the short side', () => {
+      const size = [1200, 200];
+      tileLayer.set('lookAhead', 0.5);
+      render([0, 0], {}, size);
+      tileLayer.set('lookAhead', 64);
+      render([0, 5], {}, size);
+      const rows = order.map((tile) => Number(tile.split('/')[1]));
+      assert.strictEqual(Math.min(...rows), 511);
+    });
+
+    it('starts with the tiles ahead of the last pan when at rest again', () => {
+      tileLayer.set('lookAhead', 0.5);
+      render([0, -20]);
+      render([0, 0]);
+      tileLayer.set('lookAhead', 64);
+      render([0, 0]);
+      assert.strictEqual(order[0], '512/511');
+      assert.deepEqual(order.slice().sort(), neighbors);
+    });
+
+    it('looks ahead in a rotated viewport', () => {
+      frameState.viewHints = [0, 1];
+      tileLayer.set('lookAhead', 0.5);
+      render([0, 0], {rotation: Math.PI / 2});
+      tileLayer.set('lookAhead', 64);
+      render([10, 0], {rotation: Math.PI / 2});
+      assert.deepEqual(order, ['513/512']);
+    });
+
+    it('does not look ahead while zooming', () => {
+      frameState.viewHints = [0, 1];
+      const resolution = tileLayer.getSource().getTileGrid().getResolution(z);
+      tileLayer.set('lookAhead', 0.5);
+      render([0, 0], {resolution: resolution * 1.1});
+      tileLayer.set('lookAhead', 64);
+      render([0, 0]);
+      assert.deepEqual(order, []);
+    });
+
+    it('stops at the limit of pending tiles', () => {
+      tileLayer.set('lookAhead', 5);
+      render([0, 0]);
+      assert.strictEqual(order.length, 5);
+      assert.strictEqual(renderer.tileRepresentationCache.getCount(), 5);
+      const wanted = frameState.wantedTiles[getUid(tileLayer.getSource())];
+      frameState.wantedTiles = {};
+      render([0, 0]);
+      assert.deepEqual(order, []);
+      assert.deepEqual(
+        frameState.wantedTiles[getUid(tileLayer.getSource())],
+        wanted,
+      );
+    });
+
+    it('leaves loading slots to the tiles in view during an interaction', () => {
+      const size = [700, 200];
+      tileLayer.set('lookAhead', 0.5);
+      render([0, 0], {}, size);
+      assert.strictEqual(order.length, 3);
+      tileLayer.set('lookAhead', 64);
+      frameState.viewHints = [0, 1];
+      render([0, -10], {}, size);
+      assert.strictEqual(order.length, 1); // of 3 tiles ahead
+    });
+
+    it('uses half of the cache at most', () => {
+      renderer.tileRepresentationCache.setSize(8);
+      render([0, 0]);
+      assert.strictEqual(order.length, 4);
+      render([0, 0]);
+      assert.deepEqual(order, []);
+    });
+
+    it('leaves room in the cache for the preloaded tiles', async () => {
+      const cache = renderer.tileRepresentationCache;
+      cache.setSize(16);
+      tileLayer.setPreload(Infinity);
+      for (let i = 0; i < 2; ++i) {
+        render([0, 0]);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      }
+      assert.strictEqual(cache.getCount(), 16);
+    });
+
+    it('does not reload tiles of multiple sources with a small cache', () => {
+      const loader = () => new Uint8Array(4);
+      tileLayer.dispose();
+      tileLayer = new WebGLTileLayer({
+        sources: [
+          new DataTile({loader, tileGrid: createXYZ({tileSize: 512})}),
+          new DataTile({loader}),
+        ],
+        cacheSize: 16,
+        lookAhead: 8,
+      });
+      tileLayer.set('map', map, true);
+      frameState.layerStatesArray = [tileLayer.getLayerState()];
+      render([0, 0], {}, [600, 600]);
+      assert.strictEqual(order.length, 4 + 9);
+      render([0, 0], {}, [600, 600]);
+      assert.deepEqual(order, []);
+    });
+
+    it('does not take a large jump for a pan', () => {
+      frameState.viewHints = [0, 1];
+      render([0, 0]);
+      render([100 * 256, 0]);
+      assert.deepEqual(order, ['612/512']);
+      render([100 * 256 - 10, 0]);
+      assert.deepEqual(order, ['611/512']);
+    });
+
+    it('fades in tiles in view, but not those loaded ahead', async () => {
+      render([0, 0]);
+      frameState.tileQueue.loadMoreTiles(Infinity, Infinity);
+      await vi.waitFor(() => {
+        renderer.tileRepresentationCache.forEach((tileRepresentation) =>
+          assert.isTrue(tileRepresentation.ready),
+        );
+      });
+      const renderTile = vi.spyOn(renderer, 'renderTile');
+      const getAlphas = () => renderTile.mock.calls.map((args) => args.at(-1));
+      render([0, 0]);
+      render([0, 0]);
+      assert.strictEqual(getAlphas().length, 2);
+      assert.isBelow(Math.max(...getAlphas()), 1);
+      renderTile.mockClear();
+      render([256, 0]);
+      assert.deepEqual(getAlphas(), [1]);
+    });
+
+    it('loads the tiles around the viewport after a single view change', async () => {
+      const loader = vi.fn(() => new Uint8Array(256 * 256 * 4));
+      const source = new DataTile({loader});
+      const tileGrid = source.getTileGrid();
+      const target = document.createElement('div');
+      target.style.width = '200px';
+      target.style.height = '200px';
+      document.body.appendChild(target);
+      const map = new Map({
+        target,
+        controls: [],
+        layers: [new WebGLTileLayer({source, lookAhead: 4})],
+        view: new View({
+          center: tileGrid.getTileCoordCenter([5, 16, 16]),
+          resolution: tileGrid.getResolution(5),
+        }),
+      });
+      const rendered = () =>
+        new Promise((resolve) => map.once('rendercomplete', resolve));
+      try {
+        await rendered();
+        assert.strictEqual(loader.mock.calls.length, 9);
+        map.getView().setCenter(tileGrid.getTileCoordCenter([5, 17, 16]));
+        await rendered();
+        assert.strictEqual(loader.mock.calls.length, 12);
+      } finally {
+        disposeMap(map);
+      }
+    });
+
+    it('comes to rest in two maps at different zoom levels', async () => {
+      const layer = new WebGLTileLayer({
+        source: new DataTile({loader: () => new Uint8Array(256 * 256 * 4)}),
+        lookAhead: 4,
+      });
+      const maps = [5, 6].map(
+        (zoom) =>
+          new Map({
+            target: createMapDiv(200, 200),
+            controls: [],
+            layers: [layer],
+            view: new View({center: [0, 0], zoom}),
+          }),
+      );
+      try {
+        await Promise.all(
+          maps.map(
+            (map) =>
+              new Promise((resolve) => map.once('rendercomplete', resolve)),
+          ),
+        );
+      } finally {
+        maps.forEach((map) => disposeMap(map));
+      }
     });
   });
 

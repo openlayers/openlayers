@@ -3,8 +3,11 @@
  */
 import TileRange from '../../TileRange.js';
 import TileState from '../../TileState.js';
+import ViewHint from '../../ViewHint.js';
 import {descending} from '../../array.js';
 import {
+  extend,
+  getForViewAndSize,
   getIntersection,
   getRotatedViewport,
   getWidth,
@@ -263,6 +266,41 @@ class WebGLBaseTileLayerRenderer extends WebGLLayerRenderer {
      * @type {import("../../structs/LRUCache.js").default<import("../../Tile.js").default>|null}
      */
     this.sourceTileCache_ = null;
+
+    /**
+     * Load tiles outside the viewport while fewer tiles than this are queued or
+     * loading. Layers that support this set it before they render a source.
+     * @type {number}
+     */
+    this.lookAhead = 0;
+
+    /**
+     * View state of the last frame that looked ahead.
+     * @private
+     * @type {import("../../View.js").State|null}
+     */
+    this.lookAheadView_ = null;
+
+    /**
+     * Id of the map that `lookAheadView_` belongs to.
+     * @private
+     * @type {string|undefined}
+     */
+    this.lookAheadMapId_ = undefined;
+
+    /**
+     * Recent movement of the view in pixels, the direction to look ahead.
+     * @private
+     * @type {import("../../coordinate.js").Coordinate}
+     */
+    this.lookAheadPan_ = [0, 0];
+
+    /**
+     * Number of tiles that the last deferred preload added to those of its frame.
+     * @private
+     * @type {number}
+     */
+    this.preloadCount_ = 0;
   }
 
   /**
@@ -459,6 +497,195 @@ class WebGLBaseTileLayerRenderer extends WebGLLayerRenderer {
           }
         }
       }
+    }
+  }
+
+  /**
+   * Update the direction to look ahead. A jump by more than the viewport size in
+   * one frame is not a pan, and clears the direction.
+   * @param {import("../../Map.js").FrameState} frameState Frame state.
+   * @private
+   */
+  updateLookAhead_(frameState) {
+    const {mapId, viewState, size} = frameState;
+    const previous = this.lookAheadView_;
+    this.lookAheadView_ = viewState;
+    if (!previous || this.lookAheadMapId_ !== mapId) {
+      this.lookAheadMapId_ = mapId;
+      this.lookAheadPan_ = [0, 0];
+      return;
+    }
+    const {center, resolution} = viewState;
+    if (previous.resolution !== resolution) {
+      return;
+    }
+    const dx = (center[0] - previous.center[0]) / resolution;
+    const dy = (center[1] - previous.center[1]) / resolution;
+    const distance = Math.hypot(dx, dy);
+    const maxSize = Math.max(size[0], size[1]);
+    if (distance > maxSize) {
+      this.lookAheadPan_ = [0, 0];
+      return;
+    }
+    // Older movement fades with distance, not time, so the direction outlasts
+    // a pause between drags and a small move back when a drag ends.
+    const keep = Math.exp((-8 * distance) / maxSize);
+    const pan = this.lookAheadPan_;
+    pan[0] = pan[0] * keep + dx;
+    pan[1] = pan[1] * keep + dy;
+  }
+
+  /**
+   * Enqueue tiles of the rendered zoom level outside the viewport, so they are
+   * ready when the view pans there. First come the tiles up to a viewport ahead
+   * of the last pan, in the order the pan reaches them. Unless the view is animating
+   * or interacting, one tile on each side of the viewport follows. Tiles that were
+   * ready in a frame before they came into view do not fade in.
+   * @param {import("../../Map.js").FrameState} frameState Frame state.
+   * @param {number} z The rendered zoom level.
+   * @param {TileRepresentationLookup} tileRepresentationLookup The lookup of the
+   * frame, after its tiles are drawn.
+   * @private
+   */
+  enqueueLookAheadTiles_(frameState, z, tileRepresentationLookup) {
+    const {viewState, viewHints, size, tileQueue} = frameState;
+    const {center, resolution, rotation} = viewState;
+    // The map renders again when the hints end
+    const moving =
+      viewHints[ViewHint.ANIMATING] || viewHints[ViewHint.INTERACTING];
+    const zooming = moving && this.lookAheadView_?.resolution !== resolution;
+    this.updateLookAhead_(frameState);
+    if (zooming) {
+      return;
+    }
+
+    let maxPending = this.lookAhead;
+    if (moving) {
+      // The map loads at most 8 tiles then, leave some for the tiles in view
+      maxPending = Math.min(maxPending, 4);
+    }
+    const tileSource = this.getLayer().getRenderSource();
+    const tileGrid = tileSource.getTileGridForProjection(viewState.projection);
+    const [tileWidth, tileHeight] = toSize(tileGrid.getTileSize(z)).map(
+      (value) => (value * tileGrid.getResolution(z)) / resolution,
+    );
+
+    // u and v are pixel distances along the sides of the rotated viewport
+    const cos = Math.cos(rotation);
+    const sin = Math.sin(rotation);
+    const tileU = Math.abs(cos) * tileWidth + Math.abs(sin) * tileHeight;
+    const tileV = Math.abs(sin) * tileWidth + Math.abs(cos) * tileHeight;
+
+    const pan = this.lookAheadPan_;
+    const panU = pan[0] * cos + pan[1] * sin;
+    const panV = pan[1] * cos - pan[0] * sin;
+    // Until the viewport has moved by its width or height, or at least a tile
+    const scale =
+      panU || panV
+        ? Math.min(
+            Math.max(size[0], tileU) / Math.abs(panU),
+            Math.max(size[1], tileV) / Math.abs(panV),
+          )
+        : 0;
+    const aheadU = panU * scale;
+    const aheadV = panV * scale;
+
+    // A tile farther than this from the center of the viewport is not in view
+    const maxU = (size[0] + tileU) / 2;
+    const maxV = (size[1] + tileV) / 2;
+
+    const bufferedSize = [size[0] + 2 * tileU, size[1] + 2 * tileV];
+    const extent = getRenderExtent(
+      frameState,
+      extend(
+        getForViewAndSize(center, resolution, rotation, bufferedSize),
+        getForViewAndSize(
+          [
+            center[0] + pan[0] * scale * resolution,
+            center[1] + pan[1] * scale * resolution,
+          ],
+          resolution,
+          rotation,
+          bufferedSize,
+        ),
+      ),
+    );
+
+    const candidates = [];
+    for (const copy of this.getCopies_(frameState, extent, z)) {
+      const range = tileGrid.getTileRangeForExtentAndZ(copy.extent, z);
+      for (let x = range.minX; x <= range.maxX; ++x) {
+        for (let y = range.minY; y <= range.maxY; ++y) {
+          const tileCenter = tileGrid.getTileCoordCenter([z, x, y]);
+          const dx = (tileCenter[0] + copy.offset - center[0]) / resolution;
+          const dy = (tileCenter[1] - center[1]) / resolution;
+          const u = dx * cos + dy * sin;
+          const v = dy * cos - dx * sin;
+          // The part of the way ahead where the tile enters and leaves the view
+          const u1 = (u - maxU) / aheadU;
+          const u2 = (u + maxU) / aheadU;
+          const v1 = (v - maxV) / aheadV;
+          const v2 = (v + maxV) / aheadV;
+          const enter = Math.max(Math.min(u1, u2), Math.min(v1, v2));
+          const leave = Math.min(Math.max(u1, u2), Math.max(v1, v2));
+          if (enter <= 1 && leave > Math.max(enter, 0)) {
+            candidates.push({tileCoord: [z, x, y], order: Math.max(enter, 0)});
+          } else if (
+            !moving &&
+            Math.abs(u) < maxU + tileU &&
+            Math.abs(v) < maxV + tileV
+          ) {
+            candidates.push({tileCoord: [z, x, y], order: 2});
+          }
+        }
+      }
+    }
+    candidates.sort((a, b) => a.order - b.order);
+
+    // Use half of the cache at most, and leave room for the deferred preload:
+    // tiles that expire before they are in view would load again in every frame.
+    const tileRepresentationCache = this.tileRepresentationCache;
+    const cacheSize = tileRepresentationCache.highWaterMark || Infinity;
+    const maxCount = Math.min(cacheSize / 2, cacheSize - this.preloadCount_);
+    // Avoid that enqueueTiles() skips the tiles outside the rotated viewport
+    const unrotatedFrameState = {
+      ...frameState,
+      viewState: {...viewState, rotation: 0},
+    };
+    for (const {tileCoord, order} of candidates) {
+      if (tileRepresentationLookup.tileIds.size >= maxCount) {
+        break;
+      }
+      const tileRepresentation = tileRepresentationCache.peek(
+        getCacheKey(tileSource, tileCoord),
+      );
+      const tile = tileRepresentation?.tile;
+      if (tileQueue.getCount() + tileQueue.getTilesLoading() >= maxPending) {
+        // Tiles that are queued already must still be marked as wanted
+        if (
+          !tile ||
+          (tile.getState() === TileState.IDLE &&
+            !tileQueue.isKeyQueued(tile.getKey()))
+        ) {
+          continue;
+        }
+      }
+      // Tiles in view have order 0, or are in the lookup for another world copy
+      if (
+        order > 0 &&
+        tile &&
+        tileRepresentation?.ready &&
+        !lookupHasTile(tileRepresentationLookup, tile)
+      ) {
+        tile.endTransition(getUid(this));
+      }
+      this.enqueueTiles(
+        unrotatedFrameState,
+        tileGrid.getTileCoordExtent(tileCoord),
+        z,
+        tileRepresentationLookup,
+        0,
+      );
     }
   }
 
@@ -671,6 +898,7 @@ class WebGLBaseTileLayerRenderer extends WebGLLayerRenderer {
         if (!this.getLayer()) {
           return;
         }
+        const count = tileRepresentationLookup.tileIds.size;
         for (const copy of copies) {
           this.enqueueTiles(
             frameState,
@@ -680,7 +908,10 @@ class WebGLBaseTileLayerRenderer extends WebGLLayerRenderer {
             preload - 1,
           );
         }
+        this.preloadCount_ = tileRepresentationLookup.tileIds.size - count;
       }, 0);
+    } else {
+      this.preloadCount_ = 0;
     }
 
     /**
@@ -851,6 +1082,10 @@ class WebGLBaseTileLayerRenderer extends WebGLLayerRenderer {
     );
 
     const canvas = this.helper.getCanvas();
+
+    if (this.lookAhead > 0) {
+      this.enqueueLookAheadTiles_(frameState, z, tileRepresentationLookup);
+    }
 
     const tileRepresentationCache = this.tileRepresentationCache;
     tileRepresentationCache.expireCache();
