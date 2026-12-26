@@ -302,7 +302,7 @@ void main(void) {
   gl_FragColor = vec4(0.3137254901960784, 0.0, 1.0, 1.0);
   gl_FragColor.rgb *= gl_FragColor.a;
   if (u_hitDetection > 0) {
-    if (gl_FragColor.a < 0.05) { discard; };
+    if (gl_FragColor.a < 0.002) { discard; };
     gl_FragColor = v_hitColor;
   }
 }`,
@@ -341,7 +341,7 @@ void main(void) {
   gl_FragColor = vec4(1.0, 1.0, 1.0, 1.0);
   gl_FragColor.rgb *= gl_FragColor.a;
   if (u_hitDetection > 0) {
-    if (gl_FragColor.a < 0.05) { discard; };
+    if (gl_FragColor.a < 0.002) { discard; };
     gl_FragColor = v_hitColor;
   }
 }`,
@@ -660,7 +660,7 @@ void main(void) {
   gl_FragColor.a *= u_globalAlpha;
   gl_FragColor.rgb *= gl_FragColor.a;
   if (u_hitDetection > 0) {
-    if (gl_FragColor.a < 0.1) { discard; };
+    if (gl_FragColor.a < 0.002) { discard; };
     gl_FragColor = v_hitColor;
   }
 }`,
@@ -807,7 +807,7 @@ void main(void) {
   gl_FragColor.a *= u_globalAlpha;
   gl_FragColor.rgb *= gl_FragColor.a;
   if (u_hitDetection > 0) {
-    if (gl_FragColor.a < 0.1) { discard; };
+    if (gl_FragColor.a < 0.002) { discard; };
     gl_FragColor = v_hitColor;
   }
 }`,
