@@ -400,6 +400,45 @@ describe('ol/layer/WebGPUTile', () => {
     assert.deepEqual(pixels[50 * 100 + 77], [0, 0, 0, 0]);
   });
 
+  it('reprojects precisely at high zoom levels', async function () {
+    if (!WEBGPU) {
+      this.skip();
+    }
+    const red = [255, 0, 0, 255];
+    const green = [0, 255, 0, 255];
+    const center = [18000000.37, 0];
+    const resolution = 0.3;
+    const degreesPerMeter = 180 / 20037508.342789244;
+    const x = (center[0] + 3 * resolution) * degreesPerMeter;
+    const sourceResolution = resolution * degreesPerMeter;
+    const size = 128 * sourceResolution;
+    const layer = new TileLayer({
+      source: new DataTile({
+        loader: () =>
+          new Uint8Array(256 * 256 * 4).map(
+            (_, i) => (Math.floor(i / 4) % 256 < 128 ? red : green)[i % 4],
+          ),
+        projection: 'EPSG:4326',
+        tileGrid: new TileGrid({
+          extent: [x - size, -size, x + size, size],
+          resolutions: [sourceResolution],
+        }),
+        transition: 0,
+      }),
+    });
+    const map = new Map({
+      target: createMapDiv(100, 100),
+      pixelRatio: 1,
+      layers: [layer],
+      view: new View({center, resolution}),
+    });
+    await new Promise((resolve) => map.once('rendercomplete', resolve));
+    const pixels = readPixels(map);
+    assert.deepEqual(pixels[50 * 100 + 51], red);
+    assert.deepEqual(pixels[50 * 100 + 54], green);
+    disposeMap(map);
+  });
+
   it('finds cached parent tiles when the target zoom is not ready', () => {
     const source = new XYZ({
       url: 'https://example.com/{z}/{x}/{y}.png',

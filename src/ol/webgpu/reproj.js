@@ -471,7 +471,7 @@ const MAX_TARGET_WORLDS = 64;
  * @param {number} [samples] Samples per axis.
  * @param {import("../transform.js").Transform|null} [sourceMatrix] Matrix from source projection to tile grid coordinates.
  * @param {import("../extent.js").Extent|null} [clipExtent] Part of the grid to mesh, in the same coordinates as `sourceExtent`.
- * @return {{vertices: Float32Array, indices: Uint32Array}|null} Mesh or null if projection failed.
+ * @return {{vertices: Float64Array, indices: Uint32Array}|null} Mesh or null if projection failed.
  */
 export function buildReprojMesh(
   sourceExtent,
@@ -780,7 +780,7 @@ export function buildReprojMesh(
     return null;
   }
   return {
-    vertices: Float32Array.from(vertexData),
+    vertices: Float64Array.from(vertexData),
     indices: Uint32Array.from(indexList),
   };
 }

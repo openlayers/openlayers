@@ -51,6 +51,7 @@ import {
   DEFAULT_REPROJ_SAMPLES,
   estimateSourceExtent,
   getSourceMatrix,
+  localCoordinateToPixel,
   needsReprojection,
   projectionMatrixFromFrame,
   reprojMeshCacheKey,
@@ -448,7 +449,7 @@ class WebGPUTileLayerRenderer extends WebGPULayerRenderer {
 
     /**
      * @private
-     * @type {import("../../structs/LRUCache.js").default<{vertexBuffer: GPUBuffer, indexBuffer: GPUBuffer, indexCount: number}>}
+     * @type {import("../../structs/LRUCache.js").default<{origin: import("../../coordinate.js").Coordinate, vertexBuffer: GPUBuffer, indexBuffer: GPUBuffer, indexCount: number}>}
      */
     this.reprojMeshes_ = new LRUCache(REPROJ_MESH_CACHE_SIZE);
 
@@ -469,6 +470,12 @@ class WebGPUTileLayerRenderer extends WebGPULayerRenderer {
      * @type {Float32Array}
      */
     this.projMat_ = new Float32Array(16);
+
+    /**
+     * @private
+     * @type {import("../../transform.js").Transform}
+     */
+    this.meshTransform_ = createTransform();
 
     /**
      * Identity-based 4x4 used by {@link module:ol/vec/mat4.fromTransform}.
@@ -1950,9 +1957,18 @@ class WebGPUTileLayerRenderer extends WebGPULayerRenderer {
       if (!built || built.indices.length === 0) {
         return;
       }
+      // Relative to a vertex, because 32 bit are not enough for map coordinates.
+      const first = built.indices[0] * 4;
+      const origin = [built.vertices[first], built.vertices[first + 1]];
+      const vertices = new Float32Array(built.vertices);
+      for (let i = 0; i < vertices.length; i += 4) {
+        vertices[i] = built.vertices[i] - origin[0];
+        vertices[i + 1] = built.vertices[i + 1] - origin[1];
+      }
       mesh = {
+        origin,
         vertexBuffer: helper.createBuffer(
-          built.vertices,
+          vertices,
           GPUBufferUsage.VERTEX | GPUBufferUsage.COPY_DST,
         ),
         indexBuffer: helper.createBuffer(
@@ -1965,15 +1981,26 @@ class WebGPUTileLayerRenderer extends WebGPULayerRenderer {
     }
     ++this.meshesThisFrame_;
 
+    const [originX, originY] = mesh.origin;
     projectionMatrixFromFrame(
       frameState,
-      frameState.coordinateToPixelTransform,
+      localCoordinateToPixel(
+        frameState.coordinateToPixelTransform,
+        originX,
+        originY,
+        1,
+        1,
+        this.meshTransform_,
+      ),
       this.projMat_,
     );
     const data = this.uniformData_;
     data.fill(0);
     data.set(this.projMat_, 0);
-    data.set(extent, 16);
+    data[16] = extent[0] - originX;
+    data[17] = extent[1] - originY;
+    data[18] = extent[2] - originX;
+    data[19] = extent[3] - originY;
     data[20] = Math.max(depth, 0);
     data[21] = alpha;
     // Layer opacity is applied by the canvas element, once, after every draw.
