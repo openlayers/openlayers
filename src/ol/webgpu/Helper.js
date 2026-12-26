@@ -39,7 +39,6 @@ import {
  * @property {GPUTextureView|null} colorView Current color view.
  * @property {GPUTexture|null} depthTexture Depth texture.
  * @property {boolean} cleared Whether this frame's color target has been cleared.
- * @property {boolean} depthCleared Whether this frame's depth target has been cleared.
  * @property {GPUTextureFormat} format Canvas format.
  */
 
@@ -142,7 +141,6 @@ function acquireCanvas(key, device, format) {
       colorView: null,
       depthTexture: null,
       cleared: false,
-      depthCleared: false,
       format,
     };
     canvasCache[key] = item;
@@ -510,7 +508,6 @@ class WebGPUHelper extends Disposable {
       if (item.depthTexture) {
         item.depthTexture.destroy();
         item.depthTexture = null;
-        item.depthCleared = false;
       }
     }
 
@@ -519,7 +516,6 @@ class WebGPUHelper extends Disposable {
       item.encoder = this.device_.createCommandEncoder();
       item.colorView = item.context.getCurrentTexture().createView();
       item.cleared = false;
-      item.depthCleared = false;
     } else if (!item.encoder) {
       // Additional pass this frame (shared canvas or declutter) after an
       // earlier submit. Reuse the current swap-chain texture.
@@ -535,7 +531,6 @@ class WebGPUHelper extends Disposable {
         format: 'depth24plus',
         usage: GPUTextureUsage.RENDER_ATTACHMENT,
       });
-      item.depthCleared = false;
     } else if (
       enableDepth &&
       item.depthTexture &&
@@ -548,19 +543,12 @@ class WebGPUHelper extends Disposable {
         format: 'depth24plus',
         usage: GPUTextureUsage.RENDER_ATTACHMENT,
       });
-      item.depthCleared = false;
     }
 
     const loadOp = /** @type {GPULoadOp} */ (item.cleared ? 'load' : 'clear');
     item.cleared = true;
     if (loadOp === 'load' && clearColor) {
       this.drawBackground_(clearColor);
-    }
-    const depthLoadOp = /** @type {GPULoadOp} */ (
-      item.depthCleared ? 'load' : 'clear'
-    );
-    if (enableDepth) {
-      item.depthCleared = true;
     }
 
     /** @type {GPURenderPassColorAttachment} */
@@ -583,11 +571,12 @@ class WebGPUHelper extends Disposable {
       colorAttachments: [colorAttachment],
     };
     if (enableDepth && item.depthTexture) {
+      // Depth only orders the tiles within a layer.
       passDescriptor.depthStencilAttachment = {
         view: item.depthTexture.createView(),
         depthClearValue: 1,
-        depthLoadOp,
-        depthStoreOp: 'store',
+        depthLoadOp: 'clear',
+        depthStoreOp: 'discard',
       };
     }
 

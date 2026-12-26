@@ -54,18 +54,15 @@ describe('ol/layer/WebGPUTile', () => {
   });
 
   /**
-   * @param {TileLayer} layer Layer.
-   * @return {Promise<Array<Array<number>>>} Colors of the translucent pixels.
+   * @param {Array<TileLayer>} layers Layers.
+   * @return {Promise<Array<Array<number>>>} Color and alpha of all pixels.
    */
-  async function getTranslucentColors(layer) {
-    const target = document.createElement('div');
-    target.style.width = '100px';
-    target.style.height = '100px';
-    document.body.appendChild(target);
+  async function getPixels(layers) {
+    const target = createMapDiv(100, 100);
     const map = new Map({
       target,
       pixelRatio: 1,
-      layers: [layer],
+      layers,
       view: new View({center: [0, 0], zoom: 2}),
     });
     await new Promise((resolve) => map.once('rendercomplete', resolve));
@@ -73,16 +70,47 @@ describe('ol/layer/WebGPUTile', () => {
     map.renderSync();
     const context = document.createElement('canvas').getContext('2d');
     context.drawImage(target.querySelector('.ol-layers canvas'), 0, 0);
-    const pixels = context.getImageData(0, 0, 100, 100).data;
-    const colors = [];
-    for (let i = 0; i < pixels.length; i += 4) {
-      if (pixels[i + 3] > 20 && pixels[i + 3] < 235) {
-        colors.push(Array.from(pixels.slice(i, i + 3)));
-      }
+    const data = context.getImageData(0, 0, 100, 100).data;
+    const pixels = [];
+    for (let i = 0; i < data.length; i += 4) {
+      pixels.push(Array.from(data.slice(i, i + 4)));
     }
     disposeMap(map);
-    return colors;
+    return pixels;
   }
+
+  /**
+   * @param {TileLayer} layer Layer.
+   * @return {Promise<Array<Array<number>>>} Colors of the translucent pixels.
+   */
+  async function getTranslucentColors(layer) {
+    const pixels = await getPixels([layer]);
+    return pixels
+      .filter(([, , , alpha]) => alpha > 20 && alpha < 235)
+      .map((pixel) => pixel.slice(0, 3));
+  }
+
+  it('draws a layer over a lower one with a higher tile zoom level', async function () {
+    if (!WEBGPU) {
+      this.skip();
+    }
+    const createLayer = (color, maxZoom) =>
+      new TileLayer({
+        source: new DataTile({
+          loader: () =>
+            new Uint8Array(256 * 256 * 4).map((_, i) => color[i % 4]),
+          maxZoom,
+          transition: 0,
+        }),
+      });
+    const pixels = await getPixels([
+      createLayer([255, 0, 0, 255], 2),
+      createLayer([0, 255, 0, 255], 0),
+    ]);
+    for (const pixel of pixels) {
+      assert.deepEqual(pixel, [0, 255, 0, 255]);
+    }
+  });
 
   it('does not darken the edges of enlarged transparent tiles', async function () {
     if (!WEBGPU) {
