@@ -1965,7 +1965,7 @@ class WebGPUTileLayerRenderer extends WebGPULayerRenderer {
       resources.viewTexture !== texture ||
       resources.styleGeneration !== this.styleGeneration_
     ) {
-      resources.view = texture.createView();
+      resources.view = texture.createView({dimension: '2d-array'});
       resources.viewTexture = texture;
       resources.styleGeneration = this.styleGeneration_;
       resources.groups.clear();

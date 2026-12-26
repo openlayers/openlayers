@@ -34,31 +34,34 @@ export function readImagePixel(image, col, row) {
 }
 
 /**
- * Pack 3 or more source bands into RGBA. One- and two-band tiles are uploaded
- * in `r*` and `rg*` formats instead. Missing color channels stay 0 and a
- * missing alpha channel is opaque.
+ * Pack source bands into RGBA layers with 4 bands each. One- and two-band tiles
+ * are uploaded in `r*` and `rg*` formats instead. Three bands get an opaque
+ * alpha channel, and unused channels of the last layer stay 0.
  * @param {Uint8Array|Uint8ClampedArray|Float32Array} array Interleaved samples.
  * @param {number} width Width.
  * @param {number} height Height.
  * @param {number} bands Source band count.
- * @return {Uint8Array|Uint8ClampedArray|Float32Array} RGBA samples.
+ * @param {number} nodataBand The 1-based band that is 0 where there is no data, or 0 for none.
+ * @return {Uint8Array|Uint8ClampedArray|Float32Array} RGBA samples, with all bands 0 where there is no data.
  */
-function expandToRgba(array, width, height, bands) {
-  if (bands === 4) {
-    return array;
-  }
-  const out = allocateLike(array, width * height * 4);
-  const alpha = array instanceof Float32Array ? 1 : 255;
+function expandToRgba(array, width, height, bands, nodataBand) {
   const pixels = width * height;
-  const used = Math.min(bands, 4);
+  const out = allocateLike(array, pixels * 4 * Math.ceil(bands / 4));
+  const alpha = array instanceof Float32Array ? 1 : 255;
   for (let i = 0; i < pixels; ++i) {
     const src = i * bands;
-    const dst = i * 4;
-    for (let b = 0; b < used; ++b) {
-      out[dst + b] = array[src + b];
+    if (nodataBand > 0 && array[src + nodataBand - 1] === 0) {
+      continue;
     }
-    if (used < 4) {
-      out[dst + 3] = alpha;
+    for (let first = 0; first < bands; first += 4) {
+      const dst = first * pixels + i * 4;
+      const used = Math.min(bands - first, 4);
+      for (let b = 0; b < used; ++b) {
+        out[dst + b] = array[src + first + b];
+      }
+    }
+    if (bands === 3) {
+      out[i * 4 + 3] = alpha;
     }
   }
   return out;
@@ -148,20 +151,22 @@ function allocateLike(data, length) {
  * @property {Uint8Array|Uint8ClampedArray|Float32Array} data Samples to upload.
  * @property {'r8unorm'|'rg8unorm'|'rgba8unorm'|'r32float'|'rg32float'|'rgba32float'} format Texture format.
  * @property {number} bytesPerPixel Bytes per stored pixel.
+ * @property {number} layers Number of texture layers.
  * @property {boolean} unfilterable True when the format cannot be sampled with a sampler.
  */
 
 /**
  * One- and two-band tiles stay in `r*` and `rg*` formats. Sampled as vec4
  * they match an RGBA expansion (missing channels 0, alpha 1). Three or more
- * bands still use RGBA; WebGPU has no three-channel format.
+ * bands use RGBA layers; WebGPU has no three-channel format.
  * @param {Uint8Array|Uint8ClampedArray|Float32Array} array Interleaved samples.
  * @param {number} width Width.
  * @param {number} height Height.
  * @param {number} bands Source band count.
+ * @param {number} [nodataBand] The 1-based band that is 0 where there is no data. Set to clear all bands there.
  * @return {PackedTile} Upload description.
  */
-export function packTileSamples(array, width, height, bands) {
+export function packTileSamples(array, width, height, bands, nodataBand = 0) {
   const floatData = array instanceof Float32Array;
   const narrow = bands === 1 || bands === 2;
   const storedBands = narrow ? bands : 4;
@@ -174,10 +179,21 @@ export function packTileSamples(array, width, height, bands) {
   } else {
     format = floatData ? 'rgba32float' : 'rgba8unorm';
   }
+  let data = array;
+  if (!narrow && bands !== 4) {
+    data = expandToRgba(array, width, height, bands, nodataBand);
+  } else if (nodataBand > 0 && bands > 1) {
+    data = clearNodata(
+      /** @type {Uint8Array} */ (array),
+      storedBands,
+      nodataBand,
+    );
+  }
   return {
-    data: narrow ? array : expandToRgba(array, width, height, bands),
+    data,
     format,
     bytesPerPixel: (floatData ? 4 : 1) * storedBands,
+    layers: Math.ceil(bands / 4),
     unfilterable: floatData,
   };
 }
@@ -242,8 +258,7 @@ class TileTexture extends EventTarget {
      * The 1-based band that is 0 where there is no data, or 0 for none.
      * @type {number}
      */
-    this.nodataBand =
-      (options.nodataBand ?? 0) <= 4 ? options.nodataBand || 0 : 0;
+    this.nodataBand = options.nodataBand || 0;
 
     /**
      * Whether the texture is sampled with linear filtering, from the tile.
@@ -392,32 +407,34 @@ class TileTexture extends EventTarget {
       pixels > 0 && array.length % pixels === 0 ? array.length / pixels : 4;
     this.bandCount = bands;
     this.premultiplied = byteData && this.nodataBand > 0;
-    const packed = packTileSamples(array, size[0], size[1], bands);
-    const uploaded = padRows(
-      this.premultiplied && packed.bytesPerPixel > 1
-        ? clearNodata(
-            /** @type {Uint8Array} */ (packed.data),
-            packed.bytesPerPixel,
-            this.nodataBand,
-          )
-        : packed.data,
+    const packed = packTileSamples(
+      array,
       size[0],
       size[1],
+      bands,
+      this.premultiplied ? this.nodataBand : 0,
+    );
+    const uploaded = padRows(
+      packed.data,
+      size[0],
+      size[1] * packed.layers,
       packed.bytesPerPixel,
     );
     const texture = helper.getDevice().createTexture({
-      size: [size[0], size[1]],
+      size: [size[0], size[1], packed.layers],
       format: packed.format,
       usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
     });
-    helper
-      .getDevice()
-      .queue.writeTexture(
-        {texture},
-        uploaded.data,
-        {bytesPerRow: uploaded.bytesPerRow, rowsPerImage: size[1]},
-        {width: size[0], height: size[1]},
-      );
+    helper.getDevice().queue.writeTexture(
+      {texture},
+      uploaded.data,
+      {bytesPerRow: uploaded.bytesPerRow, rowsPerImage: size[1]},
+      {
+        width: size[0],
+        height: size[1],
+        depthOrArrayLayers: packed.layers,
+      },
+    );
     this.texture = texture;
     this.unfilterable = packed.unfilterable;
     this.ready = true;

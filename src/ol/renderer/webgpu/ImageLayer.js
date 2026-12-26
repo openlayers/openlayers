@@ -321,7 +321,7 @@ class WebGPUImageLayerRenderer extends WebGPULayerRenderer {
             ? helper.getLinearSampler()
             : helper.getNearestSampler(),
         },
-        {binding: 2, resource: texture.createView()},
+        {binding: 2, resource: texture.createView({dimension: '2d-array'})},
       ],
     });
     return copy;

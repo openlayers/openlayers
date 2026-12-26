@@ -229,6 +229,36 @@ describe('ol/layer/WebGPUTile', () => {
     }
   });
 
+  it('renders data tiles with more than four bands', async function () {
+    if (!WEBGPU) {
+      this.skip();
+    }
+    const valid = [50, 0, 0, 0, 200, 255];
+    const masked = [250, 0, 0, 0, 100, 0];
+    const data = new Uint8Array(256 * 256 * 6).map(
+      (_, i) => (Math.floor(i / 6) % 256 < 128 ? valid : masked)[i % 6],
+    );
+    const source = new DataTile({
+      loader: () => data,
+      bandCount: 6,
+      interpolate: true,
+      maxZoom: 0,
+      transition: 0,
+    });
+    source.nodataBandIndex = 6;
+    const colors = await getTranslucentColors(
+      new TileLayer({
+        source,
+        style: {color: ['array', ['band', 1], ['band', 5], 0, 1]},
+      }),
+    );
+    assert.isAbove(colors.length, 0);
+    for (const [red, green] of colors) {
+      assert.closeTo(red, 50, 5);
+      assert.closeTo(green, 200, 5);
+    }
+  });
+
   it('renders data tiles with one band and nodata in gray', async function () {
     if (!WEBGPU) {
       this.skip();

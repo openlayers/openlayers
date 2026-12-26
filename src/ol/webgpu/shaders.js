@@ -182,29 +182,41 @@ fn offsetFill(clip: vec4<f32>, extrusion: vec2<f32>) -> vec4<f32> {
 
 /**
  * Samples a tile or image. Styles expect values that are not premultiplied.
+ * Each texture layer holds four bands.
  */
 const SAMPLE_TILE_FUNCTION = `
-fn sampleTile(texCoord: vec2<f32>) -> vec4<f32> {
-  let texel = textureSample(tileTexture, tileSampler, texCoord);
+fn sampleTile(texCoord: vec2<f32>, layer: i32) -> vec4<f32> {
+  let texel = textureSample(tileTexture, tileSampler, texCoord, layer);
   if (uniforms.premultiplied == 0.0) {
     return texel;
   }
-  let alphaIndex = select(3, i32(uniforms.nodataBand) - 1, uniforms.nodataBand > 0.0);
-  let alpha = texel[alphaIndex];
+  let alphaBand = select(3, i32(uniforms.nodataBand) - 1, uniforms.nodataBand > 0.0);
+  let alphaLayer = alphaBand / 4;
+  var alpha = texel[alphaBand % 4];
+  if (alphaLayer > 0) {
+    alpha = textureSample(tileTexture, tileSampler, texCoord, alphaLayer)[alphaBand % 4];
+  }
   if (alpha == 0.0) {
     return texel;
   }
   var values = texel / alpha;
-  values[alphaIndex] = alpha;
+  if (layer == alphaLayer) {
+    values[alphaBand % 4] = alpha;
+  }
   return values;
 }
 
 // How much of the sample is covered by valid data.
-fn dataCoverage(values: vec4<f32>) -> f32 {
+fn dataCoverage(texCoord: vec2<f32>, values: vec4<f32>) -> f32 {
   if (uniforms.nodataBand == 0.0) {
     return 1.0;
   }
-  return min(values[i32(uniforms.nodataBand) - 1], 1.0);
+  let band = i32(uniforms.nodataBand) - 1;
+  var coverage = values[band % 4];
+  if (band > 3) {
+    coverage = textureSample(tileTexture, tileSampler, texCoord, band / 4)[band % 4];
+  }
+  return min(coverage, 1.0);
 }
 
 // One band is gray, two are gray and alpha.
@@ -238,7 +250,7 @@ struct TileUniforms {
 
 @group(0) @binding(0) var<uniform> uniforms: TileUniforms;
 @group(0) @binding(1) var tileSampler: sampler;
-@group(0) @binding(2) var tileTexture: texture_2d<f32>;
+@group(0) @binding(2) var tileTexture: texture_2d_array<f32>;
 ${SAMPLE_TILE_FUNCTION}
 struct VertexOut {
   @builtin(position) position: vec4<f32>,
@@ -268,8 +280,8 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
   ) {
     discard;
   }
-  var color = sampleTile(in.texCoord);
-  let coverage = dataCoverage(color);
+  var color = sampleTile(in.texCoord, 0);
+  let coverage = dataCoverage(in.texCoord, color);
   color = toColor(color);
   // color pipeline
   let alpha = color.a * coverage * uniforms.transitionAlpha * uniforms.globalAlpha;
@@ -297,7 +309,7 @@ struct ReprojUniforms {
 
 @group(0) @binding(0) var<uniform> uniforms: ReprojUniforms;
 @group(0) @binding(1) var tileSampler: sampler;
-@group(0) @binding(2) var tileTexture: texture_2d<f32>;
+@group(0) @binding(2) var tileTexture: texture_2d_array<f32>;
 ${SAMPLE_TILE_FUNCTION}
 struct VertexOut {
   @builtin(position) position: vec4<f32>,
@@ -324,8 +336,8 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
   ) {
     discard;
   }
-  var color = sampleTile(in.texCoord);
-  let coverage = dataCoverage(color);
+  var color = sampleTile(in.texCoord, 0);
+  let coverage = dataCoverage(in.texCoord, color);
   color = toColor(color);
   // color pipeline
   let alpha = color.a * coverage * uniforms.transitionAlpha * uniforms.globalAlpha;
@@ -1535,10 +1547,10 @@ export function withTileColorPipeline(
  */
 export function withUnfilterableTileSampling(shader) {
   return (
-    `fn sampleTileUnfilterable(uv: vec2<f32>) -> vec4<f32> {
+    `fn sampleTileUnfilterable(uv: vec2<f32>, layer: i32) -> vec4<f32> {
   let size = vec2<f32>(textureDimensions(tileTexture, 0));
   let coord = vec2<i32>(clamp(uv * size, vec2<f32>(0.0), size - vec2<f32>(1.0)));
-  return textureLoad(tileTexture, coord, 0);
+  return textureLoad(tileTexture, coord, layer, 0);
 }
 ` +
     shader

@@ -103,7 +103,6 @@ export function uniformNameForVariable(variableName) {
  * @property {Map<string, ValueType>} variables Variables.
  * @property {Map<string, ValueType>} properties Properties.
  * @property {Object<string, string>} functions Helper functions.
- * @property {number} [bandCount] Band count.
  * @property {boolean} featureId Feature id used.
  * @property {boolean} geometryType Geometry type used.
  * @property {import('../style/flat.js').StyleVariables} [inputVariables] Style variables.
@@ -144,7 +143,6 @@ export function newCompilationContext(inputVariables) {
     variables: new Map(),
     properties: new Map(),
     functions: {},
-    bandCount: 4,
     featureId: false,
     geometryType: false,
     inputVariables,
@@ -278,20 +276,16 @@ const compilers = {
   }),
   [Ops.Band]: createCompiler(([band, xOffset, yOffset], context) => {
     if (!context.functions.getBandValue) {
-      const bandCount = context.bandCount || 4;
-      let body = '';
-      for (let i = 0; i < bandCount; i++) {
-        const channel = ['r', 'g', 'b', 'a'][i % 4];
-        body += `  if (band == ${numberToWgsl(i + 1)}) { return texel.${channel}; }\n`;
-      }
       context.functions.getBandValue = `
 fn getBandValue(texCoord: vec2<f32>, band: f32, xOffset: f32, yOffset: f32) -> f32 {
   let uv = texCoord + vec2<f32>(
     xOffset / uniforms.texturePixelWidth,
     yOffset / uniforms.texturePixelHeight
   );
-  let texel = sampleTile(uv);
-${body}  return 0.0;
+  let index = i32(band) - 1;
+  let layer = index / 4;
+  let texel = sampleTile(uv, layer);
+  return select(0.0, texel[index % 4], layer < i32(textureNumLayers(tileTexture)));
 }
 `;
     }
@@ -431,12 +425,10 @@ export function expressionToWgsl(
  * Build a tile fragment-shader color pipeline (color + adjustments).
  *
  * @param {TileStyle} [style] Style.
- * @param {number} [bandCount] Band count.
  * @return {{fragmentBody: string, functions: string, context: CompilationContext}} WGSL pieces.
  */
-export function compileTileColorPipeline(style, bandCount = 4) {
+export function compileTileColorPipeline(style) {
   const context = newCompilationContext(style?.variables);
-  context.bandCount = bandCount;
   context.lets = new Map();
   const pipeline = [];
   if (style?.color !== undefined) {

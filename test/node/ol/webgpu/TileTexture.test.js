@@ -56,4 +56,19 @@ describe('packTileSamples', () => {
     assert.strictEqual(packed.bytesPerPixel, 16);
     assert.strictEqual(packed.unfilterable, true);
   });
+
+  it('packs more than four bands into layers', () => {
+    const packed = packTileSamples(
+      new Uint8Array([1, 2, 3, 4, 5, 255, 6, 7, 8, 9, 10, 0]),
+      2,
+      1,
+      6,
+      6,
+    );
+    assert.deepEqual(
+      Array.from(packed.data),
+      [1, 2, 3, 4, 0, 0, 0, 0, 5, 255, 0, 0, 0, 0, 0, 0],
+    );
+    assert.strictEqual(packed.layers, 2);
+  });
 });
