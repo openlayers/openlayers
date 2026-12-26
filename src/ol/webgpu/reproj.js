@@ -78,17 +78,27 @@ export function reprojMeshSamples(levelsCoarser) {
  * Cache identity for a GPU reprojection mesh. The target (view) projection
  * must be part of the key so a CRS change does not reuse vertices built for
  * a previous view projection, and the sample count because a tile standing in
- * for finer ones is meshed more densely.
+ * for finer ones is meshed more densely. The same tile coordinate covers a
+ * different extent in another tile grid.
  *
  * @param {import("../tilecoord.js").TileCoord} tileCoord Tile coord.
+ * @param {import("../tilegrid/TileGrid.js").default} tileGrid Tile grid.
  * @param {import("../proj/Projection.js").default} sourceProj Source projection.
  * @param {import("../proj/Projection.js").default} targetProj Target projection.
  * @param {number} [samples] Samples per axis.
  * @return {string} Key.
  */
-export function reprojMeshCacheKey(tileCoord, sourceProj, targetProj, samples) {
+export function reprojMeshCacheKey(
+  tileCoord,
+  tileGrid,
+  sourceProj,
+  targetProj,
+  samples,
+) {
   return (
     getTileCoordKey(tileCoord) +
+    '/' +
+    getUid(tileGrid) +
     '/' +
     getUid(sourceProj) +
     '/' +

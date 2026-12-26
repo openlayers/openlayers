@@ -118,13 +118,14 @@ describe('ol/webgpu/reproj', () => {
     const mercator = /** @type {*} */ (getProjection('EPSG:3857'));
     const geographic = /** @type {*} */ (getProjection('EPSG:4326'));
     const tileCoord = [2, 6, 2];
+    const tileGrid = createXYZ();
     assert.notStrictEqual(
-      reprojMeshCacheKey(tileCoord, source, mercator),
-      reprojMeshCacheKey(tileCoord, source, geographic),
+      reprojMeshCacheKey(tileCoord, tileGrid, source, mercator),
+      reprojMeshCacheKey(tileCoord, tileGrid, source, geographic),
     );
     assert.strictEqual(
-      reprojMeshCacheKey(tileCoord, source, mercator),
-      reprojMeshCacheKey(tileCoord, source, mercator),
+      reprojMeshCacheKey(tileCoord, tileGrid, source, mercator),
+      reprojMeshCacheKey(tileCoord, tileGrid, source, mercator),
     );
   });
 

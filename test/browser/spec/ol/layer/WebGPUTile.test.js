@@ -353,6 +353,33 @@ describe('ol/layer/WebGPUTile', () => {
     disposeMap(map);
   });
 
+  it('reprojects sources with different tile grids', async function () {
+    if (!WEBGPU) {
+      this.skip();
+    }
+    const red = [255, 0, 0, 255];
+    const green = [0, 255, 0, 255];
+    const sources = [
+      [red, 64],
+      [green, 5],
+    ].map(
+      ([color, size]) =>
+        new DataTile({
+          loader: () =>
+            new Uint8Array(256 * 256 * 4).map((_, i) => color[i % 4]),
+          projection: 'EPSG:4326',
+          tileGrid: new TileGrid({
+            extent: [-size, -size, size, size],
+            resolutions: [size / 128],
+          }),
+          transition: 0,
+        }),
+    );
+    const pixels = await getPixels([new TileLayer({sources})]);
+    assert.deepEqual(pixels[0], red);
+    assert.deepEqual(pixels[50 * 100 + 50], green);
+  });
+
   it('finds cached parent tiles when the target zoom is not ready', () => {
     const source = new XYZ({
       url: 'https://example.com/{z}/{x}/{y}.png',

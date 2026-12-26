@@ -1045,6 +1045,7 @@ class WebGPUTileLayerRenderer extends WebGPULayerRenderer {
     helper.prepareDraw(frameState, true, this.getClearColor(frameState));
     const pass = helper.getRenderPass();
     const count = prepared.length;
+    this.meshesThisFrame_ = 0;
     for (let i = 0; i < count; ++i) {
       if (count > 1) {
         // Draw each source over the previous ones.
@@ -1361,7 +1362,6 @@ class WebGPUTileLayerRenderer extends WebGPULayerRenderer {
     const zs = Object.keys(representationsByZ).map(Number).sort(descending);
     const finestZ = zs.length ? Math.max(zs[0], z) : z;
     this.meshRefineBudget_ = REPROJ_MESH_REFINES_PER_FRAME;
-    this.meshesThisFrame_ = 0;
 
     for (let j = 0, jj = zs.length; j < jj; ++j) {
       const tileZ = zs[j];
@@ -1902,6 +1902,7 @@ class WebGPUTileLayerRenderer extends WebGPULayerRenderer {
     let samples = reprojMeshSamples(finestZ - tileCoord[0]);
     let meshKey = reprojMeshCacheKey(
       tileCoord,
+      tileGrid,
       sourceProj,
       targetProj,
       samples,
@@ -1917,7 +1918,12 @@ class WebGPUTileLayerRenderer extends WebGPULayerRenderer {
         // one frame, draw at the ordinary spacing and refine on a later frame;
         // the seam that leaves lasts a frame or two.
         samples = DEFAULT_REPROJ_SAMPLES;
-        meshKey = reprojMeshCacheKey(tileCoord, sourceProj, targetProj);
+        meshKey = reprojMeshCacheKey(
+          tileCoord,
+          tileGrid,
+          sourceProj,
+          targetProj,
+        );
         frameState.animate = true;
       }
     }
