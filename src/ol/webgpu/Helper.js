@@ -664,6 +664,16 @@ class WebGPUHelper extends Disposable {
   }
 
   /**
+   * Limit the depth of the following draws in the current render pass.
+   * @param {number} min Minimum depth, from 0 to 1.
+   * @param {number} max Maximum depth, from 0 to 1.
+   */
+  setDepthRange(min, max) {
+    const {width, height} = this.cacheItem_.canvas;
+    this.getRenderPass().setViewport(0, 0, width, height, min, max);
+  }
+
+  /**
    * @return {GPUCommandEncoder} Current encoder.
    */
   getEncoder() {

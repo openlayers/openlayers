@@ -195,7 +195,7 @@ class WebGPULayerRenderer extends LayerRenderer {
     if (!isWebGPUAvailable() || getResolvedRenderer('webgpu') === 'canvas') {
       return false;
     }
-    if (!this.getLayer().getRenderSource()) {
+    if (!this.hasSource(frameState)) {
       return false;
     }
     if (!getCurrentDevice()) {
@@ -228,6 +228,15 @@ class WebGPULayerRenderer extends LayerRenderer {
       group.opacity === 1 ? '' : String(group.opacity);
 
     return this.prepareFrameInternal(frameState);
+  }
+
+  /**
+   * @param {import("../../Map.js").FrameState} frameState Frame state.
+   * @return {boolean} The layer has a source to render.
+   * @protected
+   */
+  hasSource(frameState) {
+    return !!this.getLayer().getRenderSource();
   }
 
   /**

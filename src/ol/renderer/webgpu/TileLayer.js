@@ -664,6 +664,17 @@ class WebGPUTileLayerRenderer extends WebGPULayerRenderer {
 
   /**
    * @param {import("../../Map.js").FrameState} frameState Frame state.
+   * @return {boolean} The layer has a source to render.
+   * @protected
+   * @override
+   */
+  hasSource(frameState) {
+    this.frameSources_ = this.collectFrameSources_(frameState);
+    return this.frameSources_.length > 0;
+  }
+
+  /**
+   * @param {import("../../Map.js").FrameState} frameState Frame state.
    * @return {boolean} Ready.
    * @override
    */
@@ -673,8 +684,8 @@ class WebGPUTileLayerRenderer extends WebGPULayerRenderer {
       this.frameSources_ = [];
       return false;
     }
-    this.frameSources_ = this.collectFrameSources_(frameState);
-    return this.frameSources_.some((source) => source.getState() === 'ready');
+    const sources = this.frameSources_ || [];
+    return sources.some((source) => source.getState() === 'ready');
   }
 
   /**
@@ -973,7 +984,12 @@ class WebGPUTileLayerRenderer extends WebGPULayerRenderer {
     }
     helper.prepareDraw(frameState, true, this.getClearColor(frameState));
     const pass = helper.getRenderPass();
-    for (let i = 0; i < prepared.length; ++i) {
+    const count = prepared.length;
+    for (let i = 0; i < count; ++i) {
+      if (count > 1) {
+        // Draw each source over the previous ones.
+        helper.setDepthRange((count - 1 - i) / count, (count - i) / count);
+      }
       this.paintPrepared_(frameState, prepared[i], pass);
     }
     helper.finalizeDraw(frameState);

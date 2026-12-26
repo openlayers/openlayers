@@ -90,23 +90,41 @@ describe('ol/layer/WebGPUTile', () => {
       .map((pixel) => pixel.slice(0, 3));
   }
 
+  /**
+   * @param {Array<number>} color Color.
+   * @param {number} maxZoom Maximum zoom level.
+   * @return {DataTile} Source with tiles in one color.
+   */
+  function createSource(color, maxZoom) {
+    return new DataTile({
+      loader: () => new Uint8Array(256 * 256 * 4).map((_, i) => color[i % 4]),
+      maxZoom,
+      transition: 0,
+    });
+  }
+
   it('draws a layer over a lower one with a higher tile zoom level', async function () {
     if (!WEBGPU) {
       this.skip();
     }
-    const createLayer = (color, maxZoom) =>
-      new TileLayer({
-        source: new DataTile({
-          loader: () =>
-            new Uint8Array(256 * 256 * 4).map((_, i) => color[i % 4]),
-          maxZoom,
-          transition: 0,
-        }),
-      });
     const pixels = await getPixels([
-      createLayer([255, 0, 0, 255], 2),
-      createLayer([0, 255, 0, 255], 0),
+      new TileLayer({source: createSource([255, 0, 0, 255], 2)}),
+      new TileLayer({source: createSource([0, 255, 0, 255], 0)}),
     ]);
+    for (const pixel of pixels) {
+      assert.deepEqual(pixel, [0, 255, 0, 255]);
+    }
+  });
+
+  it('draws multiple sources in order', async function () {
+    if (!WEBGPU) {
+      this.skip();
+    }
+    const sources = [
+      createSource([255, 0, 0, 255], 2),
+      createSource([0, 255, 0, 255], 0),
+    ];
+    const pixels = await getPixels([new TileLayer({sources})]);
     for (const pixel of pixels) {
       assert.deepEqual(pixel, [0, 255, 0, 255]);
     }
