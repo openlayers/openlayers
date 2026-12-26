@@ -30,10 +30,14 @@ docker([
   platform,
   '--tag',
   image,
+  '--label',
+  image,
   '--file',
   path.join(root, 'test', 'rendering', 'Dockerfile'),
   root,
 ]);
+// Remove images of previous builds.
+docker(['image', 'prune', '--force', '--filter', `label=${image}`]);
 
 const run = [
   'run',

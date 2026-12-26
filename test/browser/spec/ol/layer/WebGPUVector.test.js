@@ -10,6 +10,10 @@ import Polygon from '../../../../../src/ol/geom/Polygon.js';
 import {WEBGPU} from '../../../../../src/ol/has.js';
 import VectorLayer from '../../../../../src/ol/layer/Vector.js';
 import {fromLonLat, get as getProjection} from '../../../../../src/ol/proj.js';
+import {
+  LABEL_FADE_DURATION,
+  fadeClock,
+} from '../../../../../src/ol/render/webgpu/labelFade.js';
 import {preferRenderer} from '../../../../../src/ol/renderer.js';
 import CanvasVectorLayerRenderer from '../../../../../src/ol/renderer/canvas/VectorLayer.js';
 import WebGPUVectorLayerRenderer from '../../../../../src/ol/renderer/webgpu/VectorLayer.js';
@@ -97,6 +101,20 @@ where('WebGPU').describe('ol/layer/WebGPUVector', function () {
     layer.changed();
     await renderComplete(map);
     assert.isAtLeast(spy.mock.calls.length, 1);
+  });
+
+  it('dispatches rendercomplete after labels have faded in', async () => {
+    layer.getSource().addFeature(new Feature(new Point([0, 0])));
+    const event = await new Promise((resolve) =>
+      map.once('rendercomplete', resolve),
+    );
+    const [start, target, startTime] = layer.getRenderer().fades_.opacities;
+    assert.strictEqual(start, 0);
+    assert.strictEqual(target, 1);
+    assert.isAtLeast(
+      fadeClock(event.frameState.time) - startTime,
+      LABEL_FADE_DURATION - 1,
+    );
   });
 
   it('does not repeat the world in the headroom', async () => {
