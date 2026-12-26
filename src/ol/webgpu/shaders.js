@@ -1117,6 +1117,8 @@ struct FrameUniforms {
   pixelsPerUnit: f32,
   viewRotation: f32,
   layerExtentV: vec4<f32>,
+  // Device pixel ratio while icons snap to device pixels, otherwise 0.
+  snapPixelRatio: f32,
 }
 
 @group(0) @binding(0) var<uniform> uniforms: FrameUniforms;
@@ -1159,8 +1161,13 @@ fn vs_main(
     return out;
   }
   var clip = uniforms.projectionMatrix * vec4(position, 0.0, 1.0);
-  let local = corner * sizePx + offsetPx;
+  var local = corner * sizePx + offsetPx;
   let rotation = angle + rotateWithView * uniforms.viewRotation;
+  if (uniforms.snapPixelRatio > 0.0) {
+    let anchorPx = vec2(1.0 + clip.x, 1.0 - clip.y) * uniforms.viewportSizePx * 0.5;
+    let start = (anchorPx + offsetPx) * uniforms.snapPixelRatio;
+    local += (floor(start + 0.5) - start) / uniforms.snapPixelRatio;
+  }
   let c = cos(rotation);
   let s = sin(rotation);
   let rotated = vec2(c * local.x - s * local.y, s * local.x + c * local.y);
