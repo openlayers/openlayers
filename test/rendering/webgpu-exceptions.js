@@ -41,10 +41,6 @@ export default {
     skip: 'Uses a CanvasPattern or CanvasGradient',
   },
 
-  'icon-symbol-svg': {
-    skip: 'TODO Sharp SVG icons when scaled up',
-  },
-
   'layer-vectortile-overlap-declutter': {
     skip: 'Decluttering ignores the text stroke',
   },
@@ -77,6 +73,7 @@ export default {
   'icon-repeat': {tolerance: 0.027},
   'icon-scale': {tolerance: 0.019},
   'icon-symbol': {tolerance: 0.007},
+  'icon-symbol-svg': {tolerance: 0.04},
   'icon-symbol-width-height': {tolerance: 0.008},
   'layer-tile-simple': {tolerance: 0.007},
   'layer-tile-stack-opacity': {tolerance: 0.014},

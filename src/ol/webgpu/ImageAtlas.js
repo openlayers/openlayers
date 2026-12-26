@@ -43,6 +43,12 @@ const MAX_SIZE = 4096;
 const MAX_CELL_SIZE = MAX_SIZE - 2;
 
 /**
+ * SVG images are not enlarged past this size.
+ * @type {number}
+ */
+const MAX_ENLARGED_SIZE = 1024;
+
+/**
  * One texel bound in place of an atlas that has no images yet. A fill shader
  * always declares a pattern texture, and a geometry-only layer should not
  * allocate the 512² atlas to satisfy that.
@@ -95,6 +101,17 @@ function getImageSize(image) {
 }
 
 /**
+ * @param {import("../DataTile.js").ImageLike} image Image.
+ * @return {boolean} The image is an SVG, judging by its URL.
+ */
+function isSvg(image) {
+  const src = image instanceof HTMLImageElement ? image.src : '';
+  return src.startsWith('data:')
+    ? src.startsWith('data:image/svg+xml')
+    : /\.svg($|[?#])/i.test(src);
+}
+
+/**
  * Shelf-packed full-color atlas for image styles. The atlas exists only on
  * the GPU: new sprite rectangles are copied from their images to the texture.
  * Colors are premultiplied, so interpolation does not darken edges.
@@ -143,6 +160,13 @@ class ImageAtlas {
     this.entries_ = new Map();
 
     /**
+     * Whether an image is an SVG, by uid.
+     * @private
+     * @type {Object<string, boolean>}
+     */
+    this.svgs_ = {};
+
+    /**
      * Rectangles added since the last upload.
      * @private
      * @type {Array<PendingImage>}
@@ -182,17 +206,20 @@ class ImageAtlas {
    * Add an image-style sprite rectangle.
    *
    * @param {import("../render/ImageStyle.js").ImageStyleData} data Image data.
+   * @param {number} [drawScale] Device pixels per source pixel. SVG images are
+   * enlarged by it, others keep their size.
    * @return {ImageAtlasEntry} Atlas entry, empty when the atlas is full. Its
-   * size is smaller than the source rectangle when the image was scaled down.
+   * size differs from the source rectangle when the image was scaled.
    */
-  add(data) {
-    const key = `${getUid(data.image)}/${data.sourceX}/${data.sourceY}/${data.sourceWidth}/${data.sourceHeight}`;
+  add(data, drawScale = 1) {
+    const enlarge = this.getEnlargement_(data, drawScale);
+    const key = `${getUid(data.image)}/${data.sourceX}/${data.sourceY}/${data.sourceWidth}/${data.sourceHeight}/${enlarge}`;
     const existing = this.entries_.get(key);
     if (existing) {
       return existing;
     }
-    let width = Math.max(1, Math.ceil(data.sourceWidth));
-    let height = Math.max(1, Math.ceil(data.sourceHeight));
+    let width = Math.max(1, Math.ceil(data.sourceWidth * enlarge));
+    let height = Math.max(1, Math.ceil(data.sourceHeight * enlarge));
     const scale = MAX_CELL_SIZE / Math.max(width, height);
     if (scale < 1) {
       width = Math.max(1, Math.floor(width * scale));
@@ -216,6 +243,28 @@ class ImageAtlas {
     this.shelfX_ += width + 1;
     this.shelfHeight_ = Math.max(this.shelfHeight_, height);
     return entry;
+  }
+
+  /**
+   * Steps of 0.5 limit the number of cells for one image.
+   * @param {import("../render/ImageStyle.js").ImageStyleData} data Image data.
+   * @param {number} drawScale Device pixels per source pixel.
+   * @return {number} Factor of at least 1.
+   * @private
+   */
+  getEnlargement_(data, drawScale) {
+    if (!(drawScale > 1)) {
+      return 1;
+    }
+    this.svgs_[getUid(data.image)] ??= isSvg(data.image);
+    if (!this.svgs_[getUid(data.image)]) {
+      return 1;
+    }
+    const size = Math.max(data.sourceWidth, data.sourceHeight);
+    return Math.max(
+      1,
+      Math.min(Math.ceil(drawScale * 2) / 2, MAX_ENLARGED_SIZE / size),
+    );
   }
 
   /**
@@ -446,6 +495,7 @@ class ImageAtlas {
     this.shelfY_ = 1;
     this.shelfHeight_ = 0;
     this.entries_.clear();
+    this.svgs_ = {};
     this.pending_ = [];
   }
 }

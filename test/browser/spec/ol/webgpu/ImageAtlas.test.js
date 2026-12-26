@@ -121,6 +121,26 @@ describe('ol/webgpu/ImageAtlas', () => {
     assert.strictEqual(entry.texY1 - entry.texY0, 818);
   });
 
+  it('enlarges SVG images to the size they are drawn at', async () => {
+    const svg =
+      '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="10"/>';
+    const png = createSprite().toDataURL();
+    const atlas = new ImageAtlas();
+    const getSize = async (src, size, drawScale) => {
+      const image = new Image();
+      image.src = src;
+      await image.decode();
+      const entry = atlas.add(imageData(image, 0, 0, ...size), drawScale);
+      return [entry.texX1 - entry.texX0, entry.texY1 - entry.texY0];
+    };
+    const svgUrl = 'data:image/svg+xml,' + encodeURIComponent(svg);
+    assert.deepEqual(await getSize(svgUrl, [20, 10], 1), [20, 10]);
+    assert.deepEqual(await getSize(svgUrl, [20, 10], 0.5), [20, 10]);
+    assert.deepEqual(await getSize(svgUrl, [20, 10], 1.7), [40, 20]);
+    assert.deepEqual(await getSize(svgUrl, [20, 10], 999), [1024, 512]);
+    assert.deepEqual(await getSize(png, [8, 4], 2), [8, 4]);
+  });
+
   it('stores premultiplied colors', async ({skip}) => {
     const device = await requestDevice().then(
       (handle) => handle.device,

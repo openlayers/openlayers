@@ -36,7 +36,11 @@ import {
   compareDraw,
 } from './drawOrder.js';
 import {buildGeometryBuffers, worldCopyShifts} from './geometryBuffers.js';
-import {layoutLineLabel, layoutPointLabel} from './glyphLayout.js';
+import {
+  MAX_RASTER_SCALE,
+  layoutLineLabel,
+  layoutPointLabel,
+} from './glyphLayout.js';
 import {NumberSink} from './numberSink.js';
 import {snapshotStyle} from './styleSnapshot.js';
 
@@ -1432,10 +1436,15 @@ function appendIconLabel(state, image, anchor, hit, stamp) {
   if (!data) {
     return;
   }
-  const atlas = state.imageAtlas.add(data);
-  state.imageEntries.add(atlas);
   const scaleX = data.scale[0];
   const scaleY = data.scale[1];
+  const maxScale = Math.max(Math.abs(scaleX), Math.abs(scaleY));
+  const atlas = state.imageAtlas.add(
+    data,
+    (Math.min(maxScale, MAX_RASTER_SCALE) * state.pixelRatio) /
+      data.imagePixelRatio,
+  );
+  state.imageEntries.add(atlas);
   const anchorX = data.anchorX / data.imagePixelRatio;
   const anchorY = data.anchorY / data.imagePixelRatio;
   const offsetX = -anchorX * scaleX;

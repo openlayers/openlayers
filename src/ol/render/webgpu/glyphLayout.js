@@ -619,10 +619,10 @@ function layoutBackground(textStyle, atlas, glyph, box) {
 }
 
 /**
- * Largest text scale that glyphs are rasterized for.
+ * Largest scale that glyphs and SVG icons are rasterized for.
  * @type {number}
  */
-const MAX_RASTER_SCALE = 4;
+export const MAX_RASTER_SCALE = 4;
 
 /**
  * Enlarged text needs more texels. Steps of 0.5 limit the number of cells.
