@@ -481,6 +481,18 @@ describe('ol/webgpu/reproj', () => {
     polar.setExtent(previousExtent);
   });
 
+  it('covers the neighboring world when a repeating view shows the poles', () => {
+    const mercator = /** @type {*} */ (getProjection('EPSG:3857'));
+    const world = getWidth(mercator.getExtent());
+    const extent = estimateSourceExtent(
+      [-270, -90, 90, 90],
+      mercator,
+      /** @type {*} */ (getProjection('EPSG:4326')),
+    );
+    assert.closeTo(/** @type {number} */ (extent?.[0]), -0.75 * world, 1);
+    assert.closeTo(/** @type {number} */ (extent?.[2]), 0.25 * world, 1);
+  });
+
   it('keeps the source zoom steady while a polar view pans', () => {
     // Read at the view centre alone, the answer swings three zoom levels as
     // the centre crosses the pole, where a mercator source is stretched

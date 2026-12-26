@@ -120,7 +120,8 @@ export function reprojMeshCacheKey(
  * to the edge of the view.
  *
  * A pole on screen means every meridian is on screen, so the source spans its
- * whole width. Latitude is left to the samples: a source reaching the far pole
+ * whole width. Views that repeat the world can show more than one, and the
+ * samples cover their width. Latitude is left to the samples: a source reaching the far pole
  * does not put the far pole in view.
  *
  * @param {import("../extent.js").Extent} extent Sampled source extent, modified in place.
@@ -148,8 +149,10 @@ function extendForVisiblePoles(extent, viewExtent, sourceProj, viewProj) {
     // Set the width rather than widen it. Samples are measured from the view
     // centre, whose longitude at a pole is arbitrary, so widening could span
     // more than a world and ask for the same tiles twice over.
-    extent[0] = world[0];
-    extent[2] = world[2];
+    if (!viewProj.canWrapX()) {
+      extent[0] = world[0];
+      extent[2] = world[2];
+    }
     extent[1] = Math.min(extent[1], y);
     extent[3] = Math.max(extent[3], y);
   }
