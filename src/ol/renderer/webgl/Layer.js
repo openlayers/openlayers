@@ -1,6 +1,7 @@
 /**
  * @module ol/renderer/webgl/Layer
  */
+import {error as logError} from '../../console.js';
 import LayerProperty from '../../layer/Property.js';
 import RenderEvent from '../../render/Event.js';
 import RenderEventType from '../../render/EventType.js';
@@ -10,6 +11,12 @@ import {
 } from '../../transform.js';
 import WebGLHelper from '../../webgl/Helper.js';
 import LayerRenderer from '../Layer.js';
+
+/**
+ * Delay in milliseconds before setting up a layer's WebGL helper is retried after it failed.
+ * @type {number}
+ */
+const HELPER_RETRY_DELAY = 1000;
 
 /**
  * @typedef {Object} PostProcessesOptions
@@ -66,6 +73,19 @@ class WebGLLayerRenderer extends LayerRenderer {
      * @protected
      */
     this.helper;
+
+    /**
+     * Time before which no new helper is created after setting one up failed.
+     * @type {number}
+     * @private
+     */
+    this.retryHelperAt_ = 0;
+
+    /**
+     * @type {ReturnType<typeof setTimeout>|undefined}
+     * @private
+     */
+    this.retryHelperTimeout_ = undefined;
 
     this.onMapChanged_ = () => {
       this.clearCache();
@@ -177,6 +197,10 @@ class WebGLLayerRenderer extends LayerRenderer {
         this.helper.needsToBeRecreated()
       ) {
         this.removeHelper();
+        if (Date.now() < this.retryHelperAt_) {
+          // setting up the helper failed recently, a retry is already scheduled
+          return false;
+        }
 
         this.helper = new WebGLHelper({
           postProcesses: this.postProcesses_,
@@ -188,7 +212,27 @@ class WebGLLayerRenderer extends LayerRenderer {
           this.helper.getCanvas().className = className;
         }
 
-        this.afterHelperCreated();
+        try {
+          this.afterHelperCreated();
+        } catch (error) {
+          // Creating GPU resources (e.g. compiling the shader programs) can fail when the
+          // context is in a bad state. Do not keep a half-initialized helper around: drop it,
+          // skip this layer and set everything up again a bit later. Retrying on every frame
+          // would repeat the costly setup (e.g. uploading all cached tile textures) at the
+          // frame rate when the failure is permanent.
+          this.removeHelper();
+          if (!this.retryHelperAt_) {
+            logError(error);
+          }
+          this.retryHelperAt_ = Date.now() + HELPER_RETRY_DELAY;
+          clearTimeout(this.retryHelperTimeout_);
+          this.retryHelperTimeout_ = setTimeout(() => {
+            this.retryHelperTimeout_ = undefined;
+            this.getLayer()?.changed();
+          }, HELPER_RETRY_DELAY);
+          return false;
+        }
+        this.retryHelperAt_ = 0;
       }
     }
 
@@ -237,6 +281,7 @@ class WebGLLayerRenderer extends LayerRenderer {
    * @override
    */
   disposeInternal() {
+    clearTimeout(this.retryHelperTimeout_);
     this.clearCache();
     this.removeHelper();
     this.getLayer()?.removeChangeListener(
