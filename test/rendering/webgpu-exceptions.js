@@ -41,10 +41,6 @@ export default {
     skip: 'Uses a CanvasPattern or CanvasGradient',
   },
 
-  'text-style': {
-    skip: 'TODO Size of text backgrounds with a negative scale',
-  },
-
   'icon-symbol-svg': {
     skip: 'TODO Sharp SVG icons when scaled up',
   },
@@ -68,6 +64,9 @@ export default {
 
   // Uses source tiles from another zoom level
   'reproj-tile-no-wrap': {tolerance: 0.07},
+
+  // Uses a font without a size
+  'text-style': {tolerance: 0.042},
 
   // Canvas measures and draws em fonts with different sizes
   'text-style-linestring-nice': {tolerance: 0.047},

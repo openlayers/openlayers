@@ -298,6 +298,40 @@ describe('ol/render/webgpu/glyphLayout', () => {
     assert.strictEqual(out[5].a, 1);
   });
 
+  it('mirrors a label with its background and padding', () => {
+    const atlas = new FontAtlas();
+    const layout = (scale) => {
+      const glyphs = [];
+      const style = new Text({
+        text: 'first\n2nd',
+        font: '12px sans-serif',
+        textAlign: 'left',
+        textBaseline: 'top',
+        padding: [1, 2, 3, 4],
+        backgroundFill: new Fill({color: '#00f'}),
+        scale,
+      });
+      const box = layoutPointLabel(glyphs, style, [0, 0], atlas, [1, 0, 0, 1]);
+      return {box, background: glyphs[0]};
+    };
+    const plain = layout([1.5, 1.5]);
+    const mirrored = layout([-1.5, -1.5]);
+    for (const [axis, size] of [
+      ['X', 'width'],
+      ['Y', 'height'],
+    ]) {
+      const {box, background} = mirrored;
+      assert.closeTo(box['min' + axis], -plain.box['max' + axis], 1);
+      assert.closeTo(box['max' + axis], -plain.box['min' + axis], 1);
+      assert.closeTo(background[size], plain.background[size], 1e-6);
+      assert.closeTo(
+        background['offset' + axis],
+        -plain.background['offset' + axis] - plain.background[size],
+        1e-6,
+      );
+    }
+  });
+
   it('keeps packed atlas texels valid after the atlas grows', () => {
     const atlas = new FontAtlas();
     const glyphs = [];

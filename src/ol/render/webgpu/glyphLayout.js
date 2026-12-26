@@ -724,27 +724,28 @@ export function layoutPointLabel(
   // the font's ink extent, without the empty lead some faces add.
   const lineWidths = [];
   const lineHeights = [];
+  let maxLineWidth = 0;
   let totalHeight = 0;
   for (const line of lines) {
     let lineWidth = 0;
     let lineHeight = 0;
     for (const run of line) {
-      lineWidth +=
-        measureAndCacheTextWidth(run.font, run.text, getWidthCache(run.font)) *
-        scaleX;
-      lineHeight = Math.max(
-        lineHeight,
-        measureWrappedLineHeight(run.font) * scaleY,
+      lineWidth += measureAndCacheTextWidth(
+        run.font,
+        run.text,
+        getWidthCache(run.font),
       );
+      lineHeight = Math.max(lineHeight, measureWrappedLineHeight(run.font));
     }
-    lineWidths.push(lineWidth);
-    lineHeights.push(lineHeight);
-    totalHeight += lineHeight;
+    maxLineWidth = Math.max(maxLineWidth, lineWidth);
+    lineWidths.push(lineWidth * scaleX);
+    lineHeights.push(lineHeight * scaleY);
+    totalHeight += lineHeight * scaleY;
   }
 
   const top = -totalHeight * baseline + offsetY;
   let lineTop = top;
-  const blockWidth = Math.max(...lineWidths);
+  const blockWidth = maxLineWidth * scaleX;
   const blockLeft = -blockWidth * align + offsetX;
   const start = out.length;
   for (let i = 0; i < lines.length; ++i) {
@@ -812,34 +813,40 @@ export function layoutPointLabel(
   let maxY = -Infinity;
   for (let i = start; i < out.length; ++i) {
     const glyph = out[i];
-    minX = Math.min(minX, glyph.offsetX);
-    minY = Math.min(minY, glyph.offsetY);
-    maxX = Math.max(maxX, glyph.offsetX + glyph.width);
-    maxY = Math.max(maxY, glyph.offsetY + glyph.height);
+    const right = glyph.offsetX + glyph.width;
+    const bottom = glyph.offsetY + glyph.height;
+    minX = Math.min(minX, glyph.offsetX, right);
+    minY = Math.min(minY, glyph.offsetY, bottom);
+    maxX = Math.max(maxX, glyph.offsetX, right);
+    maxY = Math.max(maxY, glyph.offsetY, bottom);
   }
+  // The padding is mirrored with the text.
+  const [padLeft, padRight] =
+    scaleX < 0 ? [padding[1], padding[3]] : [padding[3], padding[1]];
+  const [padTop, padBottom] =
+    scaleY < 0 ? [padding[2], padding[0]] : [padding[0], padding[2]];
   // The line boxes, without the halo: it may overlap other labels, as in the
   // Mapbox style spec. Canvas 2D declutters the whole label image instead.
   if (textStyle.getBackgroundFill() || textStyle.getBackgroundStroke()) {
-    const background = layoutBackground(
-      textStyle,
-      atlas,
-      out[start],
-      // the label image of Canvas 2D: the text box with the halo, 2 pixels wider
-      [
-        blockLeft - (strokeWidth / 2) * scaleX - padding[3],
-        top - (strokeWidth / 2) * scaleY - padding[0],
-        blockLeft + blockWidth + (strokeWidth / 2 + 2) * scaleX + padding[1],
-        top + totalHeight + (strokeWidth / 2) * scaleY + padding[2],
-      ],
-    );
+    // the label image of Canvas 2D: the text box with the halo, 2 pixels wider
+    const x0 = blockLeft - (strokeWidth / 2) * scaleX;
+    const y0 = top - (strokeWidth / 2) * scaleY;
+    const x1 = blockLeft + blockWidth + (strokeWidth / 2 + 2) * scaleX;
+    const y1 = top + totalHeight + (strokeWidth / 2) * scaleY;
+    const background = layoutBackground(textStyle, atlas, out[start], [
+      Math.min(x0, x1) - padLeft,
+      Math.min(y0, y1) - padTop,
+      Math.max(x0, x1) + padRight,
+      Math.max(y0, y1) + padBottom,
+    ]);
     out.splice(start, 0, ...background);
   }
   /** @type {PointLayoutBox} */
   const box = {
-    minX: minX - padding[3],
-    minY: minY - padding[0],
-    maxX: maxX + padding[1],
-    maxY: maxY + padding[2],
+    minX: minX - padLeft,
+    minY: minY - padTop,
+    maxX: maxX + padRight,
+    maxY: maxY + padBottom,
     textBox: [blockLeft, top, blockLeft + blockWidth, top + totalHeight],
   };
   if (cacheable) {
