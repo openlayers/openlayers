@@ -637,6 +637,39 @@ describe('ol/render/webgpu/glyphLayout', () => {
     }
   });
 
+  it('scales line labels', () => {
+    const atlas = new FontAtlas();
+    const layout = (scale, path = [0, 0, 1000, 0]) => {
+      const glyphs = [];
+      const text = new Text({
+        text: 'Ufer',
+        font: '16px sans-serif',
+        placement: 'line',
+        keepUpright: false,
+        scale,
+      });
+      const box = layoutLineLabel(glyphs, text, path, 1, atlas, [1, 0, 0, 1]);
+      return {glyphs, box};
+    };
+    const plain = layout(1);
+    const scaled = layout([2, 3]);
+    const flipped = layout([1, -1]);
+    const spacing = ({glyphs}, i) => glyphs[i].offsetX - glyphs[0].offsetX;
+    for (let i = 0; i < plain.glyphs.length; ++i) {
+      const glyph = plain.glyphs[i];
+      assert.closeTo(spacing(scaled, i), 2 * spacing(plain, i), 1e-6);
+      assert.isAbove(scaled.glyphs[i].height, 2 * glyph.height);
+      assert.closeTo(flipped.glyphs[i].offsetY, -glyph.offsetY, 1e-6);
+      assert.closeTo(flipped.glyphs[i].height, -glyph.height, 1e-6);
+    }
+    assert.closeTo(flipped.box.minY, -plain.box.maxY, 1e-6);
+    assert.closeTo(flipped.box.maxY, -plain.box.minY, 1e-6);
+
+    const width = plain.box.maxX - plain.box.minX;
+    assert.isNotNull(layout(1, [0, 0, 1.5 * width, 0]).box);
+    assert.isNull(layout(2, [0, 0, 1.5 * width, 0]).box);
+  });
+
   it('keeps rotated line-label chunks on a bent path', () => {
     const atlas = new FontAtlas();
     const text = new Text({

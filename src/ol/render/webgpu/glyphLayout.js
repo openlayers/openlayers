@@ -377,10 +377,11 @@ export function extendGlyphBounds(
   const y1 = y0 + glyph.height;
   const angle = glyph.angle + (glyph.rotateWithView ? viewRotation : 0);
   if (!angle) {
-    bounds[0] = Math.min(bounds[0], pixelX + x0);
-    bounds[1] = Math.min(bounds[1], pixelY + y0);
-    bounds[2] = Math.max(bounds[2], pixelX + x1);
-    bounds[3] = Math.max(bounds[3], pixelY + y1);
+    // Mirrored glyphs have a negative width or height.
+    bounds[0] = Math.min(bounds[0], pixelX + x0, pixelX + x1);
+    bounds[1] = Math.min(bounds[1], pixelY + y0, pixelY + y1);
+    bounds[2] = Math.max(bounds[2], pixelX + x0, pixelX + x1);
+    bounds[3] = Math.max(bounds[3], pixelY + y0, pixelY + y1);
     return;
   }
   const c = Math.cos(angle);
@@ -863,7 +864,12 @@ export function layoutLineLabel(
   }
   const length = lineStringLength(pixelCoords, 0, pixelCoords.length, 2);
   const widthCache = getWidthCache(font);
-  const width = measureAndCacheTextWidth(font, text, widthCache);
+  const [scaleX, scaleY] = textStyle.getScaleArray();
+  const pathScale = Math.abs(scaleX);
+  if (!pathScale || !scaleY) {
+    return null;
+  }
+  const width = pathScale * measureAndCacheTextWidth(font, text, widthCache);
   const startM =
     (length - width) *
     (horizontalTextAlign(text, textStyle.getTextAlign() || 'center') ?? 0.5);
@@ -888,7 +894,7 @@ export function layoutLineLabel(
       text,
       start,
       maxAngle,
-      1,
+      pathScale,
       measureAndCacheTextWidth,
       font,
       widthCache,
@@ -945,9 +951,8 @@ export function layoutLineLabel(
     /** @type {any} */ (TEXT_ALIGN)[baselineKey] ?? 0.5
   );
   const baselineOffset =
-    measureTextBaseline(font) +
-    (0.5 - baseline) * measureTextHeight(font) +
-    (textStyle.getOffsetY() || 0);
+    measureTextBaseline(font) + (0.5 - baseline) * measureTextHeight(font);
+  const offsetY = textStyle.getOffsetY() || 0;
   // along each chunk's reading direction
   const offsetX = textStyle.getOffsetX() || 0;
   // All chunks share the label's middle as their map anchor and keep their
@@ -963,9 +968,11 @@ export function layoutLineLabel(
   // continue across chunks. Cuts fall between characters, except in text that
   // mixes reading directions.
   const shaped = needsShaping(text);
-  const dpr = pixelRatio > 0 ? pixelRatio : 1;
+  // Enlarged text needs more texels. Steps of 0.5 limit the number of cells.
+  const enlarged = Math.ceil(2 * Math.max(pathScale, Math.abs(scaleY))) / 2;
+  const rasterRatio = (pixelRatio > 0 ? pixelRatio : 1) * Math.max(1, enlarged);
   const whole = shaped
-    ? atlas.getGlyph(font, text, strokeWidth, pixelRatio)
+    ? atlas.getGlyph(font, text, strokeWidth, rasterRatio)
     : null;
   const startIndex = out.length;
   const bounds = [Infinity, Infinity, -Infinity, -Infinity];
@@ -978,7 +985,7 @@ export function layoutLineLabel(
       const gx = /** @type {number} */ (entry[0]);
       const gy = /** @type {number} */ (entry[1]);
       // The path point is the center of this chunk's advance, not its left edge.
-      const anchorX = /** @type {number} */ (entry[2]);
+      const anchorX = /** @type {number} */ (entry[2]) / pathScale;
       const angle = /** @type {number} */ (entry[3]);
       const chunk = /** @type {string} */ (entry[4]);
       // The shader rotates the offset by `angle`, so unrotate the shift from
@@ -998,14 +1005,14 @@ export function layoutLineLabel(
         const last = p === parts.length - 1;
         const texX0 = first
           ? whole.texX0
-          : whole.texX0 + (beforeWidth + whole.pad) * dpr;
+          : whole.texX0 + (beforeWidth + whole.pad) * rasterRatio;
         const texX1 = last
           ? whole.texX1
-          : whole.texX0 + (beforeEnd + whole.pad) * dpr;
+          : whole.texX0 + (beforeEnd + whole.pad) * rasterRatio;
         cells.push({
           glyph: whole,
           left: -(beforeEnd - beforeWidth) / 2 - (first ? whole.pad : 0),
-          width: (texX1 - texX0) / dpr,
+          width: (texX1 - texX0) / rasterRatio,
           texX0,
           texX1,
         });
@@ -1014,7 +1021,7 @@ export function layoutLineLabel(
         // Advance origin of the next cell, relative to the chunk's path point.
         let left = -anchorX;
         for (const segment of atlasSegments(chunk)) {
-          const glyph = atlas.getGlyph(font, segment, strokeWidth, pixelRatio);
+          const glyph = atlas.getGlyph(font, segment, strokeWidth, rasterRatio);
           cells.push({
             glyph,
             left: left - glyph.pad,
@@ -1029,10 +1036,14 @@ export function layoutLineLabel(
         const instance = {
           x: anchorPixelX * resolution,
           y: -anchorPixelY * resolution,
-          offsetX: c * dx + s * dy + left + offsetX,
-          offsetY: -s * dx + c * dy + baselineOffset - glyph.ascent,
-          width,
-          height: glyph.height,
+          offsetX: c * dx + s * dy + left * scaleX + offsetX,
+          offsetY:
+            -s * dx +
+            c * dy +
+            (baselineOffset - glyph.ascent) * scaleY +
+            offsetY,
+          width: width * scaleX,
+          height: glyph.height * scaleY,
           texX0,
           texY0: glyph.texY0,
           texX1,

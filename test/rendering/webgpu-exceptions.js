@@ -41,13 +41,6 @@ export default {
     skip: 'Uses a CanvasPattern or CanvasGradient',
   },
 
-  'text-style-linestring-nice': {
-    skip: 'TODO Scale text along lines',
-  },
-  'text-style-linestring-ugly': {
-    skip: 'TODO Scale text along lines',
-  },
-
   'text-style': {
     skip: 'TODO Size of text backgrounds with a negative scale',
   },
@@ -75,6 +68,9 @@ export default {
 
   // Uses source tiles from another zoom level
   'reproj-tile-no-wrap': {tolerance: 0.07},
+
+  // Canvas measures and draws em fonts with different sizes
+  'text-style-linestring-nice': {tolerance: 0.047},
 
   // Different anti-aliasing and image resampling
   'geometry-geographic': {tolerance: 0.007},

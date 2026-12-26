@@ -201,6 +201,13 @@ describe('ol/webgpu/FontAtlas', () => {
     assert.isAbove(maxFill, 200);
   });
 
+  it('rasterizes em fonts at the device pixel ratio', () => {
+    const atlas = new FontAtlas();
+    const low = atlas.getGlyph('2em sans-serif', 'H', 0, 1);
+    const high = atlas.getGlyph('2em sans-serif', 'H', 0, 2);
+    assert.closeTo(high.ascent, low.ascent, 1);
+  });
+
   it('rasterizes more texels at a higher device pixel ratio', () => {
     const atlas = new FontAtlas();
     const css = atlas.getGlyph('12px sans-serif', 'A', 0, 1);

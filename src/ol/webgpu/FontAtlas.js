@@ -98,14 +98,14 @@ const SOLID_SIZE = 4;
 /**
  * @param {string} font CSS font.
  * @param {number} pixelRatio Device pixel ratio.
- * @return {string} Font with px/pt sizes scaled for rasterization.
+ * @return {string} Font with the size scaled for rasterization.
  */
 function scaleFont(font, pixelRatio) {
   if (pixelRatio === 1) {
     return font;
   }
   return font.replace(
-    /([\d.]+)(px|pt)/g,
+    /([\d.]+)(px|pt|pc|in|cm|mm|q|r?em|ex|ch)\b/gi,
     (_, value, unit) => `${Number(value) * pixelRatio}${unit}`,
   );
 }
