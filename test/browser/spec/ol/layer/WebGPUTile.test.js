@@ -54,27 +54,39 @@ describe('ol/layer/WebGPUTile', () => {
   });
 
   /**
+   * @param {Map} map Map with a size of 100 by 100 pixels.
+   * @return {Array<Array<number>>} Color and alpha of all pixels.
+   */
+  function readPixels(map) {
+    map.renderSync();
+    const context = document.createElement('canvas').getContext('2d');
+    context.drawImage(
+      map.getTargetElement().querySelector('.ol-layers canvas'),
+      0,
+      0,
+    );
+    const data = context.getImageData(0, 0, 100, 100).data;
+    const pixels = [];
+    for (let i = 0; i < data.length; i += 4) {
+      pixels.push(Array.from(data.slice(i, i + 4)));
+    }
+    return pixels;
+  }
+
+  /**
    * @param {Array<TileLayer>} layers Layers.
    * @return {Promise<Array<Array<number>>>} Color and alpha of all pixels.
    */
   async function getPixels(layers) {
-    const target = createMapDiv(100, 100);
     const map = new Map({
-      target,
+      target: createMapDiv(100, 100),
       pixelRatio: 1,
       layers,
       view: new View({center: [0, 0], zoom: 2}),
     });
     await new Promise((resolve) => map.once('rendercomplete', resolve));
 
-    map.renderSync();
-    const context = document.createElement('canvas').getContext('2d');
-    context.drawImage(target.querySelector('.ol-layers canvas'), 0, 0);
-    const data = context.getImageData(0, 0, 100, 100).data;
-    const pixels = [];
-    for (let i = 0; i < data.length; i += 4) {
-      pixels.push(Array.from(data.slice(i, i + 4)));
-    }
+    const pixels = readPixels(map);
     disposeMap(map);
     return pixels;
   }
@@ -128,6 +140,41 @@ describe('ol/layer/WebGPUTile', () => {
     for (const pixel of pixels) {
       assert.deepEqual(pixel, [0, 255, 0, 255]);
     }
+  });
+
+  it('keeps drawing the previous sources until the new ones are ready', async function () {
+    if (!WEBGPU) {
+      this.skip();
+    }
+    const previous = createSource([255, 0, 0, 255], 2);
+    const next = createSource([0, 255, 0, 255], 3);
+    next.setState('loading');
+    const view = new View({center: [0, 0], zoom: 2});
+    const map = new Map({
+      target: createMapDiv(100, 100),
+      pixelRatio: 1,
+      layers: [
+        new TileLayer({
+          sources: (extent, resolution) => [
+            resolution < view.getResolutionForZoom(2) ? next : previous,
+          ],
+        }),
+      ],
+      view,
+    });
+    await new Promise((resolve) => map.once('rendercomplete', resolve));
+
+    view.setZoom(3);
+    for (const pixel of readPixels(map)) {
+      assert.deepEqual(pixel, [255, 0, 0, 255]);
+    }
+
+    next.setState('ready');
+    await new Promise((resolve) => map.once('rendercomplete', resolve));
+    for (const pixel of readPixels(map)) {
+      assert.deepEqual(pixel, [0, 255, 0, 255]);
+    }
+    disposeMap(map);
   });
 
   it('does not darken the edges of enlarged transparent tiles', async function () {

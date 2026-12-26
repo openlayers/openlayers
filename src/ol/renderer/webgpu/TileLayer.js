@@ -342,6 +342,13 @@ class WebGPUTileLayerRenderer extends WebGPULayerRenderer {
     this.frameSources_ = null;
 
     /**
+     * Resolution of the last frame with all sources and tiles loaded.
+     * @private
+     * @type {number}
+     */
+    this.renderedResolution_ = NaN;
+
+    /**
      * Times the source was refreshed. Part of the cache key, so tiles from
      * before a refresh are only drawn until their replacements load.
      * @private
@@ -685,7 +692,10 @@ class WebGPUTileLayerRenderer extends WebGPULayerRenderer {
       return false;
     }
     const sources = this.frameSources_ || [];
-    return sources.some((source) => source.getState() === 'ready');
+    return (
+      sources.some((source) => source.getState() === 'ready') ||
+      this.getPreviousSources_(frameState, sources).length > 0
+    );
   }
 
   /**
@@ -925,7 +935,6 @@ class WebGPUTileLayerRenderer extends WebGPULayerRenderer {
     this.preRender(frameState);
 
     const helper = this.helper;
-    const tileLayer = this.getLayer();
     if (!helper || !frameState.extent) {
       this.pendingPaints_ = null;
       return helper ? helper.getElement() : /** @type {HTMLElement} */ (target);
@@ -937,7 +946,7 @@ class WebGPUTileLayerRenderer extends WebGPULayerRenderer {
       return helper.getElement();
     }
     /** @type {Array<PreparedTiles>} */
-    const prepared = [];
+    let prepared = [];
     let wanted = 0;
     for (let i = 0; i < sources.length; ++i) {
       const source = sources[i];
@@ -945,13 +954,19 @@ class WebGPUTileLayerRenderer extends WebGPULayerRenderer {
         this.renderComplete = false;
         continue;
       }
-      tileLayer.setRenderSource(source);
-      const tiles = this.prepareSource_(frameState);
-      tileLayer.setRenderSource(null);
+      const tiles = this.prepareTiles_(frameState, source);
       if (tiles) {
         prepared.push(tiles);
         wanted += tiles.wanted;
       }
+    }
+    if (this.renderComplete) {
+      this.renderedResolution_ = frameState.viewState.resolution;
+    } else {
+      const previous = this.getPreviousSources_(frameState, sources)
+        .map((source) => this.prepareTiles_(frameState, source))
+        .filter((tiles) => tiles !== null);
+      prepared = [...previous, ...prepared];
     }
     this.pendingPaints_ = prepared;
     this.pendingWanted_ = wanted;
@@ -1014,6 +1029,43 @@ class WebGPUTileLayerRenderer extends WebGPULayerRenderer {
       return;
     }
     this.paintFrame_(frameState);
+  }
+
+  /**
+   * Choose tiles for one of the layer's sources.
+   * @param {import("../../Map.js").FrameState} frameState Frame.
+   * @param {import("../../source/Tile.js").default} source Source.
+   * @return {PreparedTiles|null} Tiles to draw.
+   * @private
+   */
+  prepareTiles_(frameState, source) {
+    const layer = this.getLayer();
+    layer.setRenderSource(source);
+    const tiles = this.prepareSource_(frameState);
+    layer.setRenderSource(null);
+    return tiles;
+  }
+
+  /**
+   * Sources of the last complete frame that this frame no longer uses.
+   * @param {import("../../Map.js").FrameState} frameState Frame.
+   * @param {Array<import("../../source/Tile.js").default>} sources Sources for this frame.
+   * @return {Array<import("../../source/Tile.js").default>} Sources.
+   * @private
+   */
+  getPreviousSources_(frameState, sources) {
+    const resolution = this.renderedResolution_;
+    if (
+      !frameState.extent ||
+      !(resolution > 0.5 * frameState.viewState.resolution)
+    ) {
+      return [];
+    }
+    return this.getLayer()
+      .getSources(frameState.extent, resolution)
+      .filter(
+        (source) => source.getState() === 'ready' && !sources.includes(source),
+      );
   }
 
   /**
