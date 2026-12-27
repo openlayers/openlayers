@@ -1,126 +1,132 @@
 /**
  * @typedef {Object} WebGPUException
- * @property {string} [skip] Why the case is not compared.
- * @property {number} [tolerance] Tolerance that replaces the one of the case.
+ * @property {string} reason Why the cases cannot match.
+ * @property {Array<string>} [skip] Cases that are not compared.
+ * @property {Object<string, number>} [tolerance] Tolerance by case, replaces the one of the case.
  */
 
 /**
  * Cases that --compare-webgpu skips or compares with a different tolerance.
- * @type {Object<string, WebGPUException>}
+ * @type {Array<WebGPUException>}
  */
-export default {
-  'immediate-geographic': {
-    skip: 'Needs a Canvas context in render events',
+export default [
+  {
+    reason: 'Needs a Canvas context in render events',
+    skip: [
+      'immediate-geographic',
+      'immediate-geographic-feature',
+      'immediate-pixel-ratio',
+      'layer-clipping',
+      'layer-tile-render-listener',
+      'multilinestring-style-offset-immediate',
+      'postrender-immediate',
+      'text-style-offset',
+    ],
   },
-  'immediate-geographic-feature': {
-    skip: 'Needs a Canvas context in render events',
+  {
+    reason: 'Uses a CanvasPattern or CanvasGradient',
+    skip: [
+      'layer-vector-canvaspattern-rotation',
+      'polygon-style-gradient-pattern',
+    ],
   },
-  'immediate-pixel-ratio': {
-    skip: 'Needs a Canvas context in render events',
+  {
+    reason: 'Decluttering ignores the text stroke',
+    skip: ['layer-vectortile-overlap-declutter'],
   },
-  'layer-clipping': {
-    skip: 'Needs a Canvas context in render events',
+  {
+    reason: 'WebGL ignores the layer background',
+    skip: ['cog-reproj-overflow', 'cog-reproj-overflow-styled'],
   },
-  'layer-tile-render-listener': {
-    skip: 'Needs a Canvas context in render events',
+  {
+    reason: 'Needs a WebGL context in render events',
+    skip: ['webgl-precompose-event'],
   },
-  'multilinestring-style-offset-immediate': {
-    skip: 'Needs a Canvas context in render events',
+  {
+    reason: 'WebGL resamples reprojected tiles twice',
+    tolerance: {
+      'cog-modeltransformation-reproj': 0.079,
+      'cog-rotation': 0.012,
+      'webgl-data-tile-clip-extent-reproj': 0.008,
+      'webgl-reproj': 0.007,
+      'webgl-reproj-float': 0.007,
+      'webgl-reproj-float-interpolate-false': 0.042,
+      'webgl-reproj-interpolate-false': 0.042,
+      'webgl-reproj-no-wrap': 0.008,
+    },
   },
-  'postrender-immediate': {
-    skip: 'Needs a Canvas context in render events',
+  {
+    reason: 'Decluttering keeps other labels than Canvas',
+    tolerance: {
+      'deferred-render-order': 0.072,
+      'layer-vector-declutter-view-rotation': 0.036,
+      'layer-vector-decluttering-extended': 0.018,
+      'layer-vector-decluttermode-image': 0.014,
+      'layer-vector-multigeometry-decluttering': 0.032,
+      'layer-vectortile-extent': 0.024,
+      'layer-vectortile-icon-label': 0.073,
+      'layer-vectortile-opacity-layergroup': 0.059,
+      'layer-vectortile-opacity-layergroup-rendermode-vector': 0.059,
+      'layer-vectortile-reprojected': 0.047,
+      'layer-vectortile-rotate-text': 0.019,
+    },
   },
-  'text-style-offset': {
-    skip: 'Needs a Canvas context in render events',
+  {
+    reason: 'Uses source tiles from another zoom level',
+    tolerance: {
+      'reproj-tile-no-wrap': 0.07,
+    },
   },
-
-  'layer-vector-canvaspattern-rotation': {
-    skip: 'Uses a CanvasPattern or CanvasGradient',
+  {
+    reason: 'Uses a font without a size',
+    tolerance: {
+      'text-style': 0.042,
+    },
   },
-  'polygon-style-gradient-pattern': {
-    skip: 'Uses a CanvasPattern or CanvasGradient',
+  {
+    reason: 'Canvas measures and draws em fonts with different sizes',
+    tolerance: {
+      'text-style-linestring-nice': 0.047,
+    },
   },
-
-  'layer-vectortile-overlap-declutter': {
-    skip: 'Decluttering ignores the text stroke',
+  {
+    reason: 'Different anti-aliasing and image resampling',
+    tolerance: {
+      'geometry-geographic': 0.007,
+      'icon-opacity': 0.007,
+      'icon-repeat': 0.033,
+      'icon-symbol': 0.007,
+      'icon-symbol-svg': 0.026,
+      'icon-symbol-width-height': 0.007,
+      'layer-tile-simple': 0.007,
+      'layer-tile-stack-opacity': 0.014,
+      'layer-tile-transition': 0.007,
+      'layer-tile-two-layers': 0.023,
+      'layer-vector-decluttering': 0.009,
+      'layer-vector-extent-rotation': 0.013,
+      'layer-vector-extent-rotation-declutter': 0.01,
+      'layer-vector-multipoint-decluttering': 0.009,
+      'layer-vectortile-no-renderbuffer': 0.011,
+      'layer-vectortile-overlap-no-declutter': 0.009,
+      'layer-vectortile-renderbuffer': 0.011,
+      'layer-vectortile-rendermode-vector': 0.065,
+      'layer-vectortile-rotate': 0.182,
+      'layer-vectortile-rotate-hidpi': 0.076,
+      'layer-vectortile-rotate-vector': 0.181,
+      'layer-vectortile-setdeclutter': 0.007,
+      'layer-vectortile-simple': 0.065,
+      'linestring-style-text-repeat': 0.044,
+      'reproj-tile-dateline-merc': 0.018,
+      'reproj-tile-none-square': 0.015,
+      'reproj-tile-northpole': 0.016,
+      'reproj-tile-retina': 0.007,
+      'rich-text-justify-style': 0.133,
+      'rich-text-multiline': 0.033,
+      'rich-text-style': 0.134,
+      'rotated-view': 0.01,
+      'rtl-text-align': 0.019,
+      'source-vectortile-declutter': 0.007,
+      'webgl-mixed-layers': 0.011,
+    },
   },
-
-  'cog-reproj-overflow': {
-    skip: 'WebGL ignores the layer background',
-  },
-  'cog-reproj-overflow-styled': {
-    skip: 'WebGL ignores the layer background',
-  },
-  'webgl-precompose-event': {
-    skip: 'Needs a WebGL context in render events',
-  },
-
-  // WebGL resamples reprojected tiles twice
-  'cog-modeltransformation-reproj': {tolerance: 0.079},
-  'cog-rotation': {tolerance: 0.012},
-  'webgl-data-tile-clip-extent-reproj': {tolerance: 0.008},
-  'webgl-reproj': {tolerance: 0.007},
-  'webgl-reproj-float': {tolerance: 0.007},
-  'webgl-reproj-float-interpolate-false': {tolerance: 0.042},
-  'webgl-reproj-interpolate-false': {tolerance: 0.042},
-  'webgl-reproj-no-wrap': {tolerance: 0.008},
-
-  // Decluttering keeps other labels than Canvas
-  'deferred-render-order': {tolerance: 0.072},
-  'layer-vector-declutter-view-rotation': {tolerance: 0.036},
-  'layer-vector-decluttering-extended': {tolerance: 0.018},
-  'layer-vector-decluttermode-image': {tolerance: 0.014},
-  'layer-vector-multigeometry-decluttering': {tolerance: 0.032},
-  'layer-vectortile-extent': {tolerance: 0.024},
-  'layer-vectortile-icon-label': {tolerance: 0.073},
-  'layer-vectortile-opacity-layergroup': {tolerance: 0.059},
-  'layer-vectortile-opacity-layergroup-rendermode-vector': {tolerance: 0.059},
-  'layer-vectortile-reprojected': {tolerance: 0.047},
-  'layer-vectortile-rotate-text': {tolerance: 0.019},
-
-  // Uses source tiles from another zoom level
-  'reproj-tile-no-wrap': {tolerance: 0.07},
-
-  // Uses a font without a size
-  'text-style': {tolerance: 0.042},
-
-  // Canvas measures and draws em fonts with different sizes
-  'text-style-linestring-nice': {tolerance: 0.047},
-
-  // Different anti-aliasing and image resampling
-  'geometry-geographic': {tolerance: 0.007},
-  'icon-opacity': {tolerance: 0.007},
-  'icon-repeat': {tolerance: 0.033},
-  'icon-symbol': {tolerance: 0.007},
-  'icon-symbol-svg': {tolerance: 0.026},
-  'icon-symbol-width-height': {tolerance: 0.007},
-  'layer-tile-simple': {tolerance: 0.007},
-  'layer-tile-stack-opacity': {tolerance: 0.014},
-  'layer-tile-transition': {tolerance: 0.007},
-  'layer-tile-two-layers': {tolerance: 0.023},
-  'layer-vector-decluttering': {tolerance: 0.009},
-  'layer-vector-extent-rotation': {tolerance: 0.013},
-  'layer-vector-extent-rotation-declutter': {tolerance: 0.01},
-  'layer-vector-multipoint-decluttering': {tolerance: 0.009},
-  'layer-vectortile-no-renderbuffer': {tolerance: 0.011},
-  'layer-vectortile-overlap-no-declutter': {tolerance: 0.009},
-  'layer-vectortile-renderbuffer': {tolerance: 0.011},
-  'layer-vectortile-rendermode-vector': {tolerance: 0.065},
-  'layer-vectortile-rotate': {tolerance: 0.182},
-  'layer-vectortile-rotate-hidpi': {tolerance: 0.076},
-  'layer-vectortile-rotate-vector': {tolerance: 0.181},
-  'layer-vectortile-setdeclutter': {tolerance: 0.007},
-  'layer-vectortile-simple': {tolerance: 0.065},
-  'linestring-style-text-repeat': {tolerance: 0.044},
-  'reproj-tile-dateline-merc': {tolerance: 0.018},
-  'reproj-tile-none-square': {tolerance: 0.015},
-  'reproj-tile-northpole': {tolerance: 0.016},
-  'reproj-tile-retina': {tolerance: 0.007},
-  'rich-text-justify-style': {tolerance: 0.133},
-  'rich-text-multiline': {tolerance: 0.033},
-  'rich-text-style': {tolerance: 0.134},
-  'rotated-view': {tolerance: 0.01},
-  'rtl-text-align': {tolerance: 0.019},
-  'source-vectortile-declutter': {tolerance: 0.007},
-  'webgl-mixed-layers': {tolerance: 0.011},
-};
+];

@@ -71,4 +71,4 @@ No `expected.png` is involved, so this also works where fonts differ from GitHub
 
 Open `test/rendering/webgpu-comparison.html` to see the screenshots side by side, with the failed cases first. The WebGPU CI job stores the same page as an artifact of the workflow run.
 
-Cases that cannot match are listed in `webgpu-exceptions.js`, with a reason to skip them or a higher tolerance.
+Cases that cannot match are listed in `webgpu-exceptions.js`, grouped by the reason why they are skipped or compared with a different tolerance. The page shows these reasons too.

@@ -325,9 +325,11 @@ function usesWebGLTile(entry) {
 async function compare(page, entry, options) {
   const name = path.basename(path.dirname(entry));
   const reference = usesWebGLTile(entry) ? 'WebGL' : 'Canvas';
-  const exception = webgpuExceptions[name];
+  const exception = webgpuExceptions.find(
+    ({skip, tolerance}) => skip?.includes(name) || tolerance?.[name],
+  );
   if (exception?.skip) {
-    return {name, message: exception.skip};
+    return {name, message: exception.reason};
   }
   try {
     const config = await renderPage(
@@ -346,11 +348,14 @@ async function compare(page, entry, options) {
     const canvas = getActualScreenshotPath(entry, reference.toLowerCase());
     const webgpu = getActualScreenshotPath(entry, 'webgpu');
     const mismatch = await match(webgpu, canvas);
-    const tolerance = exception?.tolerance ?? config.tolerance ?? 0.005;
+    const ownTolerance = config.tolerance ?? 0.005;
+    const tolerance = exception?.tolerance[name] ?? ownTolerance;
+    const instead = exception ? ` instead of ${ownTolerance}` : '';
     return {
       name,
       fail: mismatch > tolerance,
-      message: `Mismatch ${mismatch.toFixed(4)}, tolerance ${tolerance}`,
+      message: `Mismatch ${mismatch.toFixed(4)}, tolerance ${tolerance}${instead}`,
+      exception: exception?.reason,
       mismatch,
       reference,
       canvas,

@@ -5,6 +5,7 @@ import fse from 'fs-extra';
  * @property {string} name Name of the case.
  * @property {boolean} [fail] The case failed.
  * @property {string} message Mismatch, error or reason for skipping.
+ * @property {string} [exception] Reason for a different tolerance.
  * @property {number} [mismatch] Mismatch, for cases with screenshots.
  * @property {string} [reference] Renderer that WebGPU is compared with.
  * @property {string} [canvas] Path of the screenshot to compare with.
@@ -17,6 +18,7 @@ const style = `
   section { background: #fff; padding: 12px; margin: 12px 0; border-radius: 6px; }
   section.fail { border-left: 6px solid #c00; }
   h2 { font-size: 15px; margin: 0 0 4px; }
+  h3 { font-size: 14px; margin: 12px 0 4px; }
   p { margin: 0 0 8px; }
   .images { display: flex; flex-wrap: wrap; gap: 12px; }
   figure { margin: 0; }
@@ -71,7 +73,29 @@ async function createSection(result) {
     const webgpu = await toCSSImage(result.webgpu);
     images = `<div class="images" style="--canvas: ${canvas}; --webgpu: ${webgpu}">${createFigures(result.reference)}</div>`;
   }
-  return `<section class="${result.fail ? 'fail' : ''}"><h2>${result.name}</h2><p>${escapeHTML(result.message)}</p>${images}</section>`;
+  const exception = result.exception
+    ? `<p>Exception: ${escapeHTML(result.exception)}</p>`
+    : '';
+  return `<section id="${result.name}" class="${result.fail ? 'fail' : ''}"><h2>${result.name}</h2><p>${escapeHTML(result.message)}</p>${exception}${images}</section>`;
+}
+
+/**
+ * @param {Array<ComparisonResult>} results Results with an exception.
+ * @return {string} Markup, grouped by exception.
+ */
+function createExceptions(results) {
+  const reasons = [...new Set(results.map(({exception}) => exception))].sort();
+  return reasons
+    .map((reason) => {
+      const items = results
+        .filter(({exception}) => exception === reason)
+        .map(
+          ({name, message}) =>
+            `<li><a href="#${name}">${name}</a>: ${escapeHTML(message)}</li>`,
+        );
+      return `<h3>${escapeHTML(reason)}</h3><ul>${items.join('')}</ul>`;
+    })
+    .join('');
 }
 
 /**
@@ -87,6 +111,7 @@ export async function writeReport(filepath, results) {
   const skipped = results.filter(
     ({fail, mismatch}) => !fail && mismatch === undefined,
   );
+  const exceptions = results.filter(({exception}) => exception);
   const byMismatch = (a, b) => (b.mismatch ?? 1) - (a.mismatch ?? 1);
   const sections = [];
   for (const result of [
@@ -106,9 +131,10 @@ export async function writeReport(filepath, results) {
 <head><meta charset="utf-8"><title>WebGPU compared with Canvas and WebGL</title><style>${style}</style></head>
 <body>
 <h1>WebGPU compared with Canvas and WebGL</h1>
-<p>${failed.length} failed, ${matching.length} ok, <a href="#skipped">${skipped.length} skipped</a></p>
+<p>${failed.length} failed, ${matching.length} ok, <a href="#exceptions">${exceptions.length} with a different tolerance</a>, <a href="#skipped">${skipped.length} skipped</a></p>
 <label><input type="checkbox" id="double"> Double size</label>
 ${sections.join('\n')}
+<section id="exceptions"><h2>Different tolerance</h2>${createExceptions(exceptions)}</section>
 <section id="skipped"><h2>Skipped</h2><ul>${skippedItems.join('')}</ul></section>
 </body>
 </html>
