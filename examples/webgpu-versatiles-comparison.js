@@ -1,13 +1,10 @@
 import Map from '../src/ol/Map.js';
 import View from '../src/ol/View.js';
 import {asArray} from '../src/ol/color.js';
-import {newEvaluationContext} from '../src/ol/expr/cpu.js';
-import {newParsingContext} from '../src/ol/expr/expression.js';
 import MVT from '../src/ol/format/MVT.js';
 import Link from '../src/ol/interaction/Link.js';
 import VectorTileLayer from '../src/ol/layer/VectorTile.js';
 import {fromLonLat} from '../src/ol/proj.js';
-import {buildRuleSet} from '../src/ol/render/canvas/style.js';
 import VectorTileSource from '../src/ol/source/VectorTile.js';
 
 const styleUrl =
@@ -480,24 +477,6 @@ function filter(layer, ruleFilter) {
   return conditions.length === 1 ? conditions[0] : ['all', ...conditions];
 }
 
-/**
- * Creates a Canvas2D style function for flat style rules. Canvas2D style
- * functions do not provide `['zoom']`, so it is derived from the view.
- * @param {Array<Object>} rules Flat style rules.
- * @param {View} view View.
- * @return {import('../src/ol/style/Style.js').StyleFunction} Style function.
- */
-function canvasStyleFunction(rules, view) {
-  const evaluate = buildRuleSet(rules, newParsingContext());
-  const context = newEvaluationContext();
-  return (feature, resolution) => {
-    context.properties = feature.getPropertiesInternal() ?? {};
-    context.resolution = resolution;
-    context.zoom = view.getZoomForResolution(resolution);
-    return evaluate(context);
-  };
-}
-
 const ruleBuilders = {
   fill: fillRules,
   line: lineRules,
@@ -586,7 +565,7 @@ Promise.all([
   canvasMap.addLayer(
     new VectorTileLayer({
       source: createSource(),
-      style: canvasStyleFunction(rules, view),
+      style: rules,
       declutter: true,
     }),
   );

@@ -8,7 +8,7 @@ docs: >
     reprojected at render time with a CPU-built mesh (source-tile textures,
     GPU draw). Vector features stay in EPSG:4326 and are densified, triangulated
     in the view CRS, and clipped — the same approach as WebGL reprojection.
-    There is no silent fallback if <code>navigator.gpu</code> is missing.
+    WebGPU is required, because Canvas cannot draw data tiles.
   </p>
   <p>
     The labeled data tiles are in EPSG:4326. The basemap is in EPSG:3857.

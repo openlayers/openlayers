@@ -7,13 +7,8 @@ docs: |
   style fills the window, with the WebGPU renderer on the left and the Canvas2D
   renderer on the right. `ol-mapbox-style`'s `apply()` function creates the
   layers of both maps, those of the WebGPU map after `preferRenderer('webgpu')`. Both maps share
-  one view, so they always show the same extent. WebGPU is required.
-
-  These style features are not rendered by the WebGPU renderer yet:
-
-  - Fill and stroke patterns
-  - Line caps, joins, and offsets
-  - Repeated labels along a line (`symbol-spacing`)
+  one view, so they always show the same extent. Where WebGPU is not available,
+  both maps are rendered with Canvas2D.
 tags: "webgpu, vector, tiles, mapbox, compare, versatiles"
 ---
 <!DOCTYPE html>

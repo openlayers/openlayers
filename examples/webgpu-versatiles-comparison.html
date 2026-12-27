@@ -8,11 +8,7 @@ docs: |
   [VersaTiles Colorful (with WebGPU)](webgpu-versatiles.html) example. The rules
   are used on a `VectorTile` layer (Canvas2D, left) and on a `VectorTile`
   layer with `renderer: 'webgpu'` (WebGPU, right). Both maps share one view, so they always show the same
-  extent. WebGPU is required.
-
-  Canvas2D style functions do not provide `['zoom']`, so the Canvas2D layer
-  evaluates the rules with the view's zoom level.
+  extent. Where WebGPU is not available, the map on the right stays empty.
 tags: "webgpu, vector, tiles, declutter, compare, versatiles, flat style"
-experimental: true
 ---
 <div id="map" class="map"></div>

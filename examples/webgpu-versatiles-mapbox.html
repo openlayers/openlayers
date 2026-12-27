@@ -5,10 +5,10 @@ shortdesc: The VersaTiles Colorful style applied with ol-mapbox-style to a WebGP
 docs: >
   The [VersaTiles Colorful](https://tiles.versatiles.org/assets/styles/colorful/style.json)
   style is applied with `ol-mapbox-style`'s `apply()` function, which creates
-  the layers. After `setDefaultRenderer('webgpu')`, they are rendered with WebGPU.
+  the layers. After `preferRenderer('webgpu')`, they are rendered with WebGPU.
   Unlike the [flat style version](webgpu-versatiles.html),
-  this uses the Mapbox style function, so icons, dashed lines and repeated line
-  labels are rendered too. WebGPU is required.
+  this uses the Mapbox style function, so repeated line labels are rendered too.
+  Where WebGPU is not available, the layers are rendered with Canvas.
 tags: "webgpu, vector, tiles, declutter, versatiles, mapbox"
 ---
 <!DOCTYPE html>

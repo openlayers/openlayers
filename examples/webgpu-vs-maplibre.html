@@ -10,7 +10,8 @@ docs: >
   `preferRenderer('webgpu')`.
   The OpenLayers view uses the same zoom scale as
   MapLibre (512 pixel tiles), and panning, zooming, or rotating either map
-  updates the other. WebGPU is required.
+  updates the other. Where WebGPU is not available, the OpenLayers map is rendered
+  with Canvas.
 tags: "webgpu, vector, tiles, versatiles, maplibre, comparison"
 ---
 <!DOCTYPE html>

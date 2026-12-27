@@ -7,7 +7,8 @@ docs: |
   style is fetched and translated into flat style rules on one `VectorTile`
   layer, rendered with WebGPU after `preferRenderer('webgpu')`. The rules share a vector tile source and a declutter group. The view's
   `maxResolution` matches Mapbox GL zoom level 0 (512 pixel tiles), so `['zoom']`
-  expressions from the style can be used as-is. WebGPU is required.
+  expressions from the style can be used as-is. Where WebGPU is not available, the
+  layer is rendered with Canvas.
 
   Icons and fill patterns come from the style's sprite. Its SDF icons are
   converted to white images, which `icon-color` tints. Because `icon-src`
