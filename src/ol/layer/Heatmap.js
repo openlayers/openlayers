@@ -139,12 +139,6 @@ class Heatmap extends BaseVector {
     this.filter_ = options.filter ?? true;
 
     /**
-     * @type {import('../style/flat.js').StyleVariables}
-     * @private
-     */
-    this.styleVariables_ = options.variables || {};
-
-    /**
      * @private
      * @type {HTMLCanvasElement|OffscreenCanvas|null}
      */
@@ -283,8 +277,8 @@ class Heatmap extends BaseVector {
   createRenderer() {
     const builder = new ShaderBuilder();
 
-    const context = newCompilationContext(this.styleVariables_);
-    const filterParsingContext = newParsingContext(this.styleVariables_);
+    const context = newCompilationContext(this.getStyleVariables());
+    const filterParsingContext = newParsingContext(this.getStyleVariables());
     const filterCompiled = expressionToGlsl(
       context,
       this.filter_,
@@ -363,11 +357,14 @@ class Heatmap extends BaseVector {
 
     applyContextToBuilder(builder, context);
     const attributes = generateAttributesFromContext(context);
-    const uniforms = generateUniformsFromContext(context, this.styleVariables_);
+    const uniforms = generateUniformsFromContext(
+      context,
+      this.getStyleVariables(),
+    );
 
     return new WebGLVectorLayerRenderer(this, {
       className: this.getClassName(),
-      variables: this.styleVariables_,
+      variables: this.getStyleVariables(),
       style: {
         builder,
         attributes: {
@@ -404,15 +401,6 @@ class Heatmap extends BaseVector {
         },
       ],
     });
-  }
-
-  /**
-   * Update any variables used by the layer style and trigger a re-render.
-   * @param {import('../style/flat.js').StyleVariables} variables Variables to update.
-   */
-  updateStyleVariables(variables) {
-    Object.assign(this.styleVariables_, variables);
-    this.changed();
   }
 
   /**

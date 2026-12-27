@@ -44,6 +44,7 @@ import BaseVectorLayer from './BaseVector.js';
  * @property {import("../style/Style.js").StyleLike|import("../style/flat.js").FlatStyleLike|null} [style] Layer style. When set to `null`, only
  * features that have their own style will be rendered. See {@link module:ol/style/Style~Style} for the default style
  * which will be used if this is not set.
+ * @property {import('../style/flat.js').StyleVariables} [variables] Variables for flat styles.
  * @property {import("./Base.js").BackgroundColor} [background] Background color for the layer. If not specified, no background
  * will be rendered.
  * @property {number} [imageRatio=1] Ratio by which the rendered extent should be larger than the

@@ -930,6 +930,17 @@ describe('ol/expr/cpu.js', () => {
       assert.deepEqual(gray(context), [128, 128, 128, 0.5]);
     });
 
+    it('interpolates color strings from variables', () => {
+      const context = newEvaluationContext();
+      context.variables = {color: '#ff0000'};
+      const evaluator = buildExpression(
+        ['interpolate', ['linear'], 0.5, 0, '#000000', 1, ['var', 'color']],
+        ColorType,
+        newParsingContext(),
+      );
+      assert.deepEqual(evaluator(context), [127.5, 0, 0, 1]);
+    });
+
     it('builds number arrays', () => {
       const context = newEvaluationContext();
       context.variables = {size: 0.5};

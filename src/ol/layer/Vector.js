@@ -57,7 +57,7 @@ const webgpuRenderer = lazyRenderer(
  * which will be used if this is not set.
  * @property {import("../renderer.js").RendererName} [renderer] Renderer for this layer.
  * Defaults to the one set with {@link module:ol/renderer.preferRenderer}.
- * @property {import('../style/flat.js').StyleVariables} [variables] Variables for flat styles. WebGPU only.
+ * @property {import('../style/flat.js').StyleVariables} [variables] Variables for flat styles.
  * @property {import("./Base.js").BackgroundColor} [background] Background color for the layer. If not specified, no background
  * will be rendered.
  * @property {number} [hitTolerance=0] Hit-detection tolerance in pixels for the layer's feature events
@@ -92,16 +92,7 @@ class VectorLayer extends BaseVectorLayer {
    * @param {Options<VectorSourceType, FeatureType>} [options] Options.
    */
   constructor(options) {
-    options = options ? options : {};
-    const baseOptions = Object.assign({}, options);
-    delete baseOptions.variables;
-    super(baseOptions);
-
-    /**
-     * @type {import('../style/flat.js').StyleVariables}
-     * @private
-     */
-    this.styleVariables_ = options.variables || {};
+    super(options);
   }
 
   /**
@@ -129,16 +120,6 @@ class VectorLayer extends BaseVectorLayer {
   }
 
   /**
-   * Update any variables used by the layer style and trigger a re-render. WebGPU only.
-   * @param {import('../style/flat.js').StyleVariables} variables Variables to update.
-   * @api
-   */
-  updateStyleVariables(variables) {
-    Object.assign(this.styleVariables_, variables);
-    this.changed();
-  }
-
-  /**
    * @return {import("../renderer.js").RendererName} Renderer.
    * @protected
    * @override
@@ -157,7 +138,7 @@ class VectorLayer extends BaseVectorLayer {
         (Renderer) =>
           new Renderer(this, {
             style: this.getStyle() ?? undefined,
-            variables: this.styleVariables_,
+            variables: this.getStyleVariables(),
             declutter: this.getDeclutter(),
           }),
       );

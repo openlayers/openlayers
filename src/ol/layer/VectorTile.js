@@ -90,7 +90,7 @@ const webgpuRenderer = lazyRenderer(
  * which will be used if this is not set.
  * @property {import("../renderer.js").RendererName} [renderer] Renderer for this layer.
  * Defaults to the one set with {@link module:ol/renderer.preferRenderer}.
- * @property {import('../style/flat.js').StyleVariables} [variables] Variables for flat styles. WebGPU only.
+ * @property {import('../style/flat.js').StyleVariables} [variables] Variables for flat styles.
  * @property {import("./Base.js").BackgroundColor} [background] Background color for the layer. If not specified, no
  * background will be rendered.
  * @property {number} [hitTolerance=0] Hit-detection tolerance in pixels for the layer's feature events
@@ -134,15 +134,8 @@ class VectorTileLayer extends BaseVectorLayer {
     const cacheSize = options.cacheSize === undefined ? 0 : options.cacheSize;
     delete options.cacheSize;
     delete baseOptions.useInterimTilesOnError;
-    delete baseOptions.variables;
 
     super(baseOptions);
-
-    /**
-     * @type {import('../style/flat.js').StyleVariables}
-     * @private
-     */
-    this.styleVariables_ = options.variables || {};
 
     /***
      * @type {VectorTileLayerOnSignature<import("../events.js").EventsKey>}
@@ -218,7 +211,7 @@ class VectorTileLayer extends BaseVectorLayer {
         (Renderer) =>
           new Renderer(this, {
             style: this.getStyle() ?? undefined,
-            variables: this.styleVariables_,
+            variables: this.getStyleVariables(),
             declutter: this.getDeclutter(),
             cacheSize: this.cacheSize_ || undefined,
           }),
@@ -252,16 +245,6 @@ class VectorTileLayer extends BaseVectorLayer {
     }
     // WebGPU layers declutter on the GPU, among WebGPU layers only
     this.getRenderer()?.renderDeclutter(frameState, layerState);
-  }
-
-  /**
-   * Update any variables used by the layer style and trigger a re-render. WebGPU only.
-   * @param {import('../style/flat.js').StyleVariables} variables Variables to update.
-   * @api
-   */
-  updateStyleVariables(variables) {
-    Object.assign(this.styleVariables_, variables);
-    this.changed();
   }
 
   /**

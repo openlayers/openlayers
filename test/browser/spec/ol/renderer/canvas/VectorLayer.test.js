@@ -92,10 +92,14 @@ describe('ol/renderer/canvas/VectorLayer', function () {
       disposeMap(map);
     });
 
-    it('evaluates zoom expressions in flat styles', function () {
+    it('evaluates zoom and variables in flat styles', function () {
       const layer = new VectorLayer({
         source: new VectorSource({features: [new Feature(new Point([0, 0]))]}),
-        style: {'circle-radius': ['zoom'], 'circle-fill-color': 'red'},
+        style: {
+          'circle-radius': ['zoom'],
+          'circle-fill-color': ['var', 'color'],
+        },
+        variables: {color: 'red'},
       });
       map.addLayer(layer);
       map.getView().setZoom(3.5);
@@ -106,6 +110,11 @@ describe('ol/renderer/canvas/VectorLayer', function () {
         3.5,
         1e-9,
       );
+      const fill = () => spy.mock.lastCall[2][0].getImage().getFill();
+      assert.deepEqual(fill().getColor(), [255, 0, 0, 1]);
+      layer.updateStyleVariables({color: 'blue'});
+      map.renderSync();
+      assert.deepEqual(fill().getColor(), [0, 0, 255, 1]);
     });
 
     it('does not re-render for unavailable fonts', () =>

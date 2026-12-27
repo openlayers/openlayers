@@ -64,20 +64,23 @@ function always(context) {
 }
 
 /**
- * A style function for flat styles. `setZoom` sets the zoom level for `['zoom']`
- * expressions.
- * @typedef {import('../../style/Style.js').StyleFunction & {setZoom?: function(number): void}} FlatStyleFunction
+ * A style function for flat styles. `setContext` sets the zoom level for `['zoom']`
+ * expressions and the variables for `['var']` expressions.
+ * @typedef {import('../../style/Style.js').StyleFunction & {setContext?: function(number, import('../../style/flat.js').StyleVariables): void}} FlatStyleFunction
  */
 
 /**
- * Set the zoom level for `['zoom']` expressions, if the style is a flat style.
- * @param {FlatStyleFunction|undefined} styleFunction Style function.
+ * Set the zoom level and the style variables, if the layer has a flat style.
+ * @param {import('../../layer/Vector.js').default|import('../../layer/VectorTile.js').default} layer Layer.
  * @param {import('../../View.js').State} viewState View state.
  * @param {number} resolution Resolution the style function will be called with.
  */
-export function setStyleZoom(styleFunction, viewState, resolution) {
-  styleFunction?.setZoom?.(
+export function setStyleContext(layer, viewState, resolution) {
+  /** @type {FlatStyleFunction|undefined} */
+  const styleFunction = layer.getStyleFunction();
+  styleFunction?.setContext?.(
     viewState.zoom + Math.log2(viewState.resolution / resolution),
+    layer.getStyleVariables(),
   );
 }
 
@@ -114,8 +117,9 @@ export function rulesToStyleFunction(rules, parsingContext) {
     }
     return evaluator(evaluationContext);
   };
-  styleFunction.setZoom = (zoom) => {
+  styleFunction.setContext = (zoom, variables) => {
     evaluationContext.zoom = zoom;
+    evaluationContext.variables = variables;
   };
   return styleFunction;
 }
@@ -176,8 +180,9 @@ export function flatStylesToStyleFunction(flatStyles, parsingContext) {
     styles.length = nonNullCount;
     return styles;
   };
-  styleFunction.setZoom = (zoom) => {
+  styleFunction.setContext = (zoom, variables) => {
     evaluationContext.zoom = zoom;
+    evaluationContext.variables = variables;
   };
   return styleFunction;
 }

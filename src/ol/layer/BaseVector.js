@@ -54,6 +54,7 @@ import Layer from './Layer.js';
  * @property {import("../style/Style.js").StyleLike|import("../style/flat.js").FlatStyleLike|null} [style] Layer style. When set to `null`, only
  * features that have their own style will be rendered. See {@link module:ol/style/Style~Style} for the default style
  * which will be used if this is not set.
+ * @property {import('../style/flat.js').StyleVariables} [variables] Variables for flat styles.
  * @property {import("./Base.js").BackgroundColor} [background] Background color for the layer. If not specified, no background
  * will be rendered.
  * @property {number} [hitTolerance=0] Hit-detection tolerance in pixels for the layer's feature events
@@ -98,6 +99,7 @@ class BaseVectorLayer extends Layer {
     const baseOptions = Object.assign({}, options);
 
     delete baseOptions.style;
+    delete baseOptions.variables;
     delete baseOptions.renderBuffer;
     delete baseOptions.updateWhileAnimating;
     delete baseOptions.updateWhileInteracting;
@@ -115,6 +117,12 @@ class BaseVectorLayer extends Layer {
      */
     this.renderBuffer_ =
       options.renderBuffer !== undefined ? options.renderBuffer : 100;
+
+    /**
+     * @type {import('../style/flat.js').StyleVariables}
+     * @private
+     */
+    this.variables_ = options.variables || {};
 
     /**
      * User provided style.
@@ -284,6 +292,23 @@ class BaseVectorLayer extends Layer {
         ? undefined
         : toStyleFunction(styleLike);
     this.styleChanged();
+  }
+
+  /**
+   * @return {import('../style/flat.js').StyleVariables} Style variables.
+   */
+  getStyleVariables() {
+    return this.variables_;
+  }
+
+  /**
+   * Update any variables used by the layer style and trigger a re-render.
+   * @param {import('../style/flat.js').StyleVariables} variables Variables to update.
+   * @api
+   */
+  updateStyleVariables(variables) {
+    Object.assign(this.variables_, variables);
+    this.changed();
   }
 
   /**

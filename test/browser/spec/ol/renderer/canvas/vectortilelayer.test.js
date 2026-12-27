@@ -187,8 +187,12 @@ describe('ol/renderer/canvas/VectorTileLayer', function () {
       spy.mockRestore();
     });
 
-    it('evaluates zoom expressions in flat styles', function () {
-      layer.setStyle({'circle-radius': ['zoom'], 'circle-fill-color': 'red'});
+    it('evaluates zoom and variables in flat styles', function () {
+      layer.setStyle({
+        'circle-radius': ['zoom'],
+        'circle-fill-color': ['var', 'color'],
+      });
+      layer.updateStyleVariables({color: 'red'});
       map.getView().setZoom(3);
       const spy = vi.spyOn(layer.getRenderer(), 'renderFeature');
       map.renderSync();
@@ -196,6 +200,10 @@ describe('ol/renderer/canvas/VectorTileLayer', function () {
         spy.mock.calls[0][2][0].getImage().getRadius(),
         3,
         1e-9,
+      );
+      assert.deepEqual(
+        spy.mock.calls[0][2][0].getImage().getFill().getColor(),
+        [255, 0, 0, 1],
       );
     });
 

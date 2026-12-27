@@ -329,6 +329,12 @@ function compileAccessorExpression(expression, context) {
       };
     }
     case Ops.Var: {
+      if (expression.type === ColorType) {
+        return (context) => {
+          const value = context.variables[name];
+          return typeof value === 'string' ? fromString(value) : value;
+        };
+      }
       return (context) => context.variables[name];
     }
     case Ops.Has: {

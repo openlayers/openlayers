@@ -18,7 +18,7 @@ import CanvasExecutorGroup, {
   DECLUTTER,
 } from '../../render/canvas/ExecutorGroup.js';
 import ZIndexContext from '../../render/canvas/ZIndexContext.js';
-import {setStyleZoom} from '../../render/canvas/style.js';
+import {setStyleContext} from '../../render/canvas/style.js';
 import {
   apply as applyTransform,
   create as createTransform,
@@ -224,7 +224,7 @@ class CanvasVectorTileLayerRenderer extends CanvasTileLayerRenderer {
     const layerUid = getUid(layer);
     tile.executorGroups[layerUid] = [];
     builderState.dirty = false;
-    setStyleZoom(layer.getStyleFunction(), viewState, resolution);
+    setStyleContext(layer, viewState, resolution);
     for (let t = 0, tt = sourceTiles.length; t < tt; ++t) {
       const sourceTile = sourceTiles[t];
       if (sourceTile.getState() != TileState.LOADED) {

@@ -70,6 +70,22 @@ describe('ol/renderer/canvas/VectorImageLayer', function () {
       assert.deepEqual(Array.from(centerPixel), [0, 0, 0, 0]);
     });
 
+    it('renders flat styles with variables', function () {
+      layer.setStyle({
+        'circle-radius': 5,
+        'circle-fill-color': ['var', 'color'],
+      });
+      const centerPixel = () => {
+        renderer.prepareFrame(createFrameState(0, [100, 100]));
+        const context = renderer.image.getImage().getContext('2d');
+        return Array.from(context.getImageData(100, 100, 1, 1).data);
+      };
+      layer.updateStyleVariables({color: 'red'});
+      assert.deepEqual(centerPixel(), [255, 0, 0, 255]);
+      layer.updateStyleVariables({color: 'blue'});
+      assert.deepEqual(centerPixel(), [0, 0, 255, 255]);
+    });
+
     it('sets correct extent and size with imageRatio = 2', function () {
       renderer.prepareFrame(createFrameState(0, [100, 100]));
       const image = renderer.image;

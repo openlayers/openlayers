@@ -25,7 +25,7 @@ import ExecutorGroup, {
   DECLUTTER,
   NON_DECLUTTER,
 } from '../../render/canvas/ExecutorGroup.js';
-import {setStyleZoom} from '../../render/canvas/style.js';
+import {setStyleContext} from '../../render/canvas/style.js';
 import {
   getFeatureProjection,
   toFeatureExtent,
@@ -647,7 +647,7 @@ class CanvasVectorLayerRenderer extends CanvasLayerRenderer {
       : (getTransformFromProjections(featureProjection, projection) ??
         undefined);
 
-    setStyleZoom(vectorLayer.getStyleFunction(), viewState, resolution);
+    setStyleContext(vectorLayer, viewState, resolution);
     const squaredTolerance = getSquaredRenderTolerance(resolution, pixelRatio);
     let ready = true;
     const render =
