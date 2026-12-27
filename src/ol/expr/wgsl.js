@@ -479,7 +479,7 @@ export function compileTileColorPipeline(style) {
         sg, sg + saturation, sg,
         sb, sb, sb + saturation
       );
-      color = vec4<f32>(saturationMatrix * color.rgb, color.a);
+      color = vec4<f32>(clamp(saturationMatrix * color.rgb, vec3<f32>(0.0), vec3<f32>(1.0)), color.a);
     }`);
   }
   if (style?.gamma !== undefined) {
