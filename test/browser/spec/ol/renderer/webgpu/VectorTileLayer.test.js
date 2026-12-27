@@ -759,7 +759,12 @@ describe('ol/renderer/webgpu/VectorTileLayer', () => {
     await collectBatches(frameAtZ(0), 1);
 
     const frameState = animationFrame();
+    // Tiles are prefetched with what is left of the frame's build budget. On a slow
+    // machine, that can be nothing, and the tile has to wait for the next frame.
+    // With the clock stopped, one frame is always enough.
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
     const batches = renderer.collectBatches_(frameState);
+    clock.mockRestore();
     assert.lengthOf(batches, 1);
     assert.match(Array.from(renderer.pendingKeys_)[0], /^1\/0\/0\//);
     assert.strictEqual(
