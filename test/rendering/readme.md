@@ -59,15 +59,15 @@ Test cases for the WebGPU renderer must be named with a `webgpu-` prefix (e.g. `
 
 These cases are skipped in Docker, which has no GPU. Create their `expected.png` on a Mac, or use the `actual.png` from the WebGPU CI job, which runs on macOS.
 
-## Comparing WebGPU with Canvas
+## Comparing WebGPU with Canvas and WebGL
 
-To render the other test cases with both the Canvas and the WebGPU renderer, and compare the two screenshots:
+To render the other test cases a second time with the WebGPU renderer, and compare the two screenshots:
 
 ```bash
 node test/rendering/test.js --compare-webgpu
 ```
 
-No `expected.png` is involved, so this also works where fonts differ from GitHub CI. Cases with a `canvas-`, `webgl-` or `webgpu-` prefix, and cases that do not use the WebGPU renderer, are skipped.
+No `expected.png` is involved, so this also works where fonts differ from GitHub CI. Cases that use `ol/layer/WebGLTile` are compared with WebGL, and rendered with `ol/layer/Tile` for WebGPU. Other cases are compared with Canvas. Of these, cases with a `canvas-`, `webgl-` or `webgpu-` prefix, and cases that do not use the WebGPU renderer, are skipped.
 
 Open `test/rendering/webgpu-comparison.html` to see the screenshots side by side, with the failed cases first. The WebGPU CI job stores the same page as an artifact of the workflow run.
 

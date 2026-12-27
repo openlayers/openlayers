@@ -63,12 +63,14 @@ function notFound(req, res) {
   };
 }
 
+const webglTilePath = /(['"])[^'"]*\/ol\/layer\/WebGLTile\.js\1/;
+
 const preferWebGPU = {
   name: 'prefer-webgpu',
   enforce: 'pre',
   transform(code, id) {
     if (/\/cases\/[^/]+\/main\.js$/.test(id)) {
-      return `import '/prefer-webgpu.js';${code}`;
+      return `import '/prefer-webgpu.js';${code.replace(webglTilePath, "'/webgl-tile.js'")}`;
     }
   },
 };
@@ -306,7 +308,15 @@ async function renderEach(page, entries, options) {
 }
 
 /**
- * Renders a case with Canvas and with WebGPU, and compares the screenshots.
+ * @param {string} entry Entry.
+ * @return {boolean} The case renders tiles with WebGL.
+ */
+function usesWebGLTile(entry) {
+  return webglTilePath.test(fs.readFileSync(path.join(baseDir, entry), 'utf8'));
+}
+
+/**
+ * Renders a case with Canvas or WebGL and with WebGPU, and compares the screenshots.
  * @param {import('puppeteer').Page} page Page.
  * @param {string} entry Entry.
  * @param {Object} options Options.
@@ -314,12 +324,18 @@ async function renderEach(page, entries, options) {
  */
 async function compare(page, entry, options) {
   const name = path.basename(path.dirname(entry));
+  const reference = usesWebGLTile(entry) ? 'WebGL' : 'Canvas';
   const exception = webgpuExceptions[name];
   if (exception?.skip) {
     return {name, message: exception.skip};
   }
   try {
-    const config = await renderPage(page, entry, options, 'canvas');
+    const config = await renderPage(
+      page,
+      entry,
+      options,
+      reference.toLowerCase(),
+    );
     if (config.skip) {
       return {name, message: config.message || 'Skipped by the case'};
     }
@@ -327,7 +343,7 @@ async function compare(page, entry, options) {
     if (!(await page.evaluate(() => window.usesWebGPU))) {
       return {name, message: 'Does not use WebGPU'};
     }
-    const canvas = getActualScreenshotPath(entry, 'canvas');
+    const canvas = getActualScreenshotPath(entry, reference.toLowerCase());
     const webgpu = getActualScreenshotPath(entry, 'webgpu');
     const mismatch = await match(webgpu, canvas);
     const tolerance = exception?.tolerance ?? config.tolerance ?? 0.005;
@@ -336,6 +352,7 @@ async function compare(page, entry, options) {
       fail: mismatch > tolerance,
       message: `Mismatch ${mismatch.toFixed(4)}, tolerance ${tolerance}`,
       mismatch,
+      reference,
       canvas,
       webgpu,
     };
@@ -345,7 +362,7 @@ async function compare(page, entry, options) {
 }
 
 /**
- * Compares WebGPU with Canvas for all entries, and writes the comparison page.
+ * Compares WebGPU with Canvas or WebGL for all entries, and writes the comparison page.
  * @param {import('puppeteer').Page} page Page.
  * @param {Array<string>} entries Entries.
  * @param {Object} options Options.
@@ -483,7 +500,8 @@ async function getOutdated(entries, options) {
 async function main(entries, options) {
   if (options.compareWebgpu) {
     entries = entries.filter(
-      (entry) => !/\/(canvas|webgl|webgpu)-/.test(entry),
+      (entry) =>
+        !/\/(canvas|webgl|webgpu)-/.test(entry) || usesWebGLTile(entry),
     );
   } else if (!options.force && !options.match) {
     entries = await getOutdated(entries, options);
@@ -552,7 +570,7 @@ if (esMain(import.meta)) {
     })
     .option('compare-webgpu', {
       describe:
-        'Render the cases with Canvas and with WebGPU, and compare the two',
+        'Render the cases with Canvas or WebGL and with WebGPU, and compare the two',
       type: 'boolean',
       default: false,
     })

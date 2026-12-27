@@ -45,6 +45,26 @@ export default {
     skip: 'Decluttering ignores the text stroke',
   },
 
+  'cog-reproj-overflow': {
+    skip: 'WebGL ignores the layer background',
+  },
+  'cog-reproj-overflow-styled': {
+    skip: 'WebGL ignores the layer background',
+  },
+  'webgl-precompose-event': {
+    skip: 'Needs a WebGL context in render events',
+  },
+
+  // WebGL resamples reprojected tiles twice
+  'cog-modeltransformation-reproj': {tolerance: 0.079},
+  'cog-rotation': {tolerance: 0.012},
+  'webgl-data-tile-clip-extent-reproj': {tolerance: 0.008},
+  'webgl-reproj': {tolerance: 0.007},
+  'webgl-reproj-float': {tolerance: 0.007},
+  'webgl-reproj-float-interpolate-false': {tolerance: 0.042},
+  'webgl-reproj-interpolate-false': {tolerance: 0.042},
+  'webgl-reproj-no-wrap': {tolerance: 0.008},
+
   // Decluttering keeps other labels than Canvas
   'deferred-render-order': {tolerance: 0.072},
   'layer-vector-declutter-view-rotation': {tolerance: 0.036},
@@ -102,4 +122,5 @@ export default {
   'rotated-view': {tolerance: 0.01},
   'rtl-text-align': {tolerance: 0.019},
   'source-vectortile-declutter': {tolerance: 0.007},
+  'webgl-mixed-layers': {tolerance: 0.011},
 };

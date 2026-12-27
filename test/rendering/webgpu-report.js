@@ -6,7 +6,8 @@ import fse from 'fs-extra';
  * @property {boolean} [fail] The case failed.
  * @property {string} message Mismatch, error or reason for skipping.
  * @property {number} [mismatch] Mismatch, for cases with screenshots.
- * @property {string} [canvas] Path of the Canvas screenshot.
+ * @property {string} [reference] Renderer that WebGPU is compared with.
+ * @property {string} [canvas] Path of the screenshot to compare with.
  * @property {string} [webgpu] Path of the WebGPU screenshot.
  */
 
@@ -25,17 +26,23 @@ const style = `
   .difference { background-image: var(--webgpu), var(--canvas) !important; background-blend-mode: difference !important; }
 `;
 
-const figures = [
-  ['canvas', 'Canvas'],
-  ['webgpu', 'WebGPU'],
-  ['difference', 'Difference (black = same)'],
-  ['hover', 'Canvas, hover for WebGPU'],
-]
-  .map(
-    ([name, caption]) =>
-      `<figure><figcaption>${caption}</figcaption><div class="${name}"></div></figure>`,
-  )
-  .join('');
+/**
+ * @param {string} reference Renderer that WebGPU is compared with.
+ * @return {string} Markup.
+ */
+function createFigures(reference) {
+  return [
+    ['canvas', reference],
+    ['webgpu', 'WebGPU'],
+    ['difference', 'Difference (black = same)'],
+    ['hover', `${reference}, hover for WebGPU`],
+  ]
+    .map(
+      ([name, caption]) =>
+        `<figure><figcaption>${caption}</figcaption><div class="${name}"></div></figure>`,
+    )
+    .join('');
+}
 
 /**
  * @param {string} text Text.
@@ -62,7 +69,7 @@ async function createSection(result) {
   if (result.canvas && result.webgpu) {
     const canvas = await toCSSImage(result.canvas);
     const webgpu = await toCSSImage(result.webgpu);
-    images = `<div class="images" style="--canvas: ${canvas}; --webgpu: ${webgpu}">${figures}</div>`;
+    images = `<div class="images" style="--canvas: ${canvas}; --webgpu: ${webgpu}">${createFigures(result.reference)}</div>`;
   }
   return `<section class="${result.fail ? 'fail' : ''}"><h2>${result.name}</h2><p>${escapeHTML(result.message)}</p>${images}</section>`;
 }
@@ -96,9 +103,9 @@ export async function writeReport(filepath, results) {
     filepath,
     `<!DOCTYPE html>
 <html lang="en">
-<head><meta charset="utf-8"><title>WebGPU compared with Canvas</title><style>${style}</style></head>
+<head><meta charset="utf-8"><title>WebGPU compared with Canvas and WebGL</title><style>${style}</style></head>
 <body>
-<h1>WebGPU compared with Canvas</h1>
+<h1>WebGPU compared with Canvas and WebGL</h1>
 <p>${failed.length} failed, ${matching.length} ok, <a href="#skipped">${skipped.length} skipped</a></p>
 <label><input type="checkbox" id="double"> Double size</label>
 ${sections.join('\n')}
