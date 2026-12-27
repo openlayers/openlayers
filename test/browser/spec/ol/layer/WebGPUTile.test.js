@@ -11,6 +11,7 @@ import XYZ from '../../../../../src/ol/source/XYZ.js';
 import {getKey as getTileCoordKey} from '../../../../../src/ol/tilecoord.js';
 import TileGrid from '../../../../../src/ol/tilegrid/TileGrid.js';
 import {getUid} from '../../../../../src/ol/util.js';
+import {requestDevice} from '../../../../../src/ol/webgpu/Device.js';
 
 beforeAll(() => {
   preferRenderer('webgpu');
@@ -220,6 +221,44 @@ describe('ol/layer/WebGPUTile', () => {
         source,
         style: {
           color: ['case', ['>', ['band', 1], 0.7], [0, 255, 0], [255, 0, 0]],
+        },
+      }),
+    );
+    assert.isAbove(colors.length, 0);
+    for (const [red, green] of colors) {
+      assert.isAtMost(red, 5);
+      assert.isAtLeast(green, 250);
+    }
+  });
+
+  it('interpolates float data tiles without blending nodata', async ({
+    skip,
+  }) => {
+    if (!WEBGPU) {
+      skip();
+    }
+    const {device} = await requestDevice();
+    if (!device.features.has('float32-filterable')) {
+      skip();
+    }
+    const valid = [1000, 255];
+    const masked = [100, 0];
+    const data = new Float32Array(256 * 256 * 2).map(
+      (_, i) => (Math.floor(i / 2) % 256 < 128 ? valid : masked)[i % 2],
+    );
+    const source = new DataTile({
+      loader: () => data,
+      bandCount: 2,
+      interpolate: true,
+      maxZoom: 0,
+      transition: 0,
+    });
+    source.nodataBandIndex = 2;
+    const colors = await getTranslucentColors(
+      new TileLayer({
+        source,
+        style: {
+          color: ['case', ['>', ['band', 1], 990], [0, 255, 0], [255, 0, 0]],
         },
       }),
     );

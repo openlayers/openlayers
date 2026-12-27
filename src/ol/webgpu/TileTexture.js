@@ -70,37 +70,43 @@ function expandToRgba(array, width, height, bands, nodataBand) {
 /**
  * Set all bands of nodata pixels to 0, so they do not blend into valid ones.
  * The nodata band still tells them apart from valid pixels with a value of 0.
- * @param {Uint8Array|Uint8ClampedArray} data Packed samples.
- * @param {number} bytesPerPixel Bytes per pixel, 2 or 4.
+ * @param {Uint8Array|Uint8ClampedArray|Float32Array} data Interleaved samples.
+ * @param {number} bands Band count.
  * @param {number} nodataBand The 1-based band that is 0 where there is no data.
- * @return {Uint8Array|Uint8ClampedArray} Samples, copied if changed.
+ * @return {Uint8Array|Uint8ClampedArray|Float32Array} Samples, copied if changed.
  */
-function clearNodata(data, bytesPerPixel, nodataBand) {
-  const PixelArray = /** @type {Uint32ArrayConstructor} */ (
-    bytesPerPixel === 2 ? Uint16Array : Uint32Array
-  );
-  const aligned = data.byteOffset % bytesPerPixel ? data.slice() : data;
-  const length = Math.floor(aligned.length / bytesPerPixel);
-  const pixels = new PixelArray(aligned.buffer, aligned.byteOffset, length);
-  const maskBytes = new Uint8Array(bytesPerPixel);
-  maskBytes[nodataBand - 1] = 255;
-  const mask = new PixelArray(maskBytes.buffer)[0];
-
-  /** @type {Uint8Array|Uint8ClampedArray|undefined} */
-  let cleared;
-  let clearedPixels = pixels;
-  for (let i = 0; i < length; ++i) {
-    const pixel = pixels[i];
-    if (pixel === 0 || (pixel & mask) !== 0) {
+function clearNodata(data, bands, nodataBand) {
+  let cleared = data;
+  for (let i = 0, ii = data.length; i < ii; i += bands) {
+    if (data[i + nodataBand - 1] !== 0) {
       continue;
     }
-    if (!cleared) {
-      cleared = aligned.slice();
-      clearedPixels = new PixelArray(cleared.buffer, 0, length);
+    for (let j = i; j < i + bands; ++j) {
+      if (data[j] === 0) {
+        continue;
+      }
+      if (cleared === data) {
+        cleared = data.slice();
+      }
+      cleared[j] = 0;
     }
-    clearedPixels[i] = 0;
   }
-  return cleared || data;
+  return cleared;
+}
+
+/**
+ * @param {Float32Array} data Interleaved samples.
+ * @param {number} bands Band count.
+ * @param {number} nodataBand The 1-based band that is 0 where there is no data.
+ * @return {number} The value of the nodata band where there is data, or 0 when there is none.
+ */
+function getValidAlpha(data, bands, nodataBand) {
+  for (let i = nodataBand - 1, ii = data.length; i < ii; i += bands) {
+    if (data[i] !== 0) {
+      return data[i];
+    }
+  }
+  return 0;
 }
 
 /**
@@ -172,7 +178,7 @@ function allocateLike(data, length) {
  * @property {'r8unorm'|'rg8unorm'|'rgba8unorm'|'r32float'|'rg32float'|'rgba32float'} format Texture format.
  * @property {number} bytesPerPixel Bytes per stored pixel.
  * @property {number} layers Number of texture layers.
- * @property {boolean} unfilterable True when the format cannot be sampled with a sampler.
+ * @property {boolean} unfilterable True when the format needs an optional feature to be sampled with a sampler.
  */
 
 /**
@@ -203,11 +209,7 @@ export function packTileSamples(array, width, height, bands, nodataBand = 0) {
   if (!narrow && bands !== 4) {
     data = expandToRgba(array, width, height, bands, nodataBand);
   } else if (nodataBand > 0 && bands > 1) {
-    data = clearNodata(
-      /** @type {Uint8Array} */ (array),
-      storedBands,
-      nodataBand,
-    );
+    data = clearNodata(array, bands, nodataBand);
   }
   return {
     data,
@@ -263,16 +265,17 @@ class TileTexture extends EventTarget {
     this.bandCount = 4;
 
     /**
-     * rgba32float tiles cannot be sampled with a filtering sampler.
+     * Whether the texture cannot be sampled with a filtering sampler.
      * @type {boolean}
      */
     this.unfilterable = false;
 
     /**
-     * Whether the values in the texture are premultiplied.
-     * @type {boolean}
+     * The alpha of valid pixels when the values in the texture are
+     * premultiplied, or 0 when they are not.
+     * @type {number}
      */
-    this.premultiplied = false;
+    this.validAlpha = 0;
 
     /**
      * The 1-based band that is 0 where there is no data, or 0 for none.
@@ -405,7 +408,7 @@ class TileTexture extends EventTarget {
     const image = asImageLike(data);
     if (image) {
       this.texture = helper.createTextureFromImage(image);
-      this.premultiplied = true;
+      this.validAlpha = 1;
       this.nodataBand = 0;
       this.bandCount = 4;
       this.unfilterable = false;
@@ -427,13 +430,25 @@ class TileTexture extends EventTarget {
     const stride = Math.floor(array.length / height);
     const bands = Math.floor(stride / width);
     this.bandCount = bands;
-    this.premultiplied = byteData && this.nodataBand > 0;
+    const samples = unpadRows(array, stride, bands * width, height);
+    const filterable =
+      byteData || helper.getDevice().features.has('float32-filterable');
+    this.validAlpha = 0;
+    if (this.nodataBand > 0 && byteData) {
+      this.validAlpha = 1;
+    } else if (this.nodataBand > 0 && filterable && this.interpolate) {
+      this.validAlpha = getValidAlpha(
+        /** @type {Float32Array} */ (samples),
+        bands,
+        this.nodataBand,
+      );
+    }
     const packed = packTileSamples(
-      unpadRows(array, stride, bands * width, height),
+      samples,
       width,
       height,
       bands,
-      this.premultiplied ? this.nodataBand : 0,
+      this.validAlpha ? this.nodataBand : 0,
     );
     const uploaded = padRows(
       packed.data,
@@ -457,7 +472,7 @@ class TileTexture extends EventTarget {
       },
     );
     this.texture = texture;
-    this.unfilterable = packed.unfilterable;
+    this.unfilterable = packed.unfilterable && !filterable;
     this.ready = true;
     this.dispatchEvent(EventType.CHANGE);
   }

@@ -187,7 +187,7 @@ fn offsetFill(clip: vec4<f32>, extrusion: vec2<f32>) -> vec4<f32> {
 const SAMPLE_TILE_FUNCTION = `
 fn sampleTile(texCoord: vec2<f32>, layer: i32) -> vec4<f32> {
   let texel = textureSample(tileTexture, tileSampler, texCoord, layer);
-  if (uniforms.premultiplied == 0.0) {
+  if (uniforms.validAlpha == 0.0) {
     return texel;
   }
   let alphaBand = select(3, i32(uniforms.nodataBand) - 1, uniforms.nodataBand > 0.0);
@@ -199,7 +199,7 @@ fn sampleTile(texCoord: vec2<f32>, layer: i32) -> vec4<f32> {
   if (alpha == 0.0) {
     return texel;
   }
-  var values = texel / alpha;
+  var values = texel / (alpha / uniforms.validAlpha);
   if (layer == alphaLayer) {
     values[alphaBand % 4] = alpha;
   }
@@ -216,7 +216,7 @@ fn dataCoverage(texCoord: vec2<f32>, values: vec4<f32>) -> f32 {
   if (band > 3) {
     coverage = textureSample(tileTexture, tileSampler, texCoord, band / 4)[band % 4];
   }
-  return min(coverage, 1.0);
+  return min(coverage / max(uniforms.validAlpha, 1.0), 1.0);
 }
 
 // One band is gray, two are gray and alpha.
@@ -240,7 +240,7 @@ struct TileUniforms {
   texturePixelHeight: f32,
   textureResolution: f32,
   globalAlpha: f32,
-  premultiplied: f32,
+  validAlpha: f32,
   nodataBand: f32,
   bandCount: f32,
   resolution: f32,
@@ -299,7 +299,7 @@ struct ReprojUniforms {
   texturePixelWidth: f32,
   texturePixelHeight: f32,
   textureResolution: f32,
-  premultiplied: f32,
+  validAlpha: f32,
   nodataBand: f32,
   bandCount: f32,
   resolution: f32,

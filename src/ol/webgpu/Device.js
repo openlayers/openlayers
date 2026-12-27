@@ -10,6 +10,12 @@ import {WEBGPU} from '../has.js';
  * @property {GPUTextureFormat} preferredFormat Preferred canvas format.
  */
 
+/**
+ * Features used when the adapter has them.
+ * @type {Array<GPUFeatureName>}
+ */
+const OPTIONAL_FEATURES = ['float32-filterable'];
+
 /** @type {Promise<DeviceHandle>|null} */
 let devicePromise = null;
 
@@ -61,7 +67,11 @@ async function acquireDevice() {
   if (!adapter) {
     throw new Error('No WebGPU adapter');
   }
-  const device = await adapter.requestDevice();
+  const device = await adapter.requestDevice({
+    requiredFeatures: OPTIONAL_FEATURES.filter((feature) =>
+      adapter.features.has(feature),
+    ),
+  });
   const preferredFormat = navigator.gpu.getPreferredCanvasFormat();
   const handle = {device, adapter, preferredFormat};
   currentHandle = handle;

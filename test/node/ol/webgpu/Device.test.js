@@ -102,6 +102,7 @@ function installGpu(adapters) {
  */
 function createAdapter() {
   return {
+    features: new Set(),
     async requestDevice() {
       let markLost;
       const lost = new Promise((resolve) => {

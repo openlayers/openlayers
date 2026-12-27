@@ -1840,7 +1840,7 @@ class WebGPUTileLayerRenderer extends WebGPULayerRenderer {
     data[24] = tileResolution;
     // Layer opacity is applied by the canvas element, once, after every draw.
     data[25] = 1;
-    data[26] = tileTexture.premultiplied ? 1 : 0;
+    data[26] = tileTexture.validAlpha;
     data[27] = tileTexture.nodataBand;
     data[28] = tileTexture.bandCount;
     this.writeStyleUniforms_(data, TILE_STYLE_RESOLUTION_INDEX, frameState);
@@ -2022,7 +2022,7 @@ class WebGPUTileLayerRenderer extends WebGPULayerRenderer {
     data[24] = tileTexture.texture.height;
     // In units of the source projection, like the tile grid.
     data[25] = tileGrid.getResolution(tileCoord[0]);
-    data[26] = tileTexture.premultiplied ? 1 : 0;
+    data[26] = tileTexture.validAlpha;
     data[27] = tileTexture.nodataBand;
     data[28] = tileTexture.bandCount;
     this.writeStyleUniforms_(data, REPROJ_STYLE_RESOLUTION_INDEX, frameState);
