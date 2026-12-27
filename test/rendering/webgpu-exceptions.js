@@ -99,17 +99,22 @@ export default [
     },
   },
   {
-    reason: 'Different anti-aliasing and image resampling',
+    reason: 'Canvas rounds tile positions to whole pixels',
     tolerance: {
       'geometry-geographic': 0.007,
       'icon-opacity': 0.007,
-      'icon-repeat': 0.033,
       'icon-symbol': 0.007,
       'icon-symbol-svg': 0.026,
       'icon-symbol-width-height': 0.007,
       'layer-tile-simple': 0.007,
       'layer-tile-stack-opacity': 0.014,
       'layer-tile-transition': 0.007,
+    },
+  },
+  {
+    reason: 'Different anti-aliasing and image resampling',
+    tolerance: {
+      'icon-repeat': 0.033,
       'layer-tile-two-layers': 0.023,
       'layer-vector-decluttering': 0.005,
       'layer-vector-extent-rotation': 0.013,
