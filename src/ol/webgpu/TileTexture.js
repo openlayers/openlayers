@@ -104,6 +104,26 @@ function clearNodata(data, bytesPerPixel, nodataBand) {
 }
 
 /**
+ * Rows of a source can be longer than their samples.
+ * @param {Uint8Array|Uint8ClampedArray|Float32Array} data Samples.
+ * @param {number} sourceStride Elements per row.
+ * @param {number} stride Elements per row without padding.
+ * @param {number} height Height.
+ * @return {Uint8Array|Uint8ClampedArray|Float32Array} Tightly packed rows.
+ */
+function unpadRows(data, sourceStride, stride, height) {
+  if (sourceStride === stride) {
+    return data;
+  }
+  const packed = allocateLike(data, stride * height);
+  for (let y = 0; y < height; ++y) {
+    const start = y * sourceStride;
+    packed.set(data.subarray(start, start + stride), y * stride);
+  }
+  return packed;
+}
+
+/**
  * writeTexture requires bytesPerRow to be a multiple of 256.
  * @param {Uint8Array|Uint8ClampedArray|Float32Array} data Tightly packed rows.
  * @param {number} width Width.
@@ -404,13 +424,12 @@ class TileTexture extends EventTarget {
     const size = tile instanceof DataTile ? tile.getSize() : [256, 256];
     const width = size[0] + 2 * this.gutter;
     const height = size[1] + 2 * this.gutter;
-    const pixels = width * height;
-    const bands =
-      pixels > 0 && array.length % pixels === 0 ? array.length / pixels : 4;
+    const stride = Math.floor(array.length / height);
+    const bands = Math.floor(stride / width);
     this.bandCount = bands;
     this.premultiplied = byteData && this.nodataBand > 0;
     const packed = packTileSamples(
-      array,
+      unpadRows(array, stride, bands * width, height),
       width,
       height,
       bands,
@@ -472,19 +491,20 @@ class TileTexture extends EventTarget {
         const width = size[0] + 2 * gutter;
         const sourceCol = gutter + col;
         const sourceRow = gutter + row;
-        if (sourceCol >= width || sourceRow >= size[1] + 2 * gutter) {
+        const height = size[1] + 2 * gutter;
+        if (sourceCol >= width || sourceRow >= height) {
           return null;
         }
         const bands = this.bandCount;
-        const offset = bands * (sourceRow * width + sourceCol);
         if (arrayData instanceof DataView) {
-          const height = size[1] + 2 * gutter;
           const bytesPerPixel = arrayData.byteLength / (width * height);
           const byteOffset = bytesPerPixel * (sourceRow * width + sourceCol);
           return new DataView(
             arrayData.buffer.slice(byteOffset, byteOffset + bytesPerPixel),
           );
         }
+        const stride = Math.floor(arrayData.length / height);
+        const offset = sourceRow * stride + sourceCol * bands;
         if (offset + bands > arrayData.length) {
           return null;
         }

@@ -314,6 +314,35 @@ describe('ol/layer/WebGPUTile', () => {
     });
   }
 
+  it('renders data tiles with padded rows', async function () {
+    if (!WEBGPU) {
+      this.skip();
+    }
+    const green = [0, 255, 0, 255];
+    const stride = 256 * 4 + 8;
+    const layer = new TileLayer({
+      source: new DataTile({
+        loader: () =>
+          new Uint8Array(stride * 256).map((_, i) =>
+            i % stride < 256 * 4 ? green[i % 4] : 100,
+          ),
+        transition: 0,
+      }),
+    });
+    const map = new Map({
+      target: createMapDiv(100, 100),
+      pixelRatio: 1,
+      layers: [layer],
+      view: new View({center: [0, 0], zoom: 2}),
+    });
+    await new Promise((resolve) => map.once('rendercomplete', resolve));
+    for (const pixel of readPixels(map)) {
+      assert.deepEqual(pixel, green);
+    }
+    assert.deepEqual(Array.from(layer.getData([10, 20])), green);
+    disposeMap(map);
+  });
+
   it('applies the transform matrix of a reprojected source', async function () {
     if (!WEBGPU) {
       this.skip();
