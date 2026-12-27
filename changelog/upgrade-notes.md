@@ -24,13 +24,185 @@ snap.addFeature(feature);
 features.push(feature); // or source.addFeature(feature)
 ```
 
+#### New WebGPU renderer
+
+`ol/layer/Image`, `ol/layer/Tile`, `ol/layer/Vector` and `ol/layer/VectorTile` can now render with WebGPU. Canvas is still the default. The same layers, sources and styles work with both renderers, with the exceptions listed below, and both renderers can be used in the same map.
+
+To use WebGPU for the whole application, call `preferRenderer()` once, before creating layers:
+
+```js
+import {preferRenderer} from 'ol/renderer.js';
+
+preferRenderer('webgpu');
+```
+
+To choose the renderer of a single layer, use its `renderer` option:
+
+```js
+const layer = new VectorLayer({
+  renderer: 'webgpu', // or 'canvas'
+  source: source,
+});
+```
+
+**If your application calls `map.forEachFeatureAtPixel()`, `map.getFeaturesAtPixel()` or `map.hasFeatureAtPixel()`, it needs a change too:** these methods only find features of WebGPU layers with the [new `promise` option](#new-promise-option-for-the-maps-feature-detection-methods).
+
+Libraries should not call `preferRenderer()`, and only set the `renderer` option where they need a specific renderer.
+
+##### Browsers without WebGPU
+
+Where WebGPU is not available, OpenLayers logs a warning. What happens next depends on how WebGPU was chosen:
+
+- With `preferRenderer('webgpu')`, layers render with Canvas instead.
+- With `renderer: 'webgpu'`, the layer stays empty.
+
+`layer.getRendererName()` returns the renderer in use, at the latest when the layer dispatches its first `prerender` event. `webgpuSupported()` from `ol/has.js` returns a promise that tells whether WebGPU can be used.
+
+Some options only work with WebGPU, and are marked with "WebGPU only" in the API docs. In particular, Canvas cannot render tile layers with `sources` or data tiles (e.g. `ol/source/GeoTIFF`), and ignores the `style` of a tile layer. For these, use a WebGL layer where WebGPU is not available:
+
+```js
+import {webgpuSupported} from 'ol/has.js';
+
+const layer = (await webgpuSupported())
+  ? new TileLayer({renderer: 'webgpu', source: source, style: style})
+  : new WebGLTileLayer({source: source, style: style});
+```
+
+##### Before you switch to WebGPU
+
+- **Feature detection is asynchronous.** Use the [new `promise` option](#new-promise-option-for-the-maps-feature-detection-methods) of the map methods, or the [new layer events](#new-featurehover-featureclick-and-featuresingleclick-layer-events). The `Select`, `Translate` and `Modify` interactions already work with WebGPU layers.
+- **Images need CORS.** WebGPU can only use images from other origins if the server sends CORS headers. For tile layers and icons, OpenLayers requests them by default. For image sources, set the `crossOrigin` option. Without CORS, images and tiles stay blank.
+- **Render events have no context.** `prerender` and `postrender` are dispatched, but `event.context` is `undefined`, and `getVectorContext()` cannot be used. The `precompose` and `postcompose` events that WebGL layers dispatch are not available. The map still dispatches both.
+- **The layer canvases can only be read while rendering.** WebGPU canvases lose their content once the browser has displayed it. Code that exports the map by copying the canvases of its layers, e.g. in a `rendercomplete` listener, gets an empty image. Use a canvas as map target instead, like the [export-map example](https://openlayers.org/en/latest/examples/export-map.html).
+- **`ol-mapbox-style` needs to be version 13.12.0 or higher.**
+
+##### New options for WebGPU layers
+
+The Canvas renderer ignores these options, so layers that fall back to Canvas are drawn without them.
+
+- `ol/layer/Tile` has a `style` option with the same properties as the one of `ol/layer/WebGLTile` (`color`, `brightness`, `contrast`, `exposure`, `saturation`, `gamma` and `variables`), and a `sources` option for drawing multiple sources as one layer, e.g. a mosaic of GeoTIFFs. `setStyle()` and `updateStyleVariables()` change the style.
+- `ol/style/Fill` has `displacement` and `displacementAnchor` options (`fill-displacement` and `fill-displacement-anchor` in flat styles).
+- `ol/style/Text` has a `maxWidth` option (`text-max-width` in flat styles) for wrapping point labels.
+
+##### Differences to the Canvas renderer
+
+WebGPU does not reproduce the Canvas output pixel by pixel:
+
+- Tiles, vectors and icons are drawn at their exact position. Canvas rounds some positions to whole pixels, and rotates the finished image of vector tiles.
+- When labels compete for space, decluttering can keep other labels than Canvas. WebGPU and Canvas layers are decluttered separately.
+- Lines, text and scaled images have slightly different edges.
+
+##### Not supported yet
+
+- Drawing on the map in `prerender` and `postrender` listeners
+- Custom `renderer` functions in `ol/style/Style`
+- `CanvasPattern` and `CanvasGradient` as colors. For polygon fills, a pattern descriptor (`{src: 'pattern.png'}`) or `fill-pattern-src` works.
+- Dashed outlines and pattern fills of circle styles
+- Line dashes with more than eight lengths
+- Dashed outlines and rounded corners of text backgrounds
+- Ligatures of Latin fonts. Icon fonts that use names like `home` show the name instead, so use the character code of the icon.
+- Font sizes in `em`, which are drawn too small. Use `px`.
+- The `['in']`, `['time']` and `['interpolate-hcl']` expressions in tile layer styles
+- `ol/layer/VectorImage` and `ol/layer/Graticule`, which always use Canvas, and `ol/layer/Heatmap` and `ol/layer/Flow`, which always use WebGL
+- Vector tiles in a projection other than the one of the view work, but features near tile edges can be drawn twice.
+
+##### Planned for later
+
+- A Canvas context in render events
+- A fallback for styled tile layers and data tiles where WebGPU is not available
+- More of the missing style options
+- Better reprojection of vector tiles
+- 3D extrusion of polygons, e.g. for buildings, and possibly other 3D objects, together with globe views and a tilted camera
+
+#### Tile, vector and vector tile layers load their renderer on demand
+
+`ol/layer/Tile`, `ol/layer/Vector` and `ol/layer/VectorTile` now load their renderer with a dynamic `import()` when they are rendered for the first time. This keeps the code of renderers that are not used out of the initial download. It also applies to the Canvas renderer, so some applications need changes:
+
+- `map.renderSync()` right after creating the first layer of a type does not draw that layer yet, and `layer.getRenderer()` returns `null`. Wait for the `rendercomplete` event of the map.
+- Bundlers create separate files for the renderers. If your application has to be a single file, configure the bundler accordingly. In Rollup, for example, output with the `iife` format now needs the `inlineDynamicImports` option:
+
+```js
+// Before
+export default {
+  input: 'main.js',
+  output: {file: 'bundle.js', format: 'iife'},
+};
+```
+
+```js
+// After
+export default {
+  input: 'main.js',
+  output: {file: 'bundle.js', format: 'iife', inlineDynamicImports: true},
+};
+```
+
+The full build (`ol.js`) is still a single file.
+
 #### New `featurehover`, `featureclick` and `featuresingleclick` layer events
 
-Layers dispatch these events with the features under the pointer. WebGPU vector layers answer them with a query on the GPU.
+Layers dispatch these events with the features under the pointer. They work with every renderer, and are the most efficient way to detect features with WebGPU. The new `hitTolerance` layer option sets the tolerance for these events.
+
+```js
+layer.on('featurehover', (event) => {
+  if (event.previousFeature) {
+    event.previousFeature.set('hover', false);
+  }
+  if (event.feature) {
+    event.feature.set('hover', true);
+  }
+});
+```
 
 #### New `promise` option for the map's feature detection methods
 
-With `{promise: true}`, `map.forEachFeatureAtPixel()`, `map.getFeaturesAtPixel()` and `map.hasFeatureAtPixel()` return a promise. WebGPU layers can only be queried this way. Without the option, they are not included in the result.
+With `{promise: true}`, `map.forEachFeatureAtPixel()`, `map.getFeaturesAtPixel()` and `map.hasFeatureAtPixel()` return a promise. This works with every renderer. WebGPU layers can only be queried this way. Without the option, they are not included in the result.
+
+```js
+// Before
+const features = map.getFeaturesAtPixel(pixel);
+```
+
+```js
+// After
+const features = await map.getFeaturesAtPixel(pixel, {promise: true});
+```
+
+#### New `projection` option for `ol/source/Vector`
+
+Features of a vector source can now be in a different projection than the view. The Canvas and WebGPU renderers reproject them for rendering, and the `Draw`, `Modify`, `Snap` and `Translate` interactions support them too. By default, features are still expected in the view projection. A user projection, e.g. from `useGeographic()`, takes precedence.
+
+```js
+const source = new VectorSource({
+  projection: 'EPSG:4326',
+  url: 'countries.json',
+  format: new GeoJSON(),
+});
+```
+
+#### `['zoom']` and `['var']` expressions for vector layers
+
+Flat styles of vector, vector image and vector tile layers can now use the `['zoom']` and `['var']` expressions with Canvas and WebGPU. Before, only WebGL layers supported them.
+
+The values for `['var']` come from the new `variables` option of `ol/layer/Vector`, `ol/layer/VectorImage` and `ol/layer/VectorTile`. Use `updateStyleVariables()` to change them:
+
+```js
+const layer = new VectorLayer({
+  source: source,
+  style: {'fill-color': ['var', 'color']},
+  variables: {color: 'red'},
+});
+
+layer.updateStyleVariables({color: 'blue'});
+```
+
+#### New `scale` property for fill patterns
+
+A pattern descriptor for the color of `ol/style/Fill` can now have a `scale`. Use `scale: 0.5` for pattern images made for a pixel ratio of 2. This works with Canvas and WebGPU.
+
+#### Better spacing for right-to-left and complex scripts along lines
+
+Text along lines in scripts whose letters change with their neighbors, e.g. Arabic or Devanagari, is now spaced like the same text in a point label. Labels in these scripts can look slightly different than before.
 
 ### 10.11.0
 
