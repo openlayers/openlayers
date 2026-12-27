@@ -89,6 +89,16 @@ export default [
     },
   },
   {
+    reason: 'WebGPU draws dense vector tiles more accurately',
+    tolerance: {
+      'layer-vectortile-rendermode-vector': 0.065,
+      'layer-vectortile-rotate': 0.182,
+      'layer-vectortile-rotate-hidpi': 0.076,
+      'layer-vectortile-rotate-vector': 0.181,
+      'layer-vectortile-simple': 0.065,
+    },
+  },
+  {
     reason: 'Different anti-aliasing and image resampling',
     tolerance: {
       'geometry-geographic': 0.007,
@@ -106,12 +116,7 @@ export default [
       'layer-vector-extent-rotation-declutter': 0.01,
       'layer-vectortile-no-renderbuffer': 0.011,
       'layer-vectortile-renderbuffer': 0.011,
-      'layer-vectortile-rendermode-vector': 0.065,
-      'layer-vectortile-rotate': 0.182,
-      'layer-vectortile-rotate-hidpi': 0.076,
-      'layer-vectortile-rotate-vector': 0.181,
       'layer-vectortile-setdeclutter': 0.007,
-      'layer-vectortile-simple': 0.065,
       'linestring-style-text-repeat': 0.038,
       'reproj-tile-dateline-merc': 0.018,
       'reproj-tile-none-square': 0.015,
