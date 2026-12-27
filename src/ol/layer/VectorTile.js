@@ -91,7 +91,6 @@ const webgpuRenderer = lazyRenderer(
  * @property {import("../renderer.js").RendererName} [renderer] Renderer for this layer.
  * Defaults to the one set with {@link module:ol/renderer.preferRenderer}.
  * @property {import('../style/flat.js').StyleVariables} [variables] Variables for flat styles. WebGPU only.
- * @property {boolean} [disableHitDetection=false] Disable hit detection. WebGPU only.
  * @property {import("./Base.js").BackgroundColor} [background] Background color for the layer. If not specified, no
  * background will be rendered.
  * @property {number} [hitTolerance=0] Hit-detection tolerance in pixels for the layer's feature events
@@ -136,7 +135,6 @@ class VectorTileLayer extends BaseVectorLayer {
     delete options.cacheSize;
     delete baseOptions.useInterimTilesOnError;
     delete baseOptions.variables;
-    delete baseOptions.disableHitDetection;
 
     super(baseOptions);
 
@@ -145,11 +143,6 @@ class VectorTileLayer extends BaseVectorLayer {
      * @private
      */
     this.styleVariables_ = options.variables || {};
-
-    /**
-     * @private
-     */
-    this.hitDetectionDisabled_ = !!options.disableHitDetection;
 
     /***
      * @type {VectorTileLayerOnSignature<import("../events.js").EventsKey>}
@@ -226,7 +219,6 @@ class VectorTileLayer extends BaseVectorLayer {
           new Renderer(this, {
             style: this.getStyle() ?? undefined,
             variables: this.styleVariables_,
-            disableHitDetection: this.hitDetectionDisabled_,
             declutter: this.getDeclutter(),
             cacheSize: this.cacheSize_ || undefined,
           }),

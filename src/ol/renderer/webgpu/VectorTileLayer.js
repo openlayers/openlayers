@@ -84,7 +84,6 @@ import {getWarpPlan} from './warpPlan.js';
  * @typedef {Object} Options
  * @property {import("../../style/flat.js").FlatStyleLike|import("../../style/Style.js").StyleLike} [style] Style.
  * @property {import("../../style/flat.js").StyleVariables} [variables] Variables.
- * @property {boolean} [disableHitDetection=false] Disable hit detection.
  * @property {boolean|string|number} [declutter=false] Declutter group.
  * @property {number} [cacheSize=512] Cache size.
  */
@@ -455,11 +454,6 @@ class WebGPUVectorTileLayerRenderer extends WebGPULayerRenderer {
      * @type {number}
      */
     this.renderedLayerRevision_ = this.getLayer().getRevision();
-
-    /**
-     * @private
-     */
-    this.hitDetectionEnabled_ = !options.disableHitDetection;
 
     /**
      * @private
@@ -2303,9 +2297,9 @@ class WebGPUVectorTileLayerRenderer extends WebGPULayerRenderer {
    * passes on the GPU. A pass draws the tiles as the last frame did, so the
    * answer is what the user is looking at, in every world it repeats in. Labels
    * and symbols of tiles kept only for decluttering count, as they are drawn.
-   * Nothing is found before the layer has painted, while it is
-   * not visible, and when `disableHitDetection` is set. A tile with more than
-   * 65535 features cannot be told apart from others by a query, and is skipped.
+   * Nothing is found before the layer has painted, and while it is not visible.
+   * A tile with more than 65535 features cannot be told apart from others by a
+   * query, and is skipped.
    *
    * @param {import("../../pixel.js").Pixel} pixel Pixel relative to the map viewport.
    * @param {number} hitTolerance Hit tolerance in pixels.
@@ -2325,7 +2319,6 @@ class WebGPUVectorTileLayerRenderer extends WebGPULayerRenderer {
       !helper ||
       !this.uniforms_ ||
       !frameState ||
-      !this.hitDetectionEnabled_ ||
       !this.getLayer().isVisible()
     ) {
       return Promise.resolve(undefined);

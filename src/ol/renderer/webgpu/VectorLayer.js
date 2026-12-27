@@ -70,7 +70,6 @@ import {getWarpPlan} from './warpPlan.js';
  * @typedef {Object} Options
  * @property {import("../../style/flat.js").FlatStyleLike|import("../../style/Style.js").StyleLike} [style] Style.
  * @property {import("../../style/flat.js").StyleVariables} [variables] Variables.
- * @property {boolean} [disableHitDetection=false] Disable hit detection.
  * @property {boolean|string|number} [declutter=false] Declutter group.
  */
 
@@ -425,11 +424,6 @@ class WebGPUVectorLayerRenderer extends WebGPULayerRenderer {
      * @type {number}
      */
     this.renderedLayerRevision_ = -1;
-
-    /**
-     * @private
-     */
-    this.hitDetectionEnabled_ = !options.disableHitDetection;
 
     /**
      * @private
@@ -1531,10 +1525,9 @@ class WebGPUVectorLayerRenderer extends WebGPULayerRenderer {
   /**
    * Calls back with the features of this layer at a pixel, found with hit
    * passes on the GPU. A pass draws the layer as the last frame did, so the
-   * answer is what the user is looking at. Nothing is found
-   * before the layer has painted, while it is not visible, and when
-   * `disableHitDetection` is set. Right after the layer's features changed, the
-   * query waits for the frame that shows them.
+   * answer is what the user is looking at. Nothing is found before the layer
+   * has painted, and while it is not visible. Right after the layer's features
+   * changed, the query waits for the frame that shows them.
    *
    * @param {import("../../pixel.js").Pixel} pixel Pixel relative to the map viewport.
    * @param {number} hitTolerance Hit tolerance in pixels.
@@ -1558,7 +1551,6 @@ class WebGPUVectorLayerRenderer extends WebGPULayerRenderer {
       !uniforms ||
       !buffers ||
       !frameState ||
-      !this.hitDetectionEnabled_ ||
       !this.getLayer().isVisible()
     ) {
       return Promise.resolve(undefined);
