@@ -109,13 +109,18 @@ export default [
       'layer-tile-simple': 0.007,
       'layer-tile-stack-opacity': 0.014,
       'layer-tile-transition': 0.007,
+      'layer-tile-two-layers': 0.023,
+    },
+  },
+  {
+    reason: 'Canvas rounds icon positions before rotating the map',
+    tolerance: {
+      'icon-repeat': 0.033,
     },
   },
   {
     reason: 'Different anti-aliasing and image resampling',
     tolerance: {
-      'icon-repeat': 0.033,
-      'layer-tile-two-layers': 0.023,
       'layer-vector-decluttering': 0.005,
       'layer-vector-extent-rotation': 0.013,
       'layer-vector-extent-rotation-declutter': 0.01,
