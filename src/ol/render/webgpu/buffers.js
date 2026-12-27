@@ -11,6 +11,7 @@ import {
   intersects,
   isEmpty,
 } from '../../extent.js';
+import {clipFlatLineStrings} from '../../geom/flat/clip.js';
 import {lineAnchors} from '../../geom/flat/lineanchors.js';
 import {lineChunk} from '../../geom/flat/linechunk.js';
 import {inflateEnds} from '../../geom/flat/orient.js';
@@ -51,6 +52,8 @@ import {snapshotStyle} from './styleSnapshot.js';
  * tolerance in map units, as Canvas does.
  * @property {Map<import("../../Feature.js").FeatureLike, import("../../extent.js").Extent>} [anchorExtents] Only build labels
  * and symbols of a feature in this map whose anchor lies in its extent.
+ * @property {Array<import("../../extent.js").Extent>} [lineLabelExtents] Label
+ * the part of a line in each of these extents, unless the text has an alignment.
  */
 
 /**
@@ -1179,17 +1182,29 @@ function appendStyledGeometry(
     return;
   }
   state.viewDependent = true;
-  const flat = /** @type {any} */ (geom).getFlatCoordinates();
-  const ends =
+  let flat = /** @type {any} */ (geom).getFlatCoordinates();
+  let ends =
     type === 'MultiLineString'
       ? /** @type {any} */ (geom).getEnds()
       : [flat.length];
-  const stride = /** @type {any} */ (geom).getStride();
+  let stride = /** @type {any} */ (geom).getStride();
   const repeat = text.getRepeat?.();
   const maxAngle = text.getMaxAngle?.() ?? Math.PI / 4;
   const gridCenterX = wrapGridCenterX(reproj);
   const projectToTarget =
     reproj?.projectAnchorsToTarget || reproj?.projectToTarget;
+  if (reproj?.lineLabelExtents && text.getTextAlign() === undefined) {
+    const clipped = reproj.lineLabelExtents.map((extent) =>
+      clipFlatLineStrings(flat, ends, stride, extent),
+    );
+    flat = [];
+    ends = [];
+    stride = 2;
+    for (const part of clipped) {
+      ends.push(...part.ends.map((end) => end + flat.length));
+      flat.push(...part.flatCoordinates);
+    }
+  }
   let offset = 0;
   let lineIndex = 0;
   for (const end of ends) {

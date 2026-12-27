@@ -1243,6 +1243,7 @@ class WebGPUVectorTileLayerRenderer extends WebGPULayerRenderer {
       !!sourceTileCoord &&
       tileCoord[0] > sourceTileCoord[0];
     const styleResolution = styleState.resolution;
+    let lineLabelExtents = clipExtent && [clipExtent];
     let cacheKey =
       getTileCoordKey(tileCoord) +
       '/' +
@@ -1266,6 +1267,13 @@ class WebGPUVectorTileLayerRenderer extends WebGPULayerRenderer {
         Math.floor(wrappedCoord[2] / scale),
       ];
       clipExtent = tileGrid?.getTileCoordExtent(batchCoord);
+      // Canvas labels lines in each render tile, so do the same in a batch.
+      /** @type {Array<import("../../extent.js").Extent>} */
+      const extents = [];
+      tileGrid?.forEachTileCoord(clipExtent, tileCoord[0], (coord) => {
+        extents.push(tileGrid.getTileCoordExtent(coord));
+      });
+      lineLabelExtents = extents;
       cacheKey =
         'source/' +
         getUid(sourceTile) +
@@ -1375,7 +1383,7 @@ class WebGPUVectorTileLayerRenderer extends WebGPULayerRenderer {
           squaredTolerance: getSquaredRenderTolerance(tileWarp.resolution, dpr),
         };
       } else if (clipExtent || anchorExtents) {
-        options = {clipExtent, filterExtent, anchorExtents};
+        options = {clipExtent, filterExtent, anchorExtents, lineLabelExtents};
       }
       pendingBuild = {
         builder: new VectorRequestBuilder(

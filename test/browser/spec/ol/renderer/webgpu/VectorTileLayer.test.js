@@ -1,5 +1,6 @@
 import {assert} from 'chai';
 import Feature from '../../../../../../src/ol/Feature.js';
+import LineString from '../../../../../../src/ol/geom/LineString.js';
 import Point from '../../../../../../src/ol/geom/Point.js';
 import VectorTileLayer from '../../../../../../src/ol/layer/VectorTile.js';
 import {
@@ -294,6 +295,11 @@ describe('ol/renderer/webgpu/VectorTileLayer', () => {
       projection,
       url: '{z}/{x}/{y}.pbf',
     });
+    const [minX, , maxX] = sourceGrid.getExtent();
+    const street = new LineString([
+      [minX, 1],
+      [maxX, 1],
+    ]);
     const sourceTile = /** @type {any} */ ({
       tileCoord: [0, 0, 0],
       extent: sourceGrid.getTileCoordExtent([0, 0, 0]),
@@ -304,7 +310,7 @@ describe('ol/renderer/webgpu/VectorTileLayer', () => {
         return TileState.LOADED;
       },
       getFeatures() {
-        return [new Feature(new Point([0, 0]))];
+        return [new Feature(street)];
       },
     });
     source.getTile = function (z, x, y) {
@@ -315,8 +321,8 @@ describe('ol/renderer/webgpu/VectorTileLayer', () => {
     layer = new VectorTileLayer({
       source,
       style: {
-        'circle-radius': 2,
-        'circle-fill-color': '#000',
+        'text-value': 'Street',
+        'text-placement': 'line',
       },
     });
     renderer = layer.createRenderer();
@@ -326,16 +332,29 @@ describe('ol/renderer/webgpu/VectorTileLayer', () => {
     const frameAtTwo = frameAtZ(2);
     frameAtTwo.index = 2;
     const batchesAtOne = await collectBatches(frameAtOne, 4);
-    const batchesAtTwo = await collectBatches(frameAtTwo, 4);
+    let batchesAtTwo = await collectBatches(frameAtTwo, 4);
+    // Batches of zoom 1 are used until those of zoom 2 are built
+    while (
+      !batchesAtTwo.every((batch) => /^source\/\d+\/2\//.test(batch.key))
+    ) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      ++frameAtTwo.index;
+      batchesAtTwo = await collectBatches(frameAtTwo, 4);
+    }
 
     assert.strictEqual(batchesAtOne.length, 4);
     assert.strictEqual(batchesAtTwo.length, 4);
     assert.isTrue(batchesAtOne.every((batch) => /^source\//.test(batch.key)));
-    assert.isTrue(batchesAtTwo.every((batch) => /^source\//.test(batch.key)));
     assert.deepEqual(
       batchesAtTwo.map((batch) => batch.geometryClipExtents.length),
       [4, 4, 4, 4],
     );
+    // One label in the middle of each tile the line crosses
+    const labelX = batchesAtTwo
+      .flatMap((batch) => batch.buffers.labels)
+      .map((label) => Math.round((label.anchor[0] / maxX) * 100) / 100)
+      .sort((a, b) => a - b);
+    assert.deepEqual(labelX, [-0.75, -0.25, 0.25, 0.75]);
   });
 
   it('filters original geometries before evaluating function styles', async () => {
