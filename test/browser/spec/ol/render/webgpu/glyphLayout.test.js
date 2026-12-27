@@ -2,6 +2,7 @@ import {assert} from 'chai';
 import {
   measureTextBaseline,
   measureTextHeight,
+  measureTextWidth,
   measureWrappedLineHeight,
 } from '../../../../../../src/ol/render/canvas.js';
 import {
@@ -389,6 +390,23 @@ describe('ol/render/webgpu/glyphLayout', () => {
       const largeAdvance = large[i] - large[i - 1];
       assert.closeTo(largeAdvance, smallAdvance * 3, 1.5);
     }
+  });
+
+  it('applies kerning', () => {
+    const atlas = new FontAtlas();
+    const hit = [0, 0, 0, 1];
+    const font = '100px sans-serif';
+    const distance = measureTextWidth(font, 'AV') - measureTextWidth(font, 'V');
+    assert.isBelow(distance, measureTextWidth(font, 'A') - 1);
+
+    const point = [];
+    layoutPointLabel(point, new Text({text: 'AV', font}), [0, 0], atlas, hit);
+    assert.closeTo(point[1].offsetX - point[0].offsetX, distance, 1);
+
+    const line = [];
+    const lineText = new Text({text: 'AV', font, placement: 'line'});
+    layoutLineLabel(line, lineText, [0, 0, 1000, 0], 1, atlas, hit);
+    assert.closeTo(line[1].offsetX - line[0].offsetX, distance, 1);
   });
 
   it('sizes the declutter box from glyph quads and padding', () => {

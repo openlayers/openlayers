@@ -207,6 +207,20 @@ function atlasSegments(line) {
 }
 
 /**
+ * @param {string} font Font.
+ * @param {string} segment Atlas string.
+ * @param {string|undefined} next Atlas string that follows on the same line.
+ * @return {number} Distance to the start of the next string, with kerning.
+ */
+function measureAdvance(font, segment, next = '') {
+  const widthCache = getWidthCache(font);
+  return (
+    measureAndCacheTextWidth(font, segment + next, widthCache) -
+    measureAndCacheTextWidth(font, next, widthCache)
+  );
+}
+
+/**
  * @param {string} text Text without explicit line breaks.
  * @param {string} font Font.
  * @param {number} maxWidth Maximum scaled width.
@@ -754,7 +768,8 @@ export function layoutPointLabel(
     const lineCenter = lineTop + lineHeights[i] / 2;
     for (const run of lines[i]) {
       const alphabetic = lineCenter + measureTextBaseline(run.font) * scaleY;
-      for (const segment of atlasSegments(run.text)) {
+      const segments = atlasSegments(run.text);
+      for (let j = 0; j < segments.length; ++j) {
         let left = x;
         let shift = 0;
         if (aligned) {
@@ -764,7 +779,7 @@ export function layoutPointLabel(
         }
         const glyph = atlas.getGlyph(
           run.font,
-          segment,
+          segments[j],
           strokeWidth,
           rasterRatio,
           shift,
@@ -799,7 +814,7 @@ export function layoutPointLabel(
           angle: rotation,
           rotateWithView,
         });
-        x += glyph.advance * scaleX;
+        x += measureAdvance(run.font, segments[j], segments[j + 1]) * scaleX;
       }
     }
     lineTop += lineHeights[i];
@@ -1049,8 +1064,14 @@ export function layoutLineLabel(
       } else {
         // Advance origin of the next cell, relative to the chunk's path point.
         let left = -anchorX;
-        for (const segment of atlasSegments(chunk)) {
-          const glyph = atlas.getGlyph(font, segment, strokeWidth, rasterRatio);
+        const segments = atlasSegments(chunk);
+        for (let j = 0; j < segments.length; ++j) {
+          const glyph = atlas.getGlyph(
+            font,
+            segments[j],
+            strokeWidth,
+            rasterRatio,
+          );
           cells.push({
             glyph,
             left: left - glyph.pad,
@@ -1058,7 +1079,7 @@ export function layoutLineLabel(
             texX0: glyph.texX0,
             texX1: glyph.texX1,
           });
-          left += glyph.advance;
+          left += measureAdvance(font, segments[j], segments[j + 1]);
         }
       }
       for (const {glyph, left, width, texX0, texX1} of cells) {
