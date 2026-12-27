@@ -1,7 +1,7 @@
 import {assert} from 'chai';
 import Map from '../../../../../src/ol/Map.js';
 import View from '../../../../../src/ol/View.js';
-import {WEBGPU} from '../../../../../src/ol/has.js';
+import {webgpuSupported} from '../../../../../src/ol/has.js';
 import TileLayer from '../../../../../src/ol/layer/Tile.js';
 import {preferRenderer} from '../../../../../src/ol/renderer.js';
 import WebGPUTileLayerRenderer from '../../../../../src/ol/renderer/webgpu/TileLayer.js';
@@ -13,17 +13,16 @@ import TileGrid from '../../../../../src/ol/tilegrid/TileGrid.js';
 import {getUid} from '../../../../../src/ol/util.js';
 import {requestDevice} from '../../../../../src/ol/webgpu/Device.js';
 
+const webgpu = await webgpuSupported();
+
 beforeAll(() => {
   preferRenderer('webgpu');
   return loadRenderers('webgpu');
 });
 afterAll(() => preferRenderer('canvas'));
 
-describe('ol/layer/WebGPUTile', () => {
+describe.skipIf(!webgpu)('ol/layer/WebGPUTile', () => {
   it('creates a WebGPU tile renderer', function () {
-    if (!WEBGPU) {
-      this.skip();
-    }
     const layer = new TileLayer({
       source: new OSM(),
     });
@@ -33,9 +32,6 @@ describe('ol/layer/WebGPUTile', () => {
   });
 
   it('completes rendering when tiles fail to load', async function () {
-    if (!WEBGPU) {
-      this.skip();
-    }
     const target = document.createElement('div');
     target.style.width = '100px';
     target.style.height = '100px';
@@ -118,9 +114,6 @@ describe('ol/layer/WebGPUTile', () => {
   }
 
   it('draws a layer over a lower one with a higher tile zoom level', async function () {
-    if (!WEBGPU) {
-      this.skip();
-    }
     const pixels = await getPixels([
       new TileLayer({source: createSource([255, 0, 0, 255], 2)}),
       new TileLayer({source: createSource([0, 255, 0, 255], 0)}),
@@ -131,9 +124,6 @@ describe('ol/layer/WebGPUTile', () => {
   });
 
   it('draws multiple sources in order', async function () {
-    if (!WEBGPU) {
-      this.skip();
-    }
     const sources = [
       createSource([255, 0, 0, 255], 2),
       createSource([0, 255, 0, 255], 0),
@@ -145,9 +135,6 @@ describe('ol/layer/WebGPUTile', () => {
   });
 
   it('keeps drawing the previous sources until the new ones are ready', async function () {
-    if (!WEBGPU) {
-      this.skip();
-    }
     const previous = createSource([255, 0, 0, 255], 2);
     const next = createSource([0, 255, 0, 255], 3);
     next.setState('loading');
@@ -180,9 +167,6 @@ describe('ol/layer/WebGPUTile', () => {
   });
 
   it('does not darken the edges of enlarged transparent tiles', async function () {
-    if (!WEBGPU) {
-      this.skip();
-    }
     const image = document.createElement('canvas');
     image.width = 256;
     image.height = 256;
@@ -199,9 +183,6 @@ describe('ol/layer/WebGPUTile', () => {
   });
 
   it('does not blend nodata into the values of enlarged data tiles', async function () {
-    if (!WEBGPU) {
-      this.skip();
-    }
     const data = new Uint8Array(256 * 256 * 2);
     for (let i = 0; i < data.length; i += 2) {
       const masked = (i / 2) % 256 >= 128;
@@ -234,9 +215,6 @@ describe('ol/layer/WebGPUTile', () => {
   it('interpolates float data tiles without blending nodata', async ({
     skip,
   }) => {
-    if (!WEBGPU) {
-      skip();
-    }
     const {device} = await requestDevice();
     if (!device.features.has('float32-filterable')) {
       skip();
@@ -270,9 +248,6 @@ describe('ol/layer/WebGPUTile', () => {
   });
 
   it('renders data tiles with more than four bands', async function () {
-    if (!WEBGPU) {
-      this.skip();
-    }
     const valid = [50, 0, 0, 0, 200, 255];
     const masked = [250, 0, 0, 0, 100, 0];
     const data = new Uint8Array(256 * 256 * 6).map(
@@ -300,9 +275,6 @@ describe('ol/layer/WebGPUTile', () => {
   });
 
   it('renders data tiles with one band and nodata in gray', async function () {
-    if (!WEBGPU) {
-      this.skip();
-    }
     const data = new Uint8Array(256 * 256 * 2);
     for (let i = 0; i < data.length; i += 2) {
       if ((i / 2) % 256 < 128) {
@@ -327,9 +299,6 @@ describe('ol/layer/WebGPUTile', () => {
 
   for (const projection of ['EPSG:3857', 'EPSG:4326']) {
     it(`does not draw the gutter of data tiles in ${projection}`, async function () {
-      if (!WEBGPU) {
-        this.skip();
-      }
       const red = [255, 0, 0, 255];
       const green = [0, 255, 0, 255];
       const size = 256 + 2 * 10;
@@ -354,9 +323,6 @@ describe('ol/layer/WebGPUTile', () => {
   }
 
   it('renders data tiles with padded rows', async function () {
-    if (!WEBGPU) {
-      this.skip();
-    }
     const green = [0, 255, 0, 255];
     const stride = 256 * 4 + 8;
     const layer = new TileLayer({
@@ -383,9 +349,6 @@ describe('ol/layer/WebGPUTile', () => {
   });
 
   it('applies the transform matrix of a reprojected source', async function () {
-    if (!WEBGPU) {
-      this.skip();
-    }
     const red = [255, 0, 0, 255];
     const green = [0, 255, 0, 255];
     const data = new Uint8Array(256 * 256 * 4).map(
@@ -418,9 +381,6 @@ describe('ol/layer/WebGPUTile', () => {
   });
 
   it('clips reprojected tiles to the tile grid extent', async function () {
-    if (!WEBGPU) {
-      this.skip();
-    }
     const green = [0, 255, 0, 255];
     const layer = new TileLayer({
       source: new DataTile({
@@ -450,9 +410,6 @@ describe('ol/layer/WebGPUTile', () => {
   });
 
   it('reprojects sources with different tile grids', async function () {
-    if (!WEBGPU) {
-      this.skip();
-    }
     const red = [255, 0, 0, 255];
     const green = [0, 255, 0, 255];
     const sources = [
@@ -477,9 +434,6 @@ describe('ol/layer/WebGPUTile', () => {
   });
 
   it('clips reprojected tiles to the layer extent', async function () {
-    if (!WEBGPU) {
-      this.skip();
-    }
     const green = [0, 255, 0, 255];
     const pixels = await getPixels([
       new TileLayer({
@@ -497,9 +451,6 @@ describe('ol/layer/WebGPUTile', () => {
   });
 
   it('reprojects precisely at high zoom levels', async function () {
-    if (!WEBGPU) {
-      this.skip();
-    }
     const red = [255, 0, 0, 255];
     const green = [0, 255, 0, 255];
     const center = [18000000.37, 0];
