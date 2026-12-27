@@ -18,6 +18,7 @@ import CanvasExecutorGroup, {
   DECLUTTER,
 } from '../../render/canvas/ExecutorGroup.js';
 import ZIndexContext from '../../render/canvas/ZIndexContext.js';
+import {setStyleZoom} from '../../render/canvas/style.js';
 import {
   apply as applyTransform,
   create as createTransform,
@@ -120,7 +121,7 @@ class CanvasVectorTileLayerRenderer extends CanvasTileLayerRenderer {
     this.updateExecutorGroup_(
       tile,
       frameState.pixelRatio,
-      frameState.viewState.projection,
+      frameState.viewState,
     );
     if (this.tileImageNeedsRender_(tile)) {
       this.renderTileImage_(tile, frameState);
@@ -184,10 +185,11 @@ class CanvasVectorTileLayerRenderer extends CanvasTileLayerRenderer {
   /**
    * @param {import("../../VectorRenderTile.js").default} tile Tile.
    * @param {number} pixelRatio Pixel ratio.
-   * @param {import("../../proj/Projection.js").default} projection Projection.
+   * @param {import("../../View.js").State} viewState View state.
    * @private
    */
-  updateExecutorGroup_(tile, pixelRatio, projection) {
+  updateExecutorGroup_(tile, pixelRatio, viewState) {
+    const projection = viewState.projection;
     const layer = /** @type {import("../../layer/VectorTile.js").default} */ (
       this.getLayer()
     );
@@ -222,6 +224,7 @@ class CanvasVectorTileLayerRenderer extends CanvasTileLayerRenderer {
     const layerUid = getUid(layer);
     tile.executorGroups[layerUid] = [];
     builderState.dirty = false;
+    setStyleZoom(layer.getStyleFunction(), viewState, resolution);
     for (let t = 0, tt = sourceTiles.length; t < tt; ++t) {
       const sourceTile = sourceTiles[t];
       if (sourceTile.getState() != TileState.LOADED) {

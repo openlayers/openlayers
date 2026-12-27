@@ -64,6 +64,24 @@ function always(context) {
 }
 
 /**
+ * A style function for flat styles. `setZoom` sets the zoom level for `['zoom']`
+ * expressions.
+ * @typedef {import('../../style/Style.js').StyleFunction & {setZoom?: function(number): void}} FlatStyleFunction
+ */
+
+/**
+ * Set the zoom level for `['zoom']` expressions, if the style is a flat style.
+ * @param {FlatStyleFunction|undefined} styleFunction Style function.
+ * @param {import('../../View.js').State} viewState View state.
+ * @param {number} resolution Resolution the style function will be called with.
+ */
+export function setStyleZoom(styleFunction, viewState, resolution) {
+  styleFunction?.setZoom?.(
+    viewState.zoom + Math.log2(viewState.resolution / resolution),
+  );
+}
+
+/**
  * This function adapts a rule evaluator to the existing style function interface.
  * After we have deprecated the style function, we can use the compiled rules directly
  * and pass a more complete evaluation context (variables, zoom, time, etc.).
@@ -76,7 +94,8 @@ export function rulesToStyleFunction(rules, parsingContext) {
   parsingContext = parsingContext ?? newParsingContext();
   const evaluator = buildRuleSet(rules, parsingContext);
   const evaluationContext = newEvaluationContext();
-  return function (feature, resolution) {
+  /** @type {FlatStyleFunction} */
+  const styleFunction = function (feature, resolution) {
     evaluationContext.properties = feature.getPropertiesInternal() ?? {};
     evaluationContext.resolution = resolution;
     if (parsingContext.featureId) {
@@ -95,6 +114,10 @@ export function rulesToStyleFunction(rules, parsingContext) {
     }
     return evaluator(evaluationContext);
   };
+  styleFunction.setZoom = (zoom) => {
+    evaluationContext.zoom = zoom;
+  };
+  return styleFunction;
 }
 
 /**
@@ -124,7 +147,8 @@ export function flatStylesToStyleFunction(flatStyles, parsingContext) {
    */
   const styles = new Array(length);
 
-  return function (feature, resolution) {
+  /** @type {FlatStyleFunction} */
+  const styleFunction = function (feature, resolution) {
     evaluationContext.properties = feature.getPropertiesInternal() ?? {};
     evaluationContext.resolution = resolution;
     if (parsingContext.featureId) {
@@ -152,6 +176,10 @@ export function flatStylesToStyleFunction(flatStyles, parsingContext) {
     styles.length = nonNullCount;
     return styles;
   };
+  styleFunction.setZoom = (zoom) => {
+    evaluationContext.zoom = zoom;
+  };
+  return styleFunction;
 }
 
 /**

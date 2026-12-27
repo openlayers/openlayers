@@ -187,6 +187,18 @@ describe('ol/renderer/canvas/VectorTileLayer', function () {
       spy.mockRestore();
     });
 
+    it('evaluates zoom expressions in flat styles', function () {
+      layer.setStyle({'circle-radius': ['zoom'], 'circle-fill-color': 'red'});
+      map.getView().setZoom(3);
+      const spy = vi.spyOn(layer.getRenderer(), 'renderFeature');
+      map.renderSync();
+      assert.approximately(
+        spy.mock.calls[0][2][0].getImage().getRadius(),
+        3,
+        1e-9,
+      );
+    });
+
     it('does not re-render for unavailable fonts', () =>
       new Promise((resolve, reject) => {
         map.renderSync();
