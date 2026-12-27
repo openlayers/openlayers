@@ -736,12 +736,13 @@ class RasterSource extends ImageSource {
     this.useResolutions_ = options.resolutions !== null;
 
     /**
-     * Renderers for plain tile layer inputs, owned by this source.
+     * Canvas renderers for plain tile layer inputs, owned by this source.
      * @private
      * @type {Array<InputTileRenderer|null>}
      */
     this.renderers_ = this.layers_.map((layer) =>
-      layer.constructor === TileLayer
+      layer.constructor === TileLayer &&
+      /** @type {*} */ (layer).rendererName !== 'webgpu'
         ? new InputTileRenderer(/** @type {TileLayer} */ (layer))
         : null,
     );
@@ -1393,9 +1394,9 @@ function createLayer(layerOrSource) {
   let layer;
   if (layerOrSource instanceof Source) {
     if (layerOrSource instanceof TileSource) {
-      layer = new TileLayer({source: layerOrSource});
-    } else if (layerOrSource instanceof ImageSource) {
       // Inputs are read back as pixels, which a GPU renderer would only round trip.
+      layer = new TileLayer({source: layerOrSource, renderer: 'canvas'});
+    } else if (layerOrSource instanceof ImageSource) {
       layer = new ImageLayer({source: layerOrSource, renderer: 'canvas'});
     } else {
       throw new Error('Unsupported source type: ' + layerOrSource);

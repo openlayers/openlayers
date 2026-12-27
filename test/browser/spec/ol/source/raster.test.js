@@ -321,6 +321,7 @@ where('Uint8ClampedArray').describe('ol.source.Raster', function () {
       (url) =>
         new TileLayer({
           renderer: 'webgpu',
+          style: {color: ['array', 0, ['band', 1], 0, ['band', 4]]},
           source: new ImageTileSource({
             url,
             tileGrid,
@@ -351,7 +352,7 @@ where('Uint8ClampedArray').describe('ol.source.Raster', function () {
     }).then(([first, second]) => {
       webgpuRaster.dispose();
       inputs.forEach((input) => input.dispose());
-      assert.deepEqual(Array.from(first), [255, 0, 0, 255]);
+      assert.deepEqual(Array.from(first), [0, 255, 0, 255]);
       assert.deepEqual(Array.from(second), [0, 0, 0, 0]);
     });
   });
