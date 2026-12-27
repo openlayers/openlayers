@@ -13,7 +13,6 @@ const mapLayer = new TileLayer({
     url:
       'https://api.tiles.mapbox.com/v4/mapbox.geography-class.json?secure&access_token=' +
       key,
-    crossOrigin: 'anonymous',
   }),
 });
 

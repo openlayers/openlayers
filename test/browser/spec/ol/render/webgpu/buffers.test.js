@@ -11,6 +11,7 @@ import {
 } from '../../../../../../src/ol/render/webgpu/buffers.js';
 import {layoutPointLabel} from '../../../../../../src/ol/render/webgpu/glyphLayout.js';
 import Fill from '../../../../../../src/ol/style/Fill.js';
+import Icon from '../../../../../../src/ol/style/Icon.js';
 import Style from '../../../../../../src/ol/style/Style.js';
 import Text from '../../../../../../src/ol/style/Text.js';
 import FontAtlas from '../../../../../../src/ol/webgpu/FontAtlas.js';
@@ -149,6 +150,23 @@ describe('ol/render/webgpu/buffers', () => {
     assert.deepEqual(label.corners, [x1, y1, x2, y1, x2, y2, x1, y2]);
     assert.strictEqual(label.rotation, 0.5);
     assert.isTrue(label.rotateWithView);
+  });
+
+  it('sets anonymous cors mode for icons by default', () => {
+    const icons = [undefined, 'use-credentials'].map(
+      (crossOrigin) =>
+        new Icon({src: `/spec/ol/data/dot.png?${crossOrigin}`, crossOrigin}),
+    );
+    buildVectorRequest(
+      [new Feature(new Point([0, 0]))],
+      () => icons.map((image) => new Style({image})),
+      1,
+      new FontAtlas(),
+    );
+    assert.deepEqual(
+      icons.map((icon) => icon.getImage(1).crossOrigin),
+      ['anonymous', 'use-credentials'],
+    );
   });
 
   it('repeats a pattern scaled down to fit the atlas at its own size', async () => {

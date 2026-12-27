@@ -361,6 +361,12 @@ class TileTexture extends EventTarget {
         this.texture.destroy();
         this.texture = null;
       }
+      if (tile instanceof ImageTile) {
+        const image = tile.getImage();
+        if (image && 'crossOrigin' in image && !image.crossOrigin) {
+          image.crossOrigin = 'anonymous';
+        }
+      }
       tile.addEventListener(EventType.CHANGE, this.handleTileChange_);
     }
   }

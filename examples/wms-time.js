@@ -24,7 +24,6 @@ const tileWmsLayer = new TileLayer({
   source: new TileWMS({
     attributions: ['Iowa State University'],
     url: 'https://mesonet.agron.iastate.edu/cgi-bin/wms/nexrad/n0r-t.cgi',
-    crossOrigin: 'anonymous',
     params: {'LAYERS': 'nexrad-n0r-wmst'},
   }),
 });

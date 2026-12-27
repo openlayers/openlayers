@@ -5,7 +5,8 @@ import {warn} from './console.js';
 import {webgpuSupported} from './has.js';
 
 /**
- * The renderer used by {@link module:ol/layer/Tile~TileLayer},
+ * The renderer used by {@link module:ol/layer/Image~ImageLayer},
+ * {@link module:ol/layer/Tile~TileLayer},
  * {@link module:ol/layer/Vector~VectorLayer} and
  * {@link module:ol/layer/VectorTile~VectorTileLayer}.
  * @typedef {'canvas'|'webgpu'} RendererName
@@ -21,6 +22,10 @@ let preferredRenderer = 'canvas';
  * created after this call. A layer's `renderer` option takes precedence.
  * Where WebGPU is not available, a preferred `'webgpu'` falls back to
  * `'canvas'`, see {@link module:ol/layer/Layer~Layer#getRendererName}.
+ *
+ * WebGPU can only use images from other origins when they are requested with
+ * CORS. For tile layers and icons, this is the default. For image sources, set
+ * the `crossOrigin` option.
  *
  * Call it once in the application, before creating layers. Libraries should
  * not call it, and only set the `renderer` option where they need a specific

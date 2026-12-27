@@ -1046,6 +1046,7 @@ describe('ol/render/webgpu/buffers', () => {
     let loads = 0;
     const image = /** @type {any} */ ({
       getImageState: () => state,
+      getImage: () => null,
       load() {
         ++loads;
         state = 1;

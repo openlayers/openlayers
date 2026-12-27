@@ -1441,6 +1441,10 @@ function appendImageLabel(state, image, anchor, hit, stamp) {
 function appendIconLabel(state, image, anchor, hit, stamp) {
   let imageState = image.getImageState();
   if (imageState === ImageState.IDLE) {
+    const element = image.getImage(state.pixelRatio);
+    if (element && 'crossOrigin' in element && !element.crossOrigin) {
+      element.crossOrigin = 'anonymous';
+    }
     image.load();
     imageState = image.getImageState();
   }

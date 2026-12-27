@@ -47,7 +47,6 @@ const map = new Map({
           '<a href="https://www.openstreetmap.org/copyright" target="_blank">&copy; OpenStreetMap contributors</a>',
         url:
           'https://api.maptiler.com/maps/satellite/{z}/{x}/{y}.jpg?key=' + key,
-        crossOrigin: 'anonymous',
         tileSize: 512,
         maxZoom: 20,
       }),
