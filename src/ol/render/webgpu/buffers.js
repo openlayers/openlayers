@@ -1325,18 +1325,20 @@ function appendSymbolInstance(symbolInstances, image, anchor, hit) {
   const radius = isCircle
     ? shape.getRadius() * scaleX
     : Math.min(size[0] * scaleX, size[1] * scaleY) / 2;
+  const displacement = image.getDisplacement();
+  const opacity = image.getOpacity();
   const symbolIndex = symbolInstances.length / SYMBOL_STRIDE;
   symbolInstances.push(
     anchor[0],
     anchor[1],
-    0,
-    0,
+    displacement[0],
+    -displacement[1],
     size[0] * scaleX,
     size[1] * scaleY,
     fill[0],
     fill[1],
     fill[2],
-    fill[3],
+    fill[3] * opacity,
     hit[0],
     hit[1],
     hit[2],
@@ -1344,7 +1346,7 @@ function appendSymbolInstance(symbolInstances, image, anchor, hit) {
     strokeColor[0],
     strokeColor[1],
     strokeColor[2],
-    strokeColor[3],
+    strokeColor[3] * opacity,
     strokeWidth,
     radius,
   );
@@ -1380,6 +1382,10 @@ function appendImageLabel(state, image, anchor, hit, stamp) {
     return;
   }
   const size = image.getSize() || [16, 16];
+  const scale = image.getScaleArray();
+  const halfWidth = (size[0] * scale[0]) / 2;
+  const halfHeight = (size[1] * scale[1]) / 2;
+  const [dx, dy] = image.getDisplacement();
   const symbolIndex = appendSymbolInstance(
     state.symbolInstances,
     image,
@@ -1387,10 +1393,10 @@ function appendImageLabel(state, image, anchor, hit, stamp) {
     hit,
   );
   state.labels.push({
-    minX: -size[0] / 2,
-    minY: -size[1] / 2,
-    maxX: size[0] / 2,
-    maxY: size[1] / 2,
+    minX: dx - halfWidth,
+    minY: -dy - halfHeight,
+    maxX: dx + halfWidth,
+    maxY: -dy + halfHeight,
     priority: stamp.priority,
     zIndex: stamp.zIndex,
     classRank: stamp.classRank,

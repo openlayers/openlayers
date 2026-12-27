@@ -1127,7 +1127,8 @@ fn vs_main(
   out.position = clip;
   out.fillColor = fillColor;
   out.hitColor = hitColor;
-  out.localPx = localPx;
+  // Measured along x, so different scales give an oval.
+  out.localPx = localPx * vec2(1.0, sizePx.x / sizePx.y);
   out.strokeColor = strokeColor;
   out.strokeRadius = strokeRadius;
   out.opacity = opacity;

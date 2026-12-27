@@ -867,6 +867,28 @@ describe('ol/render/webgpu/buffers', () => {
     assert.deepEqual(instance.slice(14, 20), [1, 0, 0, 1, 1, 5]);
   });
 
+  it('packs the scale, displacement and opacity of a circle', () => {
+    const image = new CircleStyle({
+      radius: 5,
+      scale: [1, 0.5],
+      displacement: [3, 4],
+      fill: new Fill({color: '#f00'}),
+    });
+    image.setOpacity(0.5);
+    const buffers = buildVectorBuffers(
+      [new Feature(new Point([0, 0]))],
+      () => new Style({image}),
+      1,
+      /** @type {any} */ ({}),
+    );
+    assert.deepEqual(
+      Array.from(buffers.symbolInstances.slice(2, 10)),
+      [3, -4, 10, 5, 1, 0, 0, 0.5],
+    );
+    const {minX, minY, maxX, maxY} = buffers.labels[0];
+    assert.deepEqual([minX, minY, maxX, maxY], [-2, -6.5, 8, -1.5]);
+  });
+
   it('packs a non-circle image style as a textured icon', () => {
     const source = {};
     const image = /** @type {any} */ ({
