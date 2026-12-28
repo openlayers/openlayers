@@ -74,6 +74,8 @@ const layer = (await webgpuSupported())
 - **Images need CORS.** WebGPU can only use images from other origins if the server sends CORS headers. For tile layers and icons, OpenLayers requests them by default. For image sources, set the `crossOrigin` option. Without CORS, images and tiles stay blank.
 - **Drawing in render events costs time.** In `prerender` and `postrender` listeners, `event.context` is a 2D context, like with Canvas, and `getVectorContext()` works. Reading it copies the map to a 2D canvas, so avoid it in listeners that do not draw. Read it while the event is dispatched, not later. Composite operations like `multiply` are applied to the layer as a whole.
 - **The layer canvases can only be read while rendering.** WebGPU canvases lose their content once the browser has displayed it. Code that exports the map by copying the canvases of its layers, e.g. in a `rendercomplete` listener, gets an empty image. Use a canvas as map target instead, like the [export-map example](https://openlayers.org/en/latest/examples/export-map.html).
+- **Custom `renderer` functions in `ol/style/Style` are not supported.** They draw to a 2D canvas. Use `renderer: 'canvas'` for layers that need them.
+- **`CanvasPattern` and `CanvasGradient` colors are not supported.** For patterns in polygon fills, use a pattern descriptor (`{src: 'pattern.png'}`) or `fill-pattern-src`. For everything else, use `renderer: 'canvas'` for the layer.
 - **`ol-mapbox-style` needs to be version 13.12.1 or higher.**
 
 ##### New options for WebGPU layers
@@ -94,14 +96,11 @@ WebGPU does not reproduce the Canvas output pixel by pixel:
 
 ##### Not supported yet
 
-- Custom `renderer` functions in `ol/style/Style`
-- `CanvasPattern` and `CanvasGradient` as colors. For polygon fills, a pattern descriptor (`{src: 'pattern.png'}`) or `fill-pattern-src` works.
-- Dashed outlines and pattern fills of circle styles
-- Line dashes with more than eight lengths
-- Dashed outlines and rounded corners of text backgrounds
+- Dashed outlines of circle styles and text backgrounds
+- Pattern fills of circle styles
 - Ligatures of Latin fonts. Icon fonts that use names like `home` show the name instead, so use the character code of the icon.
 - Font sizes in `em`, which are drawn too small. Use `px`.
-- The `['in']`, `['time']` and `['interpolate-hcl']` expressions in tile layer styles
+- The `['in']` and `['time']` expressions in tile layer styles
 - `ol/layer/VectorImage` and `ol/layer/Graticule`, which always use Canvas, and `ol/layer/Heatmap` and `ol/layer/Flow`, which always use WebGL
 - Vector tiles in a projection other than the one of the view work, but features near tile edges can be drawn twice.
 
