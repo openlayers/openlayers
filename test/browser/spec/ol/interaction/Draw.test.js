@@ -1211,6 +1211,55 @@ describe('ol/interaction/Draw', function () {
         ],
       ]);
     });
+
+    it('stops tracing when the last point is removed', function () {
+      source.addFeature(
+        new Feature(
+          new Polygon([
+            [
+              [0, -50],
+              [100, -50],
+              [100, -100],
+              [0, -100],
+              [0, -50],
+            ],
+          ]),
+        ),
+      );
+
+      // first click adds a point
+      simulateEvent('pointermove', 50, 0);
+      simulateEvent('pointerdown', 50, 0);
+      simulateEvent('pointerup', 50, 0);
+      draw.shouldHandle_ = false;
+
+      // second click activates tracing
+      simulateEvent('pointermove', 50, 50);
+      simulateEvent('pointerdown', 50, 50);
+      simulateEvent('pointerup', 50, 50);
+      draw.shouldHandle_ = false;
+
+      // trace around the first corner, adding a point
+      simulateEvent('pointermove', 75, 50);
+      simulateEvent('pointermove', 100, 75);
+      assert.strictEqual(draw.traceState_.active, true);
+      assert.deepEqual(draw.sketchCoords_[0].slice(0, -1), [
+        [50, 0],
+        [50, -50],
+        [100, -50],
+      ]);
+
+      draw.removeLastPoint();
+      draw.removeLastPoint();
+      assert.strictEqual(draw.traceState_.active, false);
+
+      // going back must not remove points that were clicked before the trace
+      simulateEvent('pointermove', 75, 50);
+      assert.deepEqual(draw.sketchCoords_[0], [
+        [50, 0],
+        [75, -50],
+      ]);
+    });
   });
 
   describe('drawing multi-polygons', function () {

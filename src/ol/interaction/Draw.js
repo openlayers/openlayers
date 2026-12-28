@@ -1421,10 +1421,11 @@ class Draw extends PointerInteraction {
 
   /**
    * Remove last point of the feature currently being drawn. Does not do anything when
-   * drawing POINT or MULTI_POINT geometries.
+   * drawing POINT or MULTI_POINT geometries. If a trace is active, it is stopped.
    * @api
    */
   removeLastPoint() {
+    this.deactivateTrace_();
     this.removeLastPoints_(1);
   }
 
