@@ -387,6 +387,36 @@ describe('ol.render.canvas.BuilderGroup', function () {
       assert.strictEqual(beginPathCount, 3);
     });
 
+    it('strokes the edge of opaque fills without a stroke', function () {
+      const translucent = new Style({
+        fill: new Fill({color: 'rgba(0, 0, 0, 0.5)'}),
+      });
+      renderFeature(builder, feature1, fill0, 1);
+      renderFeature(builder, feature2, translucent, 1);
+      execute(builder, 1, true);
+      assert.strictEqual(fillCount, 2);
+      assert.strictEqual(strokeCount, 1);
+      assert.strictEqual(context.strokeStyle, 'black');
+      assert.strictEqual(context.lineWidth, 0.5);
+    });
+
+    it('does not stroke the edge of opaque fills when overlaps is set to false', function () {
+      renderFeature(builder, feature1, fill0, 1);
+      execute(builder, 1, false);
+      assert.strictEqual(fillCount, 1);
+      assert.strictEqual(strokeCount, 0);
+    });
+
+    it('restores the stroke style after an opaque fill without a stroke', function () {
+      renderFeature(builder, feature1, style1, 1);
+      renderFeature(builder, feature2, fill0, 1);
+      renderFeature(builder, feature3, style1, 1);
+      execute(builder, 1, true);
+      assert.strictEqual(strokeCount, 3);
+      assert.strictEqual(context.strokeStyle, 'white');
+      assert.strictEqual(context.lineWidth, 1);
+    });
+
     it('applies the pixelRatio to the linedash array and offset', function () {
       // replay with a pixelRatio of 2
       builder = new BuilderGroup(1, [-180, -90, 180, 90], 1, 2, true);

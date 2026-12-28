@@ -1,6 +1,7 @@
 /**
  * @module ol/render/canvas/PolygonBuilder
  */
+import {asArray, isStringColor} from '../../color.js';
 import {snap} from '../../geom/flat/simplify.js';
 import {
   defaultFillStyle,
@@ -14,6 +15,7 @@ import CanvasInstruction, {
   beginPathInstruction,
   closePathInstruction,
   fillInstruction,
+  gaplessFillInstruction,
   strokeInstruction,
 } from './Instruction.js';
 
@@ -26,6 +28,27 @@ class CanvasPolygonBuilder extends CanvasBuilder {
    */
   constructor(tolerance, maxExtent, resolution, pixelRatio) {
     super(tolerance, maxExtent, resolution, pixelRatio);
+
+    /**
+     * Whether the current fill style is an opaque color.
+     * @private
+     * @type {boolean}
+     */
+    this.opaqueFill_ = false;
+  }
+
+  /**
+   * @param {import("../canvas.js").FillStrokeState} state State.
+   * @return {Array<*>} Fill instruction.
+   * @override
+   */
+  createFill(state) {
+    const fillStyle = state.fillStyle;
+    this.opaqueFill_ =
+      typeof fillStyle === 'string' &&
+      isStringColor(fillStyle) &&
+      asArray(fillStyle)[3] === 1;
+    return super.createFill(state);
   }
 
   /**
@@ -44,6 +67,7 @@ class CanvasPolygonBuilder extends CanvasBuilder {
     const strokeOffsetValue = strokeOffset ?? defaultStrokeOffset;
     const fill = state.fillStyle !== undefined;
     const stroke = state.strokeStyle !== undefined;
+    const gapless = fill && !stroke && this.opaqueFill_;
     const numEnds = ends.length;
     this.instructions.push(beginPathInstruction);
     this.hitDetectionInstructions.push(beginPathInstruction);
@@ -64,6 +88,7 @@ class CanvasPolygonBuilder extends CanvasBuilder {
         myEnd,
         strokeOffsetValue * this.pixelRatio,
         true,
+        gapless,
       ]);
       this.hitDetectionInstructions.push([
         CanvasInstruction.MOVE_TO_LINE_TO,
@@ -80,8 +105,14 @@ class CanvasPolygonBuilder extends CanvasBuilder {
       }
       offset = end;
     }
+    if (gapless) {
+      // The executor changes the stroke style
+      state.currentStrokeStyle = undefined;
+    }
     if (fill) {
-      this.instructions.push(fillInstruction);
+      this.instructions.push(
+        gapless ? gaplessFillInstruction : fillInstruction,
+      );
       this.hitDetectionInstructions.push(fillInstruction);
     }
     if (stroke) {
