@@ -171,6 +171,13 @@ function getByteLength(buffers) {
 }
 
 /**
+ * @typedef {Object} RetiredBatch
+ * @property {TileBatch} batch Label-only batch.
+ * @property {number} until Time to keep the batch until.
+ * @property {Float32Array} [transitions] Symbol fade transitions.
+ */
+
+/**
  * @typedef {Object} StyleState
  * @property {number} resolution Resolution passed to the style function.
  * @property {number} zoom Zoom passed to the style function.
@@ -730,7 +737,7 @@ class WebGPUVectorTileLayerRenderer extends WebGPULayerRenderer {
     /**
      * Label-only batches retained long enough for unmatched symbols to fade.
      * @private
-     * @type {Array<{batch: TileBatch, until: number, transitions?: Float32Array}>}
+     * @type {Array<RetiredBatch>}
      */
     this.retiredBatches_ = [];
 

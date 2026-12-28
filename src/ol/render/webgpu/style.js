@@ -7,11 +7,19 @@ import {toFunction as toStyleFunction} from '../../style/Style.js';
 import {buildRuleSet, buildStyle} from '../canvas/style.js';
 
 /**
+ * @typedef {function(import("../../Feature.js").FeatureLike, number, number):(import("../../style/Style.js").default|Array<import("../../style/Style.js").default>|void)} ZoomStyleFunction
+ */
+
+/**
+ * @typedef {Object} StyleFunctionProperties
+ * @property {boolean} [viewIndependent] The styles are the same at any
+ * resolution and zoom.
+ */
+
+/**
  * A style function that is also called with the view zoom level, for `['zoom']`
  * expressions in flat styles.
- * `viewIndependent` is set when the styles are the same at any resolution and
- * zoom.
- * @typedef {(function(import("../../Feature.js").FeatureLike, number, number):(import("../../style/Style.js").default|Array<import("../../style/Style.js").default>|void)) & {viewIndependent?: boolean}} StyleFunction
+ * @typedef {ZoomStyleFunction & StyleFunctionProperties} StyleFunction
  */
 
 /**

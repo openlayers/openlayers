@@ -64,9 +64,14 @@ function always(context) {
 }
 
 /**
- * A style function for flat styles. `setContext` sets the zoom level for `['zoom']`
- * expressions and the variables for `['var']` expressions.
- * @typedef {import('../../style/Style.js').StyleFunction & {setContext?: function(number, import('../../style/flat.js').StyleVariables): void}} FlatStyleFunction
+ * @typedef {Object} FlatStyleFunctionProperties
+ * @property {function(number, import('../../style/flat.js').StyleVariables): void} [setContext] Sets the zoom level
+ * for `['zoom']` expressions and the variables for `['var']` expressions.
+ */
+
+/**
+ * A style function for flat styles.
+ * @typedef {import('../../style/Style.js').StyleFunction & FlatStyleFunctionProperties} FlatStyleFunction
  */
 
 /**
