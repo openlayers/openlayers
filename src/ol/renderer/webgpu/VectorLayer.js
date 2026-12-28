@@ -1307,7 +1307,6 @@ class WebGPUVectorLayerRenderer extends WebGPULayerRenderer {
     if (!helper || !uniforms) {
       return /** @type {HTMLElement} */ (target);
     }
-    this.preRender(frameState);
     // Rebuilding is O(features): tessellation, and a proj4 call per vertex when
     // reprojecting. Unless the layer updates while animating or interacting,
     // only start it once the view settles, and reuse what is on hand in the
@@ -1375,12 +1374,9 @@ class WebGPUVectorLayerRenderer extends WebGPULayerRenderer {
     if (this.declutterGroup_ && frameState.declutter) {
       joinDeclutterGroup(frameState, this.declutterGroup_, this);
     }
-    if (frameState.declutter) {
-      this.postRender(frameState);
-      return helper.getElement();
+    if (!frameState.declutter) {
+      this.paintSorted_(frameState);
     }
-    this.paintSorted_(frameState);
-    this.postRender(frameState);
     return helper.getElement();
   }
 
@@ -1422,6 +1418,7 @@ class WebGPUVectorLayerRenderer extends WebGPULayerRenderer {
     const hitDetection = hit ? HIT_MODE_FEATURE : 0;
     if (!hit) {
       this.paintedFrameState_ = frameState;
+      this.preRender(frameState);
       helper.prepareDraw(frameState, false, this.getClearColor(frameState));
     }
     const extentClip = layerExtentClip(
@@ -1477,6 +1474,7 @@ class WebGPUVectorLayerRenderer extends WebGPULayerRenderer {
     }
     if (!hit) {
       helper.finalizeDraw(frameState);
+      this.postRender(frameState);
       this.queriesAwaitingPaint_.splice(0).forEach((query) => query.run());
     }
   }

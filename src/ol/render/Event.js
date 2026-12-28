@@ -17,7 +17,7 @@ class RenderEvent extends Event {
 
     /**
      * Transform from CSS pixels (relative to the top-left corner of the map viewport)
-     * to rendered pixels on this event's `context`. Only available when a Canvas renderer is used, null otherwise.
+     * to rendered pixels on this event's `context`. Not available when the event is dispatched by the map.
      * @type {import("../transform.js").Transform|undefined}
      * @api
      */
@@ -33,7 +33,8 @@ class RenderEvent extends Event {
     /**
      * Canvas context. Not available when the event is dispatched by the map. For Canvas 2D layers,
      * the context will be the 2D rendering context.  For WebGL layers, the context will be the WebGL
-     * context.
+     * context.  For WebGPU layers, the context will be a 2D rendering context with everything drawn
+     * so far. It has to be read while the event is dispatched.
      * @type {CanvasRenderingContext2D|OffscreenCanvasRenderingContext2D|WebGLRenderingContext|undefined}
      * @api
      */

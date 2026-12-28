@@ -220,6 +220,7 @@ class WebGPULayerRenderer extends LayerRenderer {
       }
       this.afterHelperCreated();
     }
+    this.helper.resetContext2D(frameState);
 
     // The element composites the finished layer. Baking the opacity into each
     // draw would blend a background with the features on top of it, and
@@ -303,10 +304,20 @@ class WebGPULayerRenderer extends LayerRenderer {
    */
   dispatchRenderEvent_(type, frameState) {
     const layer = this.getLayer();
-    if (layer.hasListener(type)) {
-      const event = new RenderEvent(type, undefined, frameState);
-      layer.dispatchEvent(event);
+    const helper = this.helper;
+    if (!helper || !layer.hasListener(type)) {
+      return;
     }
+    const pixelRatio = frameState.pixelRatio;
+    const event = new RenderEvent(
+      type,
+      [pixelRatio, 0, 0, pixelRatio, 0, 0],
+      frameState,
+    );
+    Object.defineProperty(event, 'context', {
+      get: () => helper.getContext2D(frameState),
+    });
+    layer.dispatchEvent(event);
   }
 
   /**
@@ -323,6 +334,14 @@ class WebGPULayerRenderer extends LayerRenderer {
    */
   postRender(frameState) {
     this.dispatchRenderEvent_(RenderEventType.POSTRENDER, frameState);
+  }
+
+  /**
+   * @param {import("../../Map.js").FrameState} frameState Frame state.
+   * @override
+   */
+  finishFrame(frameState) {
+    this.helper?.flushToContext2D(frameState);
   }
 
   /**

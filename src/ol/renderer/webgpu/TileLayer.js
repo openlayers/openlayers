@@ -984,7 +984,6 @@ class WebGPUTileLayerRenderer extends WebGPULayerRenderer {
   renderFrame(frameState, target) {
     this.frameState = frameState;
     this.renderComplete = true;
-    this.preRender(frameState);
 
     const helper = this.helper;
     if (!helper || !frameState.extent) {
@@ -1049,6 +1048,7 @@ class WebGPUTileLayerRenderer extends WebGPULayerRenderer {
     if (!helper) {
       return;
     }
+    this.preRender(frameState);
     helper.prepareDraw(frameState, true, this.getClearColor(frameState));
     const pass = helper.getRenderPass();
     const count = prepared.length;

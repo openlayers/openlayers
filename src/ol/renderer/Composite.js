@@ -171,6 +171,9 @@ class CompositeMapRenderer extends MapRenderer {
     }
 
     this.declutter(frameState, renderedLayerStates);
+    for (const {layer} of renderedLayerStates) {
+      layer.getRenderer()?.finishFrame(frameState);
+    }
 
     replaceChildren(this.element_, this.children_);
 

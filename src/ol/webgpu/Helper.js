@@ -3,6 +3,7 @@
  */
 import Disposable from '../Disposable.js';
 import {assert} from '../asserts.js';
+import {createCanvasContext2D} from '../dom.js';
 import {
   create as createMat4,
   fromTransform as mat4FromTransform,
@@ -40,6 +41,8 @@ import {
  * @property {GPUTexture|null} depthTexture Depth texture.
  * @property {boolean} cleared Whether this frame's color target has been cleared.
  * @property {GPUTextureFormat} format Canvas format.
+ * @property {CanvasRenderingContext2D|null} context2D Context for render event listeners.
+ * @property {number} context2DFrameIndex Last frame index `context2D` was used in.
  */
 
 /** @type {Object<string, CanvasCacheItem>} */
@@ -142,6 +145,8 @@ function acquireCanvas(key, device, format) {
       depthTexture: null,
       cleared: false,
       format,
+      context2D: null,
+      context2DFrameIndex: -1,
     };
     canvasCache[key] = item;
   }
@@ -479,15 +484,76 @@ class WebGPUHelper extends Disposable {
   }
 
   /**
+   * Show the WebGPU canvas again when the previous frame used a 2D context.
    * @param {import("../Map.js").FrameState} frameState Frame state.
-   * @param {boolean} [enableDepth] Depth testing.
-   * @param {Array<number>} [clearColor] Premultiplied RGBA 0-1 for the frame
-   * clear. Transparent black when omitted. Once the frame's color target has
-   * been cleared, it is composited over what earlier layers drew instead.
-   * Depth clears on the first depth pass of the frame, including when an
-   * earlier pass already loaded the color target.
    */
-  prepareDraw(frameState, enableDepth, clearColor) {
+  resetContext2D(frameState) {
+    const item = this.cacheItem_;
+    if (
+      item.context2DFrameIndex !== frameState.index &&
+      item.context2D?.canvas.parentNode
+    ) {
+      item.element.replaceChildren(item.canvas);
+    }
+  }
+
+  /**
+   * Get a 2D context with everything drawn so far in this frame. For the rest
+   * of the frame, its canvas takes the place of the WebGPU canvas.
+   * @param {import("../Map.js").FrameState} frameState Frame state.
+   * @return {CanvasRenderingContext2D} Context.
+   */
+  getContext2D(frameState) {
+    const item = this.cacheItem_;
+    if (item.context2D && item.context2DFrameIndex === frameState.index) {
+      this.flushToContext2D(frameState);
+      return item.context2D;
+    }
+    this.prepareCanvas_(frameState);
+    if (!item.context2D) {
+      item.context2D = /** @type {CanvasRenderingContext2D} */ (
+        createCanvasContext2D()
+      );
+    }
+    item.context2DFrameIndex = frameState.index;
+    const canvas = item.context2D.canvas;
+    canvas.width = item.canvas.width;
+    canvas.height = item.canvas.height;
+    canvas.style.cssText = item.canvas.style.cssText;
+    item.element.replaceChildren(canvas);
+    this.flushToContext2D(frameState);
+    return item.context2D;
+  }
+
+  /**
+   * Move what was drawn since the last call to the 2D context, if this frame
+   * uses one.
+   * @param {import("../Map.js").FrameState} frameState Frame state.
+   */
+  flushToContext2D(frameState) {
+    const item = this.cacheItem_;
+    const context = item.context2D;
+    if (
+      !context ||
+      !item.cleared ||
+      item.context2DFrameIndex !== frameState.index
+    ) {
+      return;
+    }
+    context.save();
+    context.setTransform(1, 0, 0, 1, 0, 0);
+    context.drawImage(item.canvas, 0, 0);
+    context.restore();
+    item.cleared = false;
+    item.colorView = null;
+  }
+
+  /**
+   * Size the canvas and get its texture for the frame.
+   * @param {import("../Map.js").FrameState} frameState Frame state.
+   * @private
+   */
+  prepareCanvas_(frameState) {
     const canvas = this.cacheItem_.canvas;
     const size = frameState.size;
     const pixelRatio = frameState.pixelRatio;
@@ -516,15 +582,35 @@ class WebGPUHelper extends Disposable {
       item.encoder = this.device_.createCommandEncoder();
       item.colorView = item.context.getCurrentTexture().createView();
       item.cleared = false;
-    } else if (!item.encoder) {
+    } else {
       // Additional pass this frame (shared canvas or declutter) after an
       // earlier submit. Reuse the current swap-chain texture.
-      item.encoder = this.device_.createCommandEncoder();
+      item.encoder ??= this.device_.createCommandEncoder();
       if (!item.colorView) {
+        // After a copy, Safari would copy the same content again without this
+        item.context.configure({
+          device: this.device_,
+          format: this.format_,
+          alphaMode: 'premultiplied',
+        });
         item.colorView = item.context.getCurrentTexture().createView();
       }
     }
+  }
 
+  /**
+   * @param {import("../Map.js").FrameState} frameState Frame state.
+   * @param {boolean} [enableDepth] Depth testing.
+   * @param {Array<number>} [clearColor] Premultiplied RGBA 0-1 for the frame
+   * clear. Transparent black when omitted. Once the frame's color target has
+   * been cleared, it is composited over what earlier layers drew instead.
+   * Depth clears on the first depth pass of the frame, including when an
+   * earlier pass already loaded the color target.
+   */
+  prepareDraw(frameState, enableDepth, clearColor) {
+    this.prepareCanvas_(frameState);
+    const item = this.cacheItem_;
+    const canvas = item.canvas;
     if (enableDepth && !item.depthTexture) {
       item.depthTexture = this.device_.createTexture({
         size: [canvas.width, canvas.height],

@@ -285,6 +285,12 @@ class LayerRenderer extends Observable {
   renderDeferred(frameState) {}
 
   /**
+   * Called when all layers of the map are rendered.
+   * @param {import("../Map.js").FrameState} frameState Frame state.
+   */
+  finishFrame(frameState) {}
+
+  /**
    * Clean up.
    * @override
    */

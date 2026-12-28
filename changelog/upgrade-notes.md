@@ -72,7 +72,7 @@ const layer = (await webgpuSupported())
 
 - **Feature detection is asynchronous.** Use the [new `promise` option](#new-promise-option-for-the-maps-feature-detection-methods) of the map methods, or the [new layer events](#new-featurehover-featureclick-and-featuresingleclick-layer-events). The `Select`, `Translate` and `Modify` interactions already work with WebGPU layers.
 - **Images need CORS.** WebGPU can only use images from other origins if the server sends CORS headers. For tile layers and icons, OpenLayers requests them by default. For image sources, set the `crossOrigin` option. Without CORS, images and tiles stay blank.
-- **Render events have no context.** `prerender` and `postrender` are dispatched, but `event.context` is `undefined`, and `getVectorContext()` cannot be used. The `precompose` and `postcompose` events that WebGL layers dispatch are not available. The map still dispatches both.
+- **Drawing in render events costs time.** In `prerender` and `postrender` listeners, `event.context` is a 2D context, like with Canvas, and `getVectorContext()` works. Reading it copies the map to a 2D canvas, so avoid it in listeners that do not draw. Read it while the event is dispatched, not later. Composite operations like `multiply` are applied to the layer as a whole.
 - **The layer canvases can only be read while rendering.** WebGPU canvases lose their content once the browser has displayed it. Code that exports the map by copying the canvases of its layers, e.g. in a `rendercomplete` listener, gets an empty image. Use a canvas as map target instead, like the [export-map example](https://openlayers.org/en/latest/examples/export-map.html).
 - **`ol-mapbox-style` needs to be version 13.12.0 or higher.**
 
@@ -94,7 +94,6 @@ WebGPU does not reproduce the Canvas output pixel by pixel:
 
 ##### Not supported yet
 
-- Drawing on the map in `prerender` and `postrender` listeners
 - Custom `renderer` functions in `ol/style/Style`
 - `CanvasPattern` and `CanvasGradient` as colors. For polygon fills, a pattern descriptor (`{src: 'pattern.png'}`) or `fill-pattern-src` works.
 - Dashed outlines and pattern fills of circle styles
@@ -108,7 +107,6 @@ WebGPU does not reproduce the Canvas output pixel by pixel:
 
 ##### Planned for later
 
-- A Canvas context in render events
 - A fallback for styled tile layers and data tiles where WebGPU is not available
 - More of the missing style options
 - Better reprojection of vector tiles

@@ -2025,7 +2025,6 @@ class WebGPUVectorTileLayerRenderer extends WebGPULayerRenderer {
     if (!helper || !uniforms) {
       return /** @type {HTMLElement} */ (target);
     }
-    this.preRender(frameState);
     this.disposeUncachedBatches_();
     const batches = this.collectBatches_(frameState);
     this.updateRetiredBatches_(batches, frameState.time || 0);
@@ -2049,7 +2048,6 @@ class WebGPUVectorTileLayerRenderer extends WebGPULayerRenderer {
     if (!frameState.declutter) {
       this.paintSorted_(frameState);
     }
-    this.postRender(frameState);
     return helper.getElement();
   }
 
@@ -2080,6 +2078,7 @@ class WebGPUVectorTileLayerRenderer extends WebGPULayerRenderer {
     const excluded = hit?.excluded;
     if (!hit) {
       this.paintedFrameState_ = frameState;
+      this.preRender(frameState);
       helper.prepareDraw(frameState, false, this.getClearColor(frameState));
     }
     const extentClip = layerExtentClip(
@@ -2248,6 +2247,7 @@ class WebGPUVectorTileLayerRenderer extends WebGPULayerRenderer {
     );
     if (!hit) {
       helper.finalizeDraw(frameState);
+      this.postRender(frameState);
     }
   }
 
