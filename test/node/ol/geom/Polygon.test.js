@@ -707,6 +707,43 @@ describe('ol/geom/Polygon.js', function () {
     });
   });
 
+  describe('#getFlatInteriorPoint()', function () {
+    it('measures the intersection along the given rotation', function () {
+      const geom = new Polygon([
+        [
+          [0, 7],
+          [1, 8],
+          [8, 1],
+          [7, 0],
+          [0, 7],
+        ],
+      ]);
+      const interiorPoint = geom.getFlatInteriorPoint(Math.PI / 4);
+      assert.approximately(interiorPoint[0], 4, 1e-9);
+      assert.approximately(interiorPoint[1], 4, 1e-9);
+      assert.approximately(interiorPoint[2], 7 * Math.SQRT2, 1e-9);
+      assert.deepEqual(geom.getFlatInteriorPoint(), [4, 4, 2]);
+    });
+
+    it('centers the intersection in the rotated extent', function () {
+      const geom = new Polygon([
+        [
+          [0, 0],
+          [0, 4],
+          [2, 4],
+          [2, 2],
+          [10, 2],
+          [10, 0],
+          [0, 0],
+        ],
+      ]);
+      const interiorPoint = geom.getFlatInteriorPoint(-Math.PI / 2);
+      assert.approximately(interiorPoint[0], 5, 1e-9);
+      assert.approximately(interiorPoint[1], 1, 1e-9);
+      assert.approximately(interiorPoint[2], 2, 1e-9);
+    });
+  });
+
   describe('fromExtent()', function () {
     it('creates the correct polygon', function () {
       const extent = [1, 2, 3, 5];
