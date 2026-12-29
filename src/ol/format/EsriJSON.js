@@ -356,21 +356,29 @@ function convertRings(rings, layout) {
   while (holes.length) {
     const hole = /** @type {Array<Array<number>>} */ (holes.shift());
     let matched = false;
-    // loop over all outer rings and see if they contain our hole.
-    for (i = outerRings.length - 1; i >= 0; i--) {
-      const outerRing = outerRings[i][0];
-      if (!outerRing) {
-        continue;
-      }
-      const containsHole = containsExtent(
-        new LinearRing(outerRing).getExtent(),
-        new LinearRing(hole).getExtent(),
-      );
-      if (containsHole) {
-        // the hole is contained push it into our polygon
-        outerRings[i].push(hole);
-        matched = true;
-        break;
+    // Loop over all outer rings and see if they contain our hole. Checking
+    // only extents can assign the hole to a neighbouring polygon whose
+    // extent happens to cover it, so test a point of the hole against the
+    // actual polygon first and fall back to the extent check.
+    for (let pass = 0; pass < 2 && !matched; pass++) {
+        for (i = outerRings.length - 1; i >= 0; i--) {
+        const outerRing = outerRings[i][0];
+        if (!outerRing) {
+          continue;
+        }
+        const containsHole =
+          pass === 0
+            ? new Polygon([outerRing]).containsXY(hole[0][0], hole[0][1])
+            : containsExtent(
+                new LinearRing(outerRing).getExtent(),
+                new LinearRing(hole).getExtent(),
+              );
+        if (containsHole) {
+          // the hole is contained push it into our polygon
+          outerRings[i].push(hole);
+          matched = true;
+          break;
+        }
       }
     }
     if (!matched) {
