@@ -9,7 +9,9 @@ import {
   closestOnSegment,
   distance as coordinateDistance,
   equals as coordinatesEqual,
+  getWorldsAway,
   squaredDistance as squaredCoordinateDistance,
+  wrapXNearest,
 } from '../coordinate.js';
 import Event from '../events/Event.js';
 import {
@@ -19,17 +21,13 @@ import {
   primaryAction,
   singleClick,
 } from '../events/condition.js';
-import {
-  boundingExtent,
-  buffer as bufferExtent,
-  containsXY,
-  intersects,
-} from '../extent.js';
+import {boundingExtent, containsXY, getWidth, intersects} from '../extent.js';
 import Circle from '../geom/Circle.js';
 import Point from '../geom/Point.js';
 import VectorLayer from '../layer/Vector.js';
 import {
   fromUserCoordinate,
+  fromUserExtent,
   fromUserGeometry,
   toUserCoordinate,
   toUserExtent,
@@ -334,6 +332,13 @@ class Modify extends PointerInteraction {
     this.pointerCoordinate_ = [0, 0];
 
     /**
+     * Distance in the view projection from the edited geometry to its rendered
+     * world copy. Keep it fixed during a drag, even across the antimeridian.
+     * @private
+     */
+    this.worldOffset_ = 0;
+
+    /**
      * Coordinate of the last pointer move in the view projection.
      * @type {import("../coordinate.js").Coordinate}
      * @private
@@ -532,6 +537,22 @@ class Modify extends PointerInteraction {
   }
 
   /**
+   * @param {import('../coordinate.js').Coordinate} coordinate Coordinate in the user projection.
+   * @param {number} offset Horizontal translation in the view projection.
+   * @return {import('../coordinate.js').Coordinate} Translated user coordinate.
+   * @private
+   */
+  shiftUserCoordinate_(coordinate, offset) {
+    if (!offset) {
+      return coordinate;
+    }
+    const projection = this.getViewProjection_();
+    const shifted = fromUserCoordinate(coordinate, projection).slice();
+    shifted[0] += offset;
+    return toUserCoordinate(shifted, projection);
+  }
+
+  /**
    * The features that may be modified and whose extent intersects the extent.
    * @param {import("../extent.js").Extent} extent Extent.
    * @return {Array<Feature>} Features.
@@ -580,11 +601,16 @@ class Modify extends PointerInteraction {
       this.getMap()
     ).getView();
     const projection = view.getProjection();
-    const viewExtent = bufferExtent(
-      boundingExtent([coordinate]),
+    const tolerance =
       /** @type {number} */ (view.getResolution()) *
-        Math.max(this.pixelTolerance_, 1),
-    );
+      Math.max(this.pixelTolerance_, 1);
+    const [x, y] = coordinate;
+    const viewExtent = [
+      x - tolerance,
+      y - tolerance,
+      x + tolerance,
+      y + tolerance,
+    ];
     const extent = toUserExtent(viewExtent, projection);
     /** @type {Array<SegmentData>} */
     const segments = [];
@@ -754,6 +780,9 @@ class Modify extends PointerInteraction {
     coordinates = toUserCoordinate(vertex, this.getViewProjection_()),
   ) {
     this.vertex_ = vertex;
+    if (!this.overlay_.getSource()?.getWrapX()) {
+      coordinates = this.shiftUserCoordinate_(coordinates, this.worldOffset_);
+    }
     let vertexFeature = this.vertexFeature_;
     if (!vertexFeature) {
       vertexFeature = new Feature(new Point(coordinates));
@@ -824,6 +853,10 @@ class Modify extends PointerInteraction {
    */
   findInsertVerticesAndUpdateDragSegments_(pixelCoordinate) {
     this.handlePointerAtPixel_(pixelCoordinate);
+    if (this.worldOffset_) {
+      pixelCoordinate = pixelCoordinate.slice();
+      pixelCoordinate[0] -= this.worldOffset_;
+    }
     this.dragSegments_.length = 0;
     this.featuresBeingModified_ = null;
     if (!this.vertexFeature_) {
@@ -958,6 +991,10 @@ class Modify extends PointerInteraction {
       return;
     }
 
+    const coordinate = this.shiftUserCoordinate_(
+      event.coordinate,
+      -this.worldOffset_,
+    );
     if (traceState.targetIndex === -1) {
       // check if we are ready to pick a target
       const startPx = event.map.getPixelFromCoordinate(
@@ -965,13 +1002,16 @@ class Modify extends PointerInteraction {
           traceState.startCoord
         ),
       );
-      if (coordinateDistance(startPx, event.pixel) < this.pixelTolerance_) {
+      const pixel = this.worldOffset_
+        ? event.map.getPixelFromCoordinate(coordinate)
+        : event.pixel;
+      if (coordinateDistance(startPx, pixel) < this.pixelTolerance_) {
         return;
       }
     }
 
     const updatedTraceTarget = getTraceTargetUpdate(
-      event.coordinate,
+      coordinate,
       traceState,
       event.map,
       this.pixelTolerance_,
@@ -1077,7 +1117,10 @@ class Modify extends PointerInteraction {
       event.pixel[0] + tolerance,
       event.pixel[1] - tolerance,
     ]);
-    const extent = boundingExtent([lowerLeft, upperRight]);
+    const extent = boundingExtent([
+      this.shiftUserCoordinate_(lowerLeft, -this.worldOffset_),
+      this.shiftUserCoordinate_(upperRight, -this.worldOffset_),
+    ]);
     const features = /** @type {VectorSource} */ (
       this.traceSource_
     ).getFeaturesInExtent(extent);
@@ -1105,11 +1148,15 @@ class Modify extends PointerInteraction {
       return;
     }
 
-    const targets = getTraceTargets(event.coordinate, features);
+    const coordinate = this.shiftUserCoordinate_(
+      event.coordinate,
+      -this.worldOffset_,
+    );
+    const targets = getTraceTargets(coordinate, features);
     if (targets.length) {
       this.traceState_ = {
         active: true,
-        startCoord: event.coordinate.slice(),
+        startCoord: coordinate.slice(),
         targets: targets,
         targetIndex: -1,
       };
@@ -1362,6 +1409,11 @@ class Modify extends PointerInteraction {
 
     let coordinate = evt.coordinate;
     let vertex = this.pointerCoordinate_;
+    if (this.worldOffset_) {
+      vertex = vertex.slice();
+      vertex[0] -= this.worldOffset_;
+      coordinate = toUserCoordinate(vertex, this.getViewProjection_());
+    }
     if (!this.snapToPointer_) {
       vertex = [vertex[0] + this.delta_[0], vertex[1] + this.delta_[1]];
       coordinate = toUserCoordinate(vertex, this.getViewProjection_());
@@ -1489,7 +1541,8 @@ class Modify extends PointerInteraction {
    */
   handlePointerAtPixel_(pixelCoordinate) {
     const map = /** @type {import("../Map.js").default} */ (this.getMap());
-    const pixel = /** @type {import("../pixel.js").Pixel} */ (
+    this.worldOffset_ = 0;
+    let pixel = /** @type {import("../pixel.js").Pixel} */ (
       map.getPixelFromCoordinateInternal(pixelCoordinate)
     );
     const sortByDistance = (
@@ -1538,9 +1591,7 @@ class Modify extends PointerInteraction {
           ) {
             hitPointGeometry = /** @type {Point} */ (geom);
             const coordinate = fromUserCoordinate(
-              /** @type {Point} */ (feature.getGeometry())
-                .getFlatCoordinates()
-                .slice(0, 2),
+              /** @type {Point} */ (feature.getGeometry()).getCoordinates(),
               projection,
             );
             nodes = [
@@ -1560,8 +1611,74 @@ class Modify extends PointerInteraction {
         {layerFilter},
       );
     }
-    if (!nodes) {
+    const projection = this.getViewProjection_();
+    const wrapping =
+      (this.source_ || this.overlay_.getSource())?.getWrapX() &&
+      projection.canWrapX();
+    if (nodes && wrapping) {
+      // Rendered point hits already identify the feature in its stored world.
+      const stored = wrapXNearest(
+        pixelCoordinate.slice(),
+        projection,
+        nodes[0].segment[0][0],
+      );
+      this.worldOffset_ = pixelCoordinate[0] - stored[0];
+      pixelCoordinate = stored;
+    } else if (!nodes) {
       nodes = this.getSegmentsAtCoordinate_(pixelCoordinate);
+      if (wrapping) {
+        const tolerance =
+          /** @type {number} */ (map.getView().getResolution()) *
+          this.pixelTolerance_;
+        const width = getWidth(projection.getExtent());
+        const x =
+          pixelCoordinate[0] -
+          getWorldsAway(pixelCoordinate, projection, width) * width;
+        const sourceExtent = this.source_?.getExtent();
+        const extent = sourceExtent && fromUserExtent(sourceExtent, projection);
+        if (
+          x !== pixelCoordinate[0] ||
+          !extent ||
+          x - width >= extent[0] - tolerance ||
+          x + width <= extent[2] + tolerance
+        ) {
+          const near = (
+            /** @type {SegmentData} */ node,
+            /** @type {import('../coordinate.js').Coordinate} */ at,
+          ) =>
+            squaredCoordinateDistance(at, closestOnSegmentData(at, node)) <=
+            tolerance * tolerance;
+          // The renderer also checks adjacent stored worlds: a segment may
+          // cross the antimeridian or have been drawn outside the first world.
+          for (const world of [0, -1, 1]) {
+            const storedX = x + world * width;
+            if (
+              storedX === pixelCoordinate[0] ||
+              (extent &&
+                (storedX < extent[0] - tolerance ||
+                  storedX > extent[2] + tolerance))
+            ) {
+              continue;
+            }
+            if (nodes.some((node) => near(node, pixelCoordinate))) {
+              break;
+            }
+            const local = [storedX, pixelCoordinate[1]];
+            const candidates = this.getSegmentsAtCoordinate_(local);
+            if (candidates.some((node) => near(node, local))) {
+              this.worldOffset_ = pixelCoordinate[0] - storedX;
+              pixelCoordinate = local;
+              nodes = candidates;
+              break;
+            }
+          }
+        }
+      }
+    }
+    if (this.worldOffset_) {
+      pixel = /** @type {import("../pixel.js").Pixel} */ (
+        map.getPixelFromCoordinateInternal(pixelCoordinate)
+      );
     }
 
     if (nodes && nodes.length > 0) {
@@ -1896,8 +2013,9 @@ class Modify extends PointerInteraction {
     const insertVertices = this.findInsertVerticesAndUpdateDragSegments_(
       fromUserCoordinate(vertex, this.getViewProjection_()),
     );
+    const stored = this.shiftUserCoordinate_(vertex, -this.worldOffset_);
     return /** @type {Array<SegmentData>} */ (insertVertices).reduce(
-      (prev, segmentData) => prev || this.insertVertex_(segmentData, vertex),
+      (prev, segmentData) => prev || this.insertVertex_(segmentData, stored),
       false,
     );
   }
