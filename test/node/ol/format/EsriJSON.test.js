@@ -299,7 +299,41 @@ describe('ol/format/EsriJSON.js', function () {
       ]);
     });
 
-    it('can read a feature collection', function () {
+    it('assigns a hole to the polygon containing it, not one whose extent covers it', function () {
+    const parcel = [
+      [4, 1],
+      [4, 6],
+      [9, 6],
+      [9, 1],
+      [4, 1],
+    ];
+    const courtyard = [
+      [5, 2],
+      [8, 2],
+      [8, 5],
+      [5, 5],
+      [5, 2],
+    ];
+    const lShape = [
+      [0, 0],
+      [0, 10],
+      [10, 10],
+      [10, 8],
+      [2, 8],
+      [2, 0],
+      [0, 0],
+    ];
+    const before = new MultiPolygon([[parcel, courtyard], [lShape]]);
+    const after = format.readGeometry(format.writeGeometry(before));
+    assert.strictEqual(after.getPolygons()[0].getLinearRingCount(), 2);
+    assert.strictEqual(after.getPolygons()[1].getLinearRingCount(), 1);
+    assert.strictEqual(
+      after.getPolygons()[0].getArea(),
+      before.getPolygons()[0].getArea(),
+    );
+  });
+
+  it('can read a feature collection', function () {
       const features = format.readFeatures(featureCollectionEsriJSON);
       assert.lengthOf(features, 3);
       assert.instanceOf(features[0].getGeometry(), Point);
