@@ -634,7 +634,7 @@ class VectorSource extends Source {
       for (let i = 0, ii = features.length; i < ii; ++i) {
         result = callback(features[i]);
         if (result) {
-          return result;
+          break;
         }
       }
       return result;

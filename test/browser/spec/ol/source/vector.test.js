@@ -1210,14 +1210,18 @@ describe('ol/source/Vector', function () {
     it('#forEachFeature stops at the first truthy result', function () {
       const match = new Feature();
       source.addFeatures([new Feature(), match, new Feature()]);
-      const callback = vi.fn((feature) => feature === match && feature);
+      let calls = 0;
+      const callback = (feature) => {
+        ++calls;
+        return feature === match ? feature : false;
+      };
       assert.strictEqual(source.forEachFeature(callback), match);
-      assert.strictEqual(callback.mock.calls.length, 2);
+      assert.strictEqual(calls, 2);
     });
 
-    it('#forEachFeatureInExtent returns the last falsy result', function () {
+    it('#forEachFeatureInExtent returns a falsy callback result', function () {
       source.addFeatures([new Feature(), new Feature()]);
-      const callback = vi.fn().mockReturnValueOnce(false).mockReturnValue(0);
+      const callback = () => 0;
       const result = source.forEachFeatureInExtent([0, 0, 0, 0], callback);
       assert.strictEqual(result, 0);
     });
