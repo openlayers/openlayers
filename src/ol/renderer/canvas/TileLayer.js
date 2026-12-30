@@ -859,7 +859,10 @@ class CanvasTileLayerRenderer extends CanvasLayerRenderer {
       if (hasStaleTile) {
         // use the stale tile before the new tile's transition has completed
         removeTileFromLookup(tilesByZ, tile, z);
-        frameState.animate = true;
+        if (tileState !== TileState.ERROR) {
+          // a failed tile never loads, so there is nothing to wait for
+          frameState.animate = true;
+        }
         continue;
       }
 
