@@ -731,7 +731,10 @@ class WebGLBaseTileLayerRenderer extends WebGLLayerRenderer {
             tileRepresentation,
             z,
           );
-          frameState.animate = true;
+          if (tile.getState() !== TileState.ERROR) {
+            // a failed tile never loads, so there is nothing to wait for
+            frameState.animate = true;
+          }
           continue;
         }
 

@@ -156,6 +156,16 @@ describe('ol/renderer/canvas/TileLayer', function () {
         );
       });
 
+      it('completes rendering when tiles for a new key fail to load', async () => {
+        const source = new TileDebug();
+        const layer = new TileLayer({source: source});
+        map.addLayer(layer);
+        await new Promise((resolve) => map.once('rendercomplete', resolve));
+        source.setLoader(() => Promise.reject(new Error('unavailable')));
+        source.setKey('broken');
+        await new Promise((resolve) => map.once('rendercomplete', resolve));
+      });
+
       it('caches source tiles when reprojecting', async () => {
         const source = new TileDebug();
         const layer = new TileLayer({
