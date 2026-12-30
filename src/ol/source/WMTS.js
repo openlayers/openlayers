@@ -424,7 +424,11 @@ export function optionsFromCapabilities(wmtsCap, config) {
   if ('format' in config) {
     format = /** @type {string} */ (config['format']);
   }
-  idx = l['Style'].findIndex(function (/** @type {Object<string, *>} */ elt) {
+  // Style is mandatory, but some services omit it
+  const styles = /** @type {Array<Object<string, *>>} */ (
+    l['Style'] ?? [{'Identifier': 'default'}]
+  );
+  idx = styles.findIndex(function (elt) {
     if ('style' in config) {
       return elt['Title'] == config['style'];
     }
@@ -433,7 +437,7 @@ export function optionsFromCapabilities(wmtsCap, config) {
   if (idx < 0) {
     idx = 0;
   }
-  const style = /** @type {string} */ (l['Style'][idx]['Identifier']);
+  const style = /** @type {string} */ (styles[idx]['Identifier']);
 
   /** @type {Object<string, *>} */
   const dimensions = {};
