@@ -629,7 +629,15 @@ class VectorSource extends Source {
       return this.featuresRtree_.forEach(callback);
     }
     if (this.featuresCollection_) {
-      this.featuresCollection_.forEach(callback);
+      const features = this.featuresCollection_.getArray();
+      let result;
+      for (let i = 0, ii = features.length; i < ii; ++i) {
+        result = callback(features[i]);
+        if (result) {
+          break;
+        }
+      }
+      return result;
     }
   }
 
@@ -685,9 +693,7 @@ class VectorSource extends Source {
     if (this.featuresRtree_) {
       return this.featuresRtree_.forEachInExtent(extent, callback);
     }
-    if (this.featuresCollection_) {
-      this.featuresCollection_.forEach(callback);
-    }
+    return this.forEachFeature(callback);
   }
 
   /**
