@@ -73,6 +73,10 @@ describe('ol/color', () => {
         ['rgb(12.5% 50% 100%)', [32, 128, 255, 1]],
         ['rgba(10%, 20.5%, 30%, 50.5%)', [26, 52, 77, 0.505]],
         ['rgb(255 122.6 127 / 12.5%)', [255, 123, 127, 0.125]],
+        // signed, exponent and out-of-range values are valid CSS and clamped
+        ['rgb(-10, +255, 1e2)', [0, 255, 100, 1]],
+        ['rgb(-10% 120% 0% / -0.5)', [0, 255, 0, 0]],
+        ['rgba(0, 0, 0, 2)', [0, 0, 0, 1]],
         // other color spaces and formats require the DOM, see test/browser/spec/ol/color.test.js
       ];
       for (const c of cases) {
