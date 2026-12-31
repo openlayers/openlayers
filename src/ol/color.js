@@ -37,12 +37,21 @@ function getColorParseContext() {
   return colorParseContext;
 }
 
-const rgbModernRegEx =
-  /^rgba?\(\s*((?:\d+(?:\.\d+)?|\.\d+)%?)\s+((?:\d+(?:\.\d+)?|\.\d+)%?)\s+((?:\d+(?:\.\d+)?|\.\d+)%?)(?:\s*\/\s*((?:\d+(?:\.\d+)?|\.\d+)%|\d*\.\d+|[01]))?\s*\)$/i;
-const rgbLegacyAbsoluteRegEx =
-  /^rgba?\(\s*((?:\d+(?:\.\d+)?|\.\d+))\s*,\s*((?:\d+(?:\.\d+)?|\.\d+))\s*,\s*((?:\d+(?:\.\d+)?|\.\d+))(?:\s*,\s*((?:\d+(?:\.\d+)?|\.\d+)%|\d*\.\d+|[01]))?\s*\)$/i;
-const rgbLegacyPercentageRegEx =
-  /^rgba?\(\s*((?:\d+(?:\.\d+)?|\.\d+)%)\s*,\s*((?:\d+(?:\.\d+)?|\.\d+)%)\s*,\s*((?:\d+(?:\.\d+)?|\.\d+)%)(?:\s*,\s*((?:\d+(?:\.\d+)?|\.\d+)%|\d*\.\d+|[01]))?\s*\)$/i;
+// A CSS <number>: optional sign, fraction and exponent. Out-of-range
+// component and alpha values are clamped when parsed below.
+const cssNumber = String.raw`[+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?`;
+const rgbModernRegEx = new RegExp(
+  String.raw`^rgba?\(\s*(${cssNumber}%?)\s+(${cssNumber}%?)\s+(${cssNumber}%?)(?:\s*/\s*(${cssNumber}%?))?\s*\)$`,
+  'i',
+);
+const rgbLegacyAbsoluteRegEx = new RegExp(
+  String.raw`^rgba?\(\s*(${cssNumber})\s*,\s*(${cssNumber})\s*,\s*(${cssNumber})(?:\s*,\s*(${cssNumber}%?))?\s*\)$`,
+  'i',
+);
+const rgbLegacyPercentageRegEx = new RegExp(
+  String.raw`^rgba?\(\s*(${cssNumber}%)\s*,\s*(${cssNumber}%)\s*,\s*(${cssNumber}%)(?:\s*,\s*(${cssNumber}%?))?\s*\)$`,
+  'i',
+);
 const hexRegEx = /^#([\da-f]{3,4}|[\da-f]{6}|[\da-f]{8})$/i;
 
 /**
