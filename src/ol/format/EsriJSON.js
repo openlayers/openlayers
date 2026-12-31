@@ -4,7 +4,6 @@
 import Feature from '../Feature.js';
 import {containsExtent} from '../extent.js';
 import LineString from '../geom/LineString.js';
-import LinearRing from '../geom/LinearRing.js';
 import MultiLineString from '../geom/MultiLineString.js';
 import MultiPoint from '../geom/MultiPoint.js';
 import MultiPolygon from '../geom/MultiPolygon.js';
@@ -356,22 +355,41 @@ function convertRings(rings, layout) {
   while (holes.length) {
     const hole = /** @type {Array<Array<number>>} */ (holes.shift());
     let matched = false;
-    // loop over all outer rings and see if they contain our hole.
+    // The hole belongs to the smallest outer ring that actually contains
+    // it. Checking only extents can assign the hole to a neighbouring
+    // polygon whose extent happens to cover it, and taking the first
+    // containing ring misassigns holes of an island in a lake when the
+    // island is listed before the surrounding land. Test an interior
+    // point of the hole instead of its first vertex, which may lie on
+    // the outline of the polygon the hole touches. Fall back to the
+    // extent check when no outer ring contains the point.
+    const holePolygon = new Polygon([hole]);
+    const holeExtent = holePolygon.getExtent();
+    const holeArea = holePolygon.getArea();
+    const [x, y] = holePolygon.getInteriorPoint().getCoordinates();
+    let match;
+    let matchArea = Infinity;
+    let extentMatch;
     for (i = outerRings.length - 1; i >= 0; i--) {
-      const outerRing = outerRings[i][0];
-      if (!outerRing) {
+      const outerPolygon = new Polygon([outerRings[i][0]]);
+      if (!containsExtent(outerPolygon.getExtent(), holeExtent)) {
         continue;
       }
-      const containsHole = containsExtent(
-        new LinearRing(outerRing).getExtent(),
-        new LinearRing(hole).getExtent(),
-      );
-      if (containsHole) {
-        // the hole is contained push it into our polygon
-        outerRings[i].push(hole);
-        matched = true;
-        break;
+      extentMatch = extentMatch || outerRings[i];
+      const area = outerPolygon.getArea();
+      if (
+        area >= holeArea &&
+        area < matchArea &&
+        outerPolygon.containsXY(x, y)
+      ) {
+        match = outerRings[i];
+        matchArea = area;
       }
+    }
+    match = match || extentMatch;
+    if (match) {
+      match.push(hole);
+      matched = true;
     }
     if (!matched) {
       // no outer rings contain this hole turn it into and outer

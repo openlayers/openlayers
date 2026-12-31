@@ -299,6 +299,99 @@ describe('ol/format/EsriJSON.js', function () {
       ]);
     });
 
+    it('assigns a hole to the polygon containing it, not one whose extent covers it', function () {
+      const parcel = [
+        [4, 1],
+        [4, 6],
+        [9, 6],
+        [9, 1],
+        [4, 1],
+      ];
+      const courtyard = [
+        [5, 2],
+        [8, 2],
+        [8, 5],
+        [5, 5],
+        [5, 2],
+      ];
+      const lShape = [
+        [0, 0],
+        [0, 10],
+        [10, 10],
+        [10, 8],
+        [2, 8],
+        [2, 0],
+        [0, 0],
+      ];
+      const before = new MultiPolygon([[parcel, courtyard], [lShape]]);
+      const after = format.readGeometry(format.writeGeometry(before));
+      assert.strictEqual(after.getPolygons()[0].getLinearRingCount(), 2);
+      assert.strictEqual(after.getPolygons()[1].getLinearRingCount(), 1);
+      assert.strictEqual(
+        after.getPolygons()[0].getArea(),
+        before.getPolygons()[0].getArea(),
+      );
+    });
+
+    it('assigns nested holes to the innermost containing polygon', function () {
+      const square = (a, b) => [
+        [a, a],
+        [a, b],
+        [b, b],
+        [b, a],
+        [a, a],
+      ];
+      const land = square(0, 20);
+      const lake = square(4, 16).reverse();
+      const island = square(6, 14);
+      // lies inside the island and touches its outline in the first vertex
+      const touching = [
+        [6, 10],
+        [9, 9],
+        [9, 11],
+        [6, 10],
+      ];
+      const inside = [
+        [8, 10],
+        [9, 9],
+        [9, 11],
+        [8, 10],
+      ];
+      const ringCounts = (polygons) =>
+        format
+          .readGeometry(format.writeGeometry(new MultiPolygon(polygons)))
+          .getPolygons()
+          .map((p) => p.getLinearRingCount());
+      assert.deepEqual(
+        ringCounts([
+          [land, lake],
+          [island, inside],
+        ]),
+        [2, 2],
+      );
+      assert.deepEqual(
+        ringCounts([
+          [land, lake],
+          [island, touching],
+        ]),
+        [2, 2],
+      );
+      assert.deepEqual(
+        ringCounts([
+          [island, inside],
+          [land, lake],
+        ]),
+        [2, 2],
+      );
+      assert.deepEqual(
+        ringCounts([
+          [island, touching],
+          [land, lake],
+        ]),
+        [2, 2],
+      );
+    });
+
     it('can read a feature collection', function () {
       const features = format.readFeatures(featureCollectionEsriJSON);
       assert.lengthOf(features, 3);
