@@ -77,6 +77,7 @@ describe('ol/color', () => {
         ['rgb(-10, +255, 1e2)', [0, 255, 100, 1]],
         ['rgb(-10% 120% 0% / -0.5)', [0, 255, 0, 0]],
         ['rgba(0, 0, 0, 2)', [0, 0, 0, 1]],
+        ['rgba(255, 255, 0, 1e-7)', [255, 255, 0, 1e-7]],
         // other color spaces and formats require the DOM, see test/browser/spec/ol/color.test.js
       ];
       for (const c of cases) {
