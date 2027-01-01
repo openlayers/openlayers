@@ -1065,6 +1065,11 @@ describe('ol.format.KML', function () {
             ' https://developers.google.com/kml/schema/kml22gx.xsd">' +
             '  <Placemark>' +
             '    <Polygon>' +
+            '      <outerBoundaryIs>' +
+            '        <LinearRing>' +
+            '          <coordinates>0,0,1 0,5,1 5,5,2 5,0,3</coordinates>' +
+            '        </LinearRing>' +
+            '      </outerBoundaryIs>' +
             '      <innerBoundaryIs>' +
             '        <LinearRing>' +
             '          <coordinates>1,1,0 1,2,0 2,2,0 2,1,0</coordinates>' +
@@ -1075,11 +1080,6 @@ describe('ol.format.KML', function () {
             '          <coordinates>3,3,0 3,4,0 4,4,0 4,3,0</coordinates>' +
             '        </LinearRing>' +
             '      </innerBoundaryIs>' +
-            '      <outerBoundaryIs>' +
-            '        <LinearRing>' +
-            '          <coordinates>0,0,1 0,5,1 5,5,2 5,0,3</coordinates>' +
-            '        </LinearRing>' +
-            '      </outerBoundaryIs>' +
             '    </Polygon>' +
             '  </Placemark>' +
             '</kml>';
