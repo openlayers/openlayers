@@ -226,6 +226,29 @@ describe('ol/source/WMTS', function () {
       assert.deepEqual(options.matrixSet, 'google3857');
     });
 
+    it('uses the configured or an empty style if the layer has no Style', function () {
+      const tmpCapabilities = parser.read(
+        content.replace(/<Style[\s\S]*?<\/Style>/g, ''),
+      );
+      assert.strictEqual(
+        tmpCapabilities['Contents']['Layer'][0]['Style'],
+        undefined,
+      );
+      const config = {
+        layer: 'BlueMarbleNextGeneration',
+        matrixSet: 'google3857',
+      };
+      assert.strictEqual(
+        optionsFromCapabilities(tmpCapabilities, config).style,
+        '',
+      );
+      assert.strictEqual(
+        optionsFromCapabilities(tmpCapabilities, {...config, style: 'custom'})
+          .style,
+        'custom',
+      );
+    });
+
     it("set KVP as default request encoding if the GetCap doesn't contains Constraint and ResourceUrl tags", function () {
       let tmpXml = content.replace(
         /<ows:Constraint[\s\S]*?<\/ows:Constraint>/g,

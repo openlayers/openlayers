@@ -424,16 +424,15 @@ export function optionsFromCapabilities(wmtsCap, config) {
   if ('format' in config) {
     format = /** @type {string} */ (config['format']);
   }
-  idx = l['Style'].findIndex(function (/** @type {Object<string, *>} */ elt) {
-    if ('style' in config) {
-      return elt['Title'] == config['style'];
-    }
-    return elt['isDefault'];
-  });
-  if (idx < 0) {
-    idx = 0;
-  }
-  const style = /** @type {string} */ (l['Style'][idx]['Identifier']);
+  // Style is mandatory, but some services omit it
+  const styles = /** @type {Array<Object<string, *>>|undefined} */ (l['Style']);
+  const matchingStyle =
+    styles?.find((elt) =>
+      'style' in config ? elt['Title'] == config['style'] : elt['isDefault'],
+    ) ?? styles?.[0];
+  const style = /** @type {string} */ (
+    matchingStyle ? matchingStyle['Identifier'] : (config['style'] ?? '')
+  );
 
   /** @type {Object<string, *>} */
   const dimensions = {};
