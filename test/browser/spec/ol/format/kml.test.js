@@ -132,6 +132,8 @@ describe('ol.format.KML', function () {
             ' xmlns:gx="http://www.google.com/kml/ext/2.2"' +
             ' xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"' +
             ' xsi:schemaLocation="http://www.opengis.net/kml/2.2' +
+            ' https://schemas.opengis.net/kml/2.2.0/ogckml22.xsd' +
+            ' http://www.google.com/kml/ext/2.2' +
             ' https://developers.google.com/kml/schema/kml22gx.xsd">' +
             '  <Placemark/>' +
             '</kml>';
@@ -146,6 +148,8 @@ describe('ol.format.KML', function () {
             ' xmlns:gx="http://www.google.com/kml/ext/2.2"' +
             ' xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"' +
             ' xsi:schemaLocation="http://www.opengis.net/kml/2.2' +
+            ' https://schemas.opengis.net/kml/2.2.0/ogckml22.xsd' +
+            ' http://www.google.com/kml/ext/2.2' +
             ' https://developers.google.com/kml/schema/kml22gx.xsd">' +
             '  <Placemark/>' +
             '</kml>';
@@ -162,6 +166,8 @@ describe('ol.format.KML', function () {
             ' xmlns:gx="http://www.google.com/kml/ext/2.2"' +
             ' xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"' +
             ' xsi:schemaLocation="http://www.opengis.net/kml/2.2' +
+            ' https://schemas.opengis.net/kml/2.2.0/ogckml22.xsd' +
+            ' http://www.google.com/kml/ext/2.2' +
             ' https://developers.google.com/kml/schema/kml22gx.xsd">' +
             '  <Placemark id="foo"/>' +
             '</kml>';
@@ -191,6 +197,8 @@ describe('ol.format.KML', function () {
             ' xmlns:gx="http://www.google.com/kml/ext/2.2"' +
             ' xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"' +
             ' xsi:schemaLocation="http://www.opengis.net/kml/2.2' +
+            ' https://schemas.opengis.net/kml/2.2.0/ogckml22.xsd' +
+            ' http://www.google.com/kml/ext/2.2' +
             ' https://developers.google.com/kml/schema/kml22gx.xsd">' +
             '  <Placemark/>' +
             '</kml>';
@@ -213,6 +221,8 @@ describe('ol.format.KML', function () {
             ' xmlns:gx="http://www.google.com/kml/ext/2.2"' +
             ' xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"' +
             ' xsi:schemaLocation="http://www.opengis.net/kml/2.2' +
+            ' https://schemas.opengis.net/kml/2.2.0/ogckml22.xsd' +
+            ' http://www.google.com/kml/ext/2.2' +
             ' https://developers.google.com/kml/schema/kml22gx.xsd">' +
             '  <Placemark>' +
             '    <LineString>' +
@@ -232,6 +242,8 @@ describe('ol.format.KML', function () {
             ' xmlns:gx="http://www.google.com/kml/ext/2.2"' +
             ' xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"' +
             ' xsi:schemaLocation="http://www.opengis.net/kml/2.2' +
+            ' https://schemas.opengis.net/kml/2.2.0/ogckml22.xsd' +
+            ' http://www.google.com/kml/ext/2.2' +
             ' https://developers.google.com/kml/schema/kml22gx.xsd">' +
             '  <Placemark>' +
             '    <Point>' +
@@ -258,6 +270,8 @@ describe('ol.format.KML', function () {
             ' xmlns:gx="http://www.google.com/kml/ext/2.2"' +
             ' xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"' +
             ' xsi:schemaLocation="http://www.opengis.net/kml/2.2' +
+            ' https://schemas.opengis.net/kml/2.2.0/ogckml22.xsd' +
+            ' http://www.google.com/kml/ext/2.2' +
             ' https://developers.google.com/kml/schema/kml22gx.xsd">' +
             '  <Placemark>' +
             '    <Point>' +
@@ -284,6 +298,8 @@ describe('ol.format.KML', function () {
             ' xmlns:gx="http://www.google.com/kml/ext/2.2"' +
             ' xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"' +
             ' xsi:schemaLocation="http://www.opengis.net/kml/2.2' +
+            ' https://schemas.opengis.net/kml/2.2.0/ogckml22.xsd' +
+            ' http://www.google.com/kml/ext/2.2' +
             ' https://developers.google.com/kml/schema/kml22gx.xsd">' +
             '  <Placemark>' +
             '    <Point>' +
@@ -304,6 +320,8 @@ describe('ol.format.KML', function () {
             ' xmlns:gx="http://www.google.com/kml/ext/2.2"' +
             ' xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"' +
             ' xsi:schemaLocation="http://www.opengis.net/kml/2.2' +
+            ' https://schemas.opengis.net/kml/2.2.0/ogckml22.xsd' +
+            ' http://www.google.com/kml/ext/2.2' +
             ' https://developers.google.com/kml/schema/kml22gx.xsd">' +
             '  <Placemark>' +
             '    <Point>' +
@@ -332,6 +350,8 @@ describe('ol.format.KML', function () {
             ' xmlns:gx="http://www.google.com/kml/ext/2.2"' +
             ' xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"' +
             ' xsi:schemaLocation="http://www.opengis.net/kml/2.2' +
+            ' https://schemas.opengis.net/kml/2.2.0/ogckml22.xsd' +
+            ' http://www.google.com/kml/ext/2.2' +
             ' https://developers.google.com/kml/schema/kml22gx.xsd">' +
             '  <Placemark>' +
             '    <Point>' +
@@ -352,6 +372,8 @@ describe('ol.format.KML', function () {
             ' xmlns:gx="http://www.google.com/kml/ext/2.2"' +
             ' xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"' +
             ' xsi:schemaLocation="http://www.opengis.net/kml/2.2' +
+            ' https://schemas.opengis.net/kml/2.2.0/ogckml22.xsd' +
+            ' http://www.google.com/kml/ext/2.2' +
             ' https://developers.google.com/kml/schema/kml22gx.xsd">' +
             '  <Placemark>' +
             '    <Point>' +
@@ -389,6 +411,8 @@ describe('ol.format.KML', function () {
             ' xmlns:gx="http://www.google.com/kml/ext/2.2"' +
             ' xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"' +
             ' xsi:schemaLocation="http://www.opengis.net/kml/2.2' +
+            ' https://schemas.opengis.net/kml/2.2.0/ogckml22.xsd' +
+            ' http://www.google.com/kml/ext/2.2' +
             ' https://developers.google.com/kml/schema/kml22gx.xsd">' +
             '  <Placemark>' +
             '    <Point>' +
@@ -412,6 +436,8 @@ describe('ol.format.KML', function () {
             ' xmlns:gx="http://www.google.com/kml/ext/2.2"' +
             ' xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"' +
             ' xsi:schemaLocation="http://www.opengis.net/kml/2.2' +
+            ' https://schemas.opengis.net/kml/2.2.0/ogckml22.xsd' +
+            ' http://www.google.com/kml/ext/2.2' +
             ' https://developers.google.com/kml/schema/kml22gx.xsd">' +
             '  <Placemark>' +
             '    <Point>' +
@@ -432,6 +458,8 @@ describe('ol.format.KML', function () {
             ' xmlns:gx="http://www.google.com/kml/ext/2.2"' +
             ' xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"' +
             ' xsi:schemaLocation="http://www.opengis.net/kml/2.2' +
+            ' https://schemas.opengis.net/kml/2.2.0/ogckml22.xsd' +
+            ' http://www.google.com/kml/ext/2.2' +
             ' https://developers.google.com/kml/schema/kml22gx.xsd">' +
             '  <Placemark>' +
             '    <Point>' +
@@ -533,6 +561,8 @@ describe('ol.format.KML', function () {
             ' xmlns:gx="http://www.google.com/kml/ext/2.2"' +
             ' xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"' +
             ' xsi:schemaLocation="http://www.opengis.net/kml/2.2' +
+            ' https://schemas.opengis.net/kml/2.2.0/ogckml22.xsd' +
+            ' http://www.google.com/kml/ext/2.2' +
             ' https://developers.google.com/kml/schema/kml22gx.xsd">' +
             '  <Placemark>' +
             '    <LineString>' +
@@ -559,6 +589,8 @@ describe('ol.format.KML', function () {
             ' xmlns:gx="http://www.google.com/kml/ext/2.2"' +
             ' xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"' +
             ' xsi:schemaLocation="http://www.opengis.net/kml/2.2' +
+            ' https://schemas.opengis.net/kml/2.2.0/ogckml22.xsd' +
+            ' http://www.google.com/kml/ext/2.2' +
             ' https://developers.google.com/kml/schema/kml22gx.xsd">' +
             '  <Placemark>' +
             '    <LineString>' +
@@ -585,6 +617,8 @@ describe('ol.format.KML', function () {
             ' xmlns:gx="http://www.google.com/kml/ext/2.2"' +
             ' xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"' +
             ' xsi:schemaLocation="http://www.opengis.net/kml/2.2' +
+            ' https://schemas.opengis.net/kml/2.2.0/ogckml22.xsd' +
+            ' http://www.google.com/kml/ext/2.2' +
             ' https://developers.google.com/kml/schema/kml22gx.xsd">' +
             '  <Placemark>' +
             '    <LineString>' +
@@ -611,6 +645,8 @@ describe('ol.format.KML', function () {
             ' xmlns:gx="http://www.google.com/kml/ext/2.2"' +
             ' xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"' +
             ' xsi:schemaLocation="http://www.opengis.net/kml/2.2' +
+            ' https://schemas.opengis.net/kml/2.2.0/ogckml22.xsd' +
+            ' http://www.google.com/kml/ext/2.2' +
             ' https://developers.google.com/kml/schema/kml22gx.xsd">' +
             '  <Placemark>' +
             '    <LineString>' +
@@ -662,6 +698,8 @@ describe('ol.format.KML', function () {
             ' xmlns:gx="http://www.google.com/kml/ext/2.2"' +
             ' xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"' +
             ' xsi:schemaLocation="http://www.opengis.net/kml/2.2' +
+            ' https://schemas.opengis.net/kml/2.2.0/ogckml22.xsd' +
+            ' http://www.google.com/kml/ext/2.2' +
             ' https://developers.google.com/kml/schema/kml22gx.xsd">' +
             '  <Placemark>' +
             '    <LinearRing>' +
@@ -689,6 +727,8 @@ describe('ol.format.KML', function () {
             ' xmlns:gx="http://www.google.com/kml/ext/2.2"' +
             ' xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"' +
             ' xsi:schemaLocation="http://www.opengis.net/kml/2.2' +
+            ' https://schemas.opengis.net/kml/2.2.0/ogckml22.xsd' +
+            ' http://www.google.com/kml/ext/2.2' +
             ' https://developers.google.com/kml/schema/kml22gx.xsd">' +
             '  <Placemark>' +
             '    <LinearRing>' +
@@ -716,6 +756,8 @@ describe('ol.format.KML', function () {
             ' xmlns:gx="http://www.google.com/kml/ext/2.2"' +
             ' xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"' +
             ' xsi:schemaLocation="http://www.opengis.net/kml/2.2' +
+            ' https://schemas.opengis.net/kml/2.2.0/ogckml22.xsd' +
+            ' http://www.google.com/kml/ext/2.2' +
             ' https://developers.google.com/kml/schema/kml22gx.xsd">' +
             '  <Placemark>' +
             '    <LinearRing>' +
@@ -743,6 +785,8 @@ describe('ol.format.KML', function () {
             ' xmlns:gx="http://www.google.com/kml/ext/2.2"' +
             ' xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"' +
             ' xsi:schemaLocation="http://www.opengis.net/kml/2.2' +
+            ' https://schemas.opengis.net/kml/2.2.0/ogckml22.xsd' +
+            ' http://www.google.com/kml/ext/2.2' +
             ' https://developers.google.com/kml/schema/kml22gx.xsd">' +
             '  <Placemark>' +
             '    <LinearRing>' +
@@ -807,6 +851,8 @@ describe('ol.format.KML', function () {
             ' xmlns:gx="http://www.google.com/kml/ext/2.2"' +
             ' xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"' +
             ' xsi:schemaLocation="http://www.opengis.net/kml/2.2' +
+            ' https://schemas.opengis.net/kml/2.2.0/ogckml22.xsd' +
+            ' http://www.google.com/kml/ext/2.2' +
             ' https://developers.google.com/kml/schema/kml22gx.xsd">' +
             '  <Placemark>' +
             '    <Polygon>' +
@@ -842,6 +888,8 @@ describe('ol.format.KML', function () {
             ' xmlns:gx="http://www.google.com/kml/ext/2.2"' +
             ' xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"' +
             ' xsi:schemaLocation="http://www.opengis.net/kml/2.2' +
+            ' https://schemas.opengis.net/kml/2.2.0/ogckml22.xsd' +
+            ' http://www.google.com/kml/ext/2.2' +
             ' https://developers.google.com/kml/schema/kml22gx.xsd">' +
             '  <Placemark>' +
             '    <Polygon>' +
@@ -879,6 +927,8 @@ describe('ol.format.KML', function () {
             ' xmlns:gx="http://www.google.com/kml/ext/2.2"' +
             ' xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"' +
             ' xsi:schemaLocation="http://www.opengis.net/kml/2.2' +
+            ' https://schemas.opengis.net/kml/2.2.0/ogckml22.xsd' +
+            ' http://www.google.com/kml/ext/2.2' +
             ' https://developers.google.com/kml/schema/kml22gx.xsd">' +
             '  <Placemark>' +
             '    <Polygon>' +
@@ -916,6 +966,8 @@ describe('ol.format.KML', function () {
             ' xmlns:gx="http://www.google.com/kml/ext/2.2"' +
             ' xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"' +
             ' xsi:schemaLocation="http://www.opengis.net/kml/2.2' +
+            ' https://schemas.opengis.net/kml/2.2.0/ogckml22.xsd' +
+            ' http://www.google.com/kml/ext/2.2' +
             ' https://developers.google.com/kml/schema/kml22gx.xsd">' +
             '  <Placemark>' +
             '    <Polygon>' +
@@ -1062,6 +1114,8 @@ describe('ol.format.KML', function () {
             ' xmlns:gx="http://www.google.com/kml/ext/2.2"' +
             ' xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"' +
             ' xsi:schemaLocation="http://www.opengis.net/kml/2.2' +
+            ' https://schemas.opengis.net/kml/2.2.0/ogckml22.xsd' +
+            ' http://www.google.com/kml/ext/2.2' +
             ' https://developers.google.com/kml/schema/kml22gx.xsd">' +
             '  <Placemark>' +
             '    <Polygon>' +
@@ -1174,6 +1228,8 @@ describe('ol.format.KML', function () {
             ' xmlns:gx="http://www.google.com/kml/ext/2.2"' +
             ' xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"' +
             ' xsi:schemaLocation="http://www.opengis.net/kml/2.2' +
+            ' https://schemas.opengis.net/kml/2.2.0/ogckml22.xsd' +
+            ' http://www.google.com/kml/ext/2.2' +
             ' https://developers.google.com/kml/schema/kml22gx.xsd">' +
             '  <Placemark>' +
             '    <MultiGeometry>' +
@@ -1251,6 +1307,8 @@ describe('ol.format.KML', function () {
             ' xmlns:gx="http://www.google.com/kml/ext/2.2"' +
             ' xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"' +
             ' xsi:schemaLocation="http://www.opengis.net/kml/2.2' +
+            ' https://schemas.opengis.net/kml/2.2.0/ogckml22.xsd' +
+            ' http://www.google.com/kml/ext/2.2' +
             ' https://developers.google.com/kml/schema/kml22gx.xsd">' +
             '  <Placemark>' +
             '    <MultiGeometry>' +
@@ -1335,6 +1393,8 @@ describe('ol.format.KML', function () {
             ' xmlns:gx="http://www.google.com/kml/ext/2.2"' +
             ' xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"' +
             ' xsi:schemaLocation="http://www.opengis.net/kml/2.2' +
+            ' https://schemas.opengis.net/kml/2.2.0/ogckml22.xsd' +
+            ' http://www.google.com/kml/ext/2.2' +
             ' https://developers.google.com/kml/schema/kml22gx.xsd">' +
             '  <Placemark>' +
             '    <MultiGeometry>' +
@@ -1438,6 +1498,8 @@ describe('ol.format.KML', function () {
             ' xmlns:gx="http://www.google.com/kml/ext/2.2"' +
             ' xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"' +
             ' xsi:schemaLocation="http://www.opengis.net/kml/2.2' +
+            ' https://schemas.opengis.net/kml/2.2.0/ogckml22.xsd' +
+            ' http://www.google.com/kml/ext/2.2' +
             ' https://developers.google.com/kml/schema/kml22gx.xsd">' +
             '  <Placemark>' +
             '    <MultiGeometry>' +
@@ -1660,6 +1722,8 @@ describe('ol.format.KML', function () {
             ' xmlns:gx="http://www.google.com/kml/ext/2.2"' +
             ' xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"' +
             ' xsi:schemaLocation="http://www.opengis.net/kml/2.2' +
+            ' https://schemas.opengis.net/kml/2.2.0/ogckml22.xsd' +
+            ' http://www.google.com/kml/ext/2.2' +
             ' https://developers.google.com/kml/schema/kml22gx.xsd">' +
             '  <Placemark>' +
             '    <MultiGeometry>' +
@@ -1892,6 +1956,8 @@ describe('ol.format.KML', function () {
             ' xmlns:gx="http://www.google.com/kml/ext/2.2"' +
             ' xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"' +
             ' xsi:schemaLocation="http://www.opengis.net/kml/2.2' +
+            ' https://schemas.opengis.net/kml/2.2.0/ogckml22.xsd' +
+            ' http://www.google.com/kml/ext/2.2' +
             ' https://developers.google.com/kml/schema/kml22gx.xsd">' +
             '  <Placemark>' +
             '    <name>My name</name>' +
@@ -1914,6 +1980,8 @@ describe('ol.format.KML', function () {
             ' xmlns:gx="http://www.google.com/kml/ext/2.2"' +
             ' xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"' +
             ' xsi:schemaLocation="http://www.opengis.net/kml/2.2' +
+            ' https://schemas.opengis.net/kml/2.2.0/ogckml22.xsd' +
+            ' http://www.google.com/kml/ext/2.2' +
             ' https://developers.google.com/kml/schema/kml22gx.xsd">' +
             '  <Placemark>' +
             '    <open>1</open>' +
@@ -1999,6 +2067,8 @@ describe('ol.format.KML', function () {
             ' xmlns:gx="http://www.google.com/kml/ext/2.2"' +
             ' xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"' +
             ' xsi:schemaLocation="http://www.opengis.net/kml/2.2' +
+            ' https://schemas.opengis.net/kml/2.2.0/ogckml22.xsd' +
+            ' http://www.google.com/kml/ext/2.2' +
             ' https://developers.google.com/kml/schema/kml22gx.xsd">' +
             '  <Placemark>' +
             '    <ExtendedData>' +
@@ -2021,6 +2091,8 @@ describe('ol.format.KML', function () {
             ' xmlns:gx="http://www.google.com/kml/ext/2.2"' +
             ' xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"' +
             ' xsi:schemaLocation="http://www.opengis.net/kml/2.2' +
+            ' https://schemas.opengis.net/kml/2.2.0/ogckml22.xsd' +
+            ' http://www.google.com/kml/ext/2.2' +
             ' https://developers.google.com/kml/schema/kml22gx.xsd">' +
             '  <Placemark>' +
             '    <ExtendedData>' +
@@ -2052,6 +2124,8 @@ describe('ol.format.KML', function () {
             ' xmlns:gx="http://www.google.com/kml/ext/2.2"' +
             ' xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"' +
             ' xsi:schemaLocation="http://www.opengis.net/kml/2.2' +
+            ' https://schemas.opengis.net/kml/2.2.0/ogckml22.xsd' +
+            ' http://www.google.com/kml/ext/2.2' +
             ' https://developers.google.com/kml/schema/kml22gx.xsd">' +
             '  <Placemark>' +
             '    <ExtendedData>' +
@@ -2082,6 +2156,8 @@ describe('ol.format.KML', function () {
             ' xmlns:gx="http://www.google.com/kml/ext/2.2"' +
             ' xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"' +
             ' xsi:schemaLocation="http://www.opengis.net/kml/2.2' +
+            ' https://schemas.opengis.net/kml/2.2.0/ogckml22.xsd' +
+            ' http://www.google.com/kml/ext/2.2' +
             ' https://developers.google.com/kml/schema/kml22gx.xsd">' +
             '  <Placemark>' +
             '    <Style>' +
@@ -2832,6 +2908,8 @@ describe('ol.format.KML', function () {
             ' xmlns:gx="http://www.google.com/kml/ext/2.2"' +
             ' xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"' +
             ' xsi:schemaLocation="http://www.opengis.net/kml/2.2' +
+            ' https://schemas.opengis.net/kml/2.2.0/ogckml22.xsd' +
+            ' http://www.google.com/kml/ext/2.2' +
             ' https://developers.google.com/kml/schema/kml22gx.xsd">' +
             '  <Placemark>' +
             '    <Style>' +
@@ -2970,6 +3048,8 @@ describe('ol.format.KML', function () {
             ' xmlns:gx="http://www.google.com/kml/ext/2.2"' +
             ' xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"' +
             ' xsi:schemaLocation="http://www.opengis.net/kml/2.2' +
+            ' https://schemas.opengis.net/kml/2.2.0/ogckml22.xsd' +
+            ' http://www.google.com/kml/ext/2.2' +
             ' https://developers.google.com/kml/schema/kml22gx.xsd">' +
             '  <Placemark>' +
             '    <Style>' +
@@ -3103,6 +3183,8 @@ describe('ol.format.KML', function () {
             ' xmlns:gx="http://www.google.com/kml/ext/2.2"' +
             ' xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"' +
             ' xsi:schemaLocation="http://www.opengis.net/kml/2.2' +
+            ' https://schemas.opengis.net/kml/2.2.0/ogckml22.xsd' +
+            ' http://www.google.com/kml/ext/2.2' +
             ' https://developers.google.com/kml/schema/kml22gx.xsd">' +
             '  <Placemark>' +
             '    <Style>' +
@@ -3138,6 +3220,8 @@ describe('ol.format.KML', function () {
             ' xmlns:gx="http://www.google.com/kml/ext/2.2"' +
             ' xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"' +
             ' xsi:schemaLocation="http://www.opengis.net/kml/2.2' +
+            ' https://schemas.opengis.net/kml/2.2.0/ogckml22.xsd' +
+            ' http://www.google.com/kml/ext/2.2' +
             ' https://developers.google.com/kml/schema/kml22gx.xsd">' +
             '  <Style id="sh_ylw-pushpin">' +
             '    <IconStyle>' +
@@ -3205,6 +3289,8 @@ describe('ol.format.KML', function () {
             ' xmlns:gx="http://www.google.com/kml/ext/2.2"' +
             ' xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"' +
             ' xsi:schemaLocation="http://www.opengis.net/kml/2.2' +
+            ' https://schemas.opengis.net/kml/2.2.0/ogckml22.xsd' +
+            ' http://www.google.com/kml/ext/2.2' +
             ' https://developers.google.com/kml/schema/kml22gx.xsd">' +
             '  <Placemark>' +
             '    <Style>' +
@@ -3247,6 +3333,8 @@ describe('ol.format.KML', function () {
             ' xmlns:gx="http://www.google.com/kml/ext/2.2"' +
             ' xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"' +
             ' xsi:schemaLocation="http://www.opengis.net/kml/2.2' +
+            ' https://schemas.opengis.net/kml/2.2.0/ogckml22.xsd' +
+            ' http://www.google.com/kml/ext/2.2' +
             ' https://developers.google.com/kml/schema/kml22gx.xsd">' +
             '  <Placemark>' +
             '  </Placemark>' +
@@ -3271,6 +3359,8 @@ describe('ol.format.KML', function () {
             ' xmlns:gx="http://www.google.com/kml/ext/2.2"' +
             ' xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"' +
             ' xsi:schemaLocation="http://www.opengis.net/kml/2.2' +
+            ' https://schemas.opengis.net/kml/2.2.0/ogckml22.xsd' +
+            ' http://www.google.com/kml/ext/2.2' +
             ' https://developers.google.com/kml/schema/kml22gx.xsd">' +
             '  <Placemark>' +
             '    <Style>' +
@@ -3302,6 +3392,8 @@ describe('ol.format.KML', function () {
             ' xmlns:gx="http://www.google.com/kml/ext/2.2"' +
             ' xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"' +
             ' xsi:schemaLocation="http://www.opengis.net/kml/2.2' +
+            ' https://schemas.opengis.net/kml/2.2.0/ogckml22.xsd' +
+            ' http://www.google.com/kml/ext/2.2' +
             ' https://developers.google.com/kml/schema/kml22gx.xsd">' +
             '  <Placemark>' +
             '    <name>foo</name>' +
@@ -3335,6 +3427,8 @@ describe('ol.format.KML', function () {
             ' xmlns:gx="http://www.google.com/kml/ext/2.2"' +
             ' xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"' +
             ' xsi:schemaLocation="http://www.opengis.net/kml/2.2' +
+            ' https://schemas.opengis.net/kml/2.2.0/ogckml22.xsd' +
+            ' http://www.google.com/kml/ext/2.2' +
             ' https://developers.google.com/kml/schema/kml22gx.xsd">' +
             '  <Placemark>' +
             '    <Style>' +
@@ -3365,6 +3459,8 @@ describe('ol.format.KML', function () {
             ' xmlns:gx="http://www.google.com/kml/ext/2.2"' +
             ' xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"' +
             ' xsi:schemaLocation="http://www.opengis.net/kml/2.2' +
+            ' https://schemas.opengis.net/kml/2.2.0/ogckml22.xsd' +
+            ' http://www.google.com/kml/ext/2.2' +
             ' https://developers.google.com/kml/schema/kml22gx.xsd">' +
             '  <Placemark>' +
             '    <Style>' +
@@ -3396,6 +3492,8 @@ describe('ol.format.KML', function () {
             ' xmlns:gx="http://www.google.com/kml/ext/2.2"' +
             ' xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"' +
             ' xsi:schemaLocation="http://www.opengis.net/kml/2.2' +
+            ' https://schemas.opengis.net/kml/2.2.0/ogckml22.xsd' +
+            ' http://www.google.com/kml/ext/2.2' +
             ' https://developers.google.com/kml/schema/kml22gx.xsd">' +
             '  <Placemark>' +
             '    <Style>' +
@@ -3428,6 +3526,8 @@ describe('ol.format.KML', function () {
             ' xmlns:gx="http://www.google.com/kml/ext/2.2"' +
             ' xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"' +
             ' xsi:schemaLocation="http://www.opengis.net/kml/2.2' +
+            ' https://schemas.opengis.net/kml/2.2.0/ogckml22.xsd' +
+            ' http://www.google.com/kml/ext/2.2' +
             ' https://developers.google.com/kml/schema/kml22gx.xsd">' +
             '  <Document>' +
             '    <Placemark>' +
@@ -4218,6 +4318,8 @@ describe('ol.format.KML', function () {
             ' xmlns:gx="http://www.google.com/kml/ext/2.2"' +
             ' xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"' +
             ' xsi:schemaLocation="http://www.opengis.net/kml/2.2' +
+            ' https://schemas.opengis.net/kml/2.2.0/ogckml22.xsd' +
+            ' http://www.google.com/kml/ext/2.2' +
             ' https://developers.google.com/kml/schema/kml22gx.xsd">' +
             '  <Document>' +
             '    <Placemark id="1">' +
