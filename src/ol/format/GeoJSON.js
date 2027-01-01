@@ -665,9 +665,10 @@ function writeMultiPolygonGeometry(geometry, options) {
  * @return {GeoJSONGeometry} GeoJSON geometry.
  */
 function writePointGeometry(geometry, options) {
+  const coordinates = geometry.getCoordinates();
   return {
     type: 'Point',
-    coordinates: geometry.getCoordinates(),
+    coordinates: coordinates.every(isNaN) ? [] : coordinates,
   };
 }
 
