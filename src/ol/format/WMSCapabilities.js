@@ -1,6 +1,7 @@
 /**
  * @module ol/format/WMSCapabilities
  */
+import {extend} from '../array.js';
 import {compareVersions} from '../string.js';
 import {
   makeArrayPusher,
@@ -198,7 +199,7 @@ const COMMON_LAYER_PARSERS = {
  */
 const LAYER_PARSERS = makeParsersNS(NAMESPACE_URIS, {
   ...COMMON_LAYER_PARSERS,
-  'SRS': makeObjectPropertyPusher(readString),
+  'SRS': readSRS,
   'Extent': makeObjectPropertySetter(readExtent),
   'ScaleHint': makeObjectPropertyPusher(readScaleHint),
   'LatLonBoundingBox': makeObjectPropertySetter((node, objectStack) =>
@@ -583,6 +584,20 @@ function readLayer(node, objectStack) {
   });
 
   return layerObject;
+}
+
+/**
+ * WMS 1.1.1 section 7.1.4.5.5 allows repeated SRS elements or a list of names.
+ * @param {Element} node Node.
+ * @param {Array<*>} objectStack Object stack.
+ */
+function readSRS(node, objectStack) {
+  const layer = objectStack[objectStack.length - 1];
+  layer['SRS'] ??= [];
+  const value = readString(node);
+  if (value) {
+    extend(layer['SRS'], value.split(/\s+/));
+  }
 }
 
 /**

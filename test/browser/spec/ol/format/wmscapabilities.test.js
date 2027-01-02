@@ -392,6 +392,37 @@ describe('ol.format.WMSCapabilities', function () {
     });
   });
 
+  it('reads whitespace-separated SRS names in WMS 1.1.1', function () {
+    const parser = new WMSCapabilities();
+    const capabilities = parser.read(`
+      <WMT_MS_Capabilities version="1.1.1">
+        <Capability>
+          <Layer>
+            <SRS>EPSG:4326  EPSG:3857</SRS>
+            <Layer>
+              <SRS>EPSG:26986</SRS>
+              <SRS>EPSG:32631</SRS>
+            </Layer>
+          </Layer>
+        </Capability>
+      </WMT_MS_Capabilities>`);
+    assert.deepEqual(capabilities.Capability.Layer.Layer[0].SRS, [
+      'EPSG:26986',
+      'EPSG:32631',
+      'EPSG:4326',
+      'EPSG:3857',
+    ]);
+  });
+
+  it('reads an empty SRS as no common SRS in WMS 1.1.1', function () {
+    const parser = new WMSCapabilities();
+    const capabilities = parser.read(`
+      <WMT_MS_Capabilities version="1.1.1">
+        <Capability><Layer><SRS/></Layer></Capability>
+      </WMT_MS_Capabilities>`);
+    assert.deepEqual(capabilities.Capability.Layer.SRS, []);
+  });
+
   describe('when parsing ogcsample.xml (v1.1.1)', function () {
     const parser = new WMSCapabilities();
     let capabilities;
