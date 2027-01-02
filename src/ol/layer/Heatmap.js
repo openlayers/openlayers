@@ -18,6 +18,7 @@ import {
 } from '../render/webgl/compileUtil.js';
 import WebGLVectorLayerRenderer from '../renderer/webgl/VectorLayer.js';
 import BaseVector from './BaseVector.js';
+import LayerProperty from './Property.js';
 
 /**
  * @typedef {'change:blur'|'change:radius'|'change:gradient'} HeatmapEventTypes
@@ -150,6 +151,7 @@ class Heatmap extends BaseVector {
     this.gradient_ = null;
 
     this.addChangeListener(Property.GRADIENT, this.handleGradientChanged_);
+    this.addChangeListener(LayerProperty.SOURCE, this.clearRenderer);
 
     this.setGradient(options.gradient ? options.gradient : DEFAULT_GRADIENT);
 

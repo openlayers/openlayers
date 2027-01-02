@@ -248,6 +248,19 @@ describe('ol/layer/Heatmap', function () {
     });
   });
 
+  describe('setSource', () => {
+    it('recreates the renderer', () => {
+      layer = new HeatmapLayer({
+        source: new VectorSource(),
+      });
+      layer.getRenderer();
+      vi.spyOn(layer, 'createRenderer');
+      layer.setSource(new VectorSource());
+      layer.getRenderer();
+      assert.strictEqual(layer.createRenderer.mock.calls.length, 1);
+    });
+  });
+
   describe('filter', () => {
     beforeEach(() => {
       layer = new HeatmapLayer({

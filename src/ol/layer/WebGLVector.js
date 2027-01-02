@@ -3,6 +3,7 @@
  */
 import WebGLVectorLayerRenderer from '../renderer/webgl/VectorLayer.js';
 import Layer from './Layer.js';
+import LayerProperty from './Property.js';
 
 /***
  * @template T
@@ -87,6 +88,8 @@ class WebGLVectorLayer extends Layer {
      * @private
      */
     this.hitDetectionDisabled_ = !!options.disableHitDetection;
+
+    this.addChangeListener(LayerProperty.SOURCE, this.clearRenderer);
   }
 
   /**
