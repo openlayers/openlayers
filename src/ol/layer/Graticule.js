@@ -23,8 +23,10 @@ import {meridian, parallel} from '../geom/flat/geodesic.js';
 import {clamp} from '../math.js';
 import {
   equivalent as equivalentProjection,
+  fromUserGeometry,
   get as getProjection,
   getTransform,
+  toUserGeometry,
 } from '../proj.js';
 import {getVectorContext} from '../render.js';
 import EventType from '../render/EventType.js';
@@ -737,10 +739,11 @@ class Graticule extends VectorLayer {
     let startWorld = 0;
     let endWorld = 0;
     let labelsAtStart = this.latLabelPosition_ < 0.5;
-    const projection = this.projection_;
-    if (!projection) {
+    if (!this.projection_) {
       return;
     }
+    // label positions are calculated in the view projection
+    const projection = frameState.viewState.projection;
     const projectionExtent = projection.getExtent();
     const worldWidth = getWidth(projectionExtent);
     const source = this.getSource();
@@ -762,7 +765,10 @@ class Graticule extends VectorLayer {
 
       if (this.meridiansLabels_ && this.lonLabelFormatter_) {
         for (index = 0, l = this.meridiansLabels_.length; index < l; ++index) {
-          const lineString = this.meridians_[index];
+          const lineString = fromUserGeometry(
+            this.meridians_[index],
+            projection,
+          );
           if (!rotation && world === 0) {
             textPoint = this.getMeridianPoint_(lineString, extent, index);
           } else {
@@ -773,7 +779,7 @@ class Graticule extends VectorLayer {
             textPoint.rotate(rotation, rotationCenter);
           }
           feature = this.featurePool_[poolIndex++];
-          feature.setGeometry(textPoint);
+          feature.setGeometry(toUserGeometry(textPoint, projection));
           feature.set('graticule_label', this.meridiansLabels_[index].text);
           if (this.lonLabelStyle_) {
             const lonStyle = this.lonLabelStyle_(feature);
@@ -792,7 +798,10 @@ class Graticule extends VectorLayer {
           (world === endWorld && !labelsAtStart)
         ) {
           for (index = 0, l = this.parallels_.length; index < l; ++index) {
-            const lineString = this.parallels_[index];
+            const lineString = fromUserGeometry(
+              this.parallels_[index],
+              projection,
+            );
             if (!rotation && world === 0) {
               textPoint = this.getParallelPoint_(lineString, extent, index);
             } else {
@@ -803,7 +812,7 @@ class Graticule extends VectorLayer {
               textPoint.rotate(rotation, rotationCenter);
             }
             feature = this.featurePool_[poolIndex++];
-            feature.setGeometry(textPoint);
+            feature.setGeometry(toUserGeometry(textPoint, projection));
             feature.set('graticule_label', this.parallelsLabels_[index].text);
             const latStyle = this.latLabelStyle_(feature);
             vectorContext.drawFeature(

@@ -2,7 +2,15 @@ import {assert} from 'chai';
 import Feature from '../../../../src/ol/Feature.js';
 import Map from '../../../../src/ol/Map.js';
 import Graticule from '../../../../src/ol/layer/Graticule.js';
-import {fromLonLat, get as getProjection} from '../../../../src/ol/proj.js';
+import {
+  clearUserProjection,
+  fromLonLat,
+  get as getProjection,
+  toLonLat,
+  toUserExtent,
+  toUserResolution,
+  useGeographic,
+} from '../../../../src/ol/proj.js';
 import Stroke from '../../../../src/ol/style/Stroke.js';
 import Text from '../../../../src/ol/style/Text.js';
 
@@ -146,6 +154,64 @@ describe('ol.layer.Graticule', function () {
         graticule.latLabelStyle_(feature).getText().getText(),
         '0°',
       );
+    });
+
+    describe('with a user projection', function () {
+      beforeEach(function () {
+        useGeographic();
+      });
+
+      afterEach(function () {
+        clearUserProjection();
+      });
+
+      it('draws each label once per visible world', function () {
+        graticule = new Graticule({showLabels: true});
+        new Map({
+          layers: [graticule],
+        });
+        const extent = [
+          -25614353.926475704, -7827151.696402049, 25614353.926475704,
+          7827151.696402049,
+        ];
+        const projection = getProjection('EPSG:3857');
+        const resolution = 39135.75848201024;
+        graticule.loaderFunction(
+          toUserExtent(extent, projection),
+          toUserResolution(resolution, projection),
+          getProjection('EPSG:4326'),
+        );
+
+        const positions = [];
+        const lonLabelStyle = graticule.lonLabelStyle_;
+        graticule.lonLabelStyle_ = function (feature) {
+          if (feature.get('graticule_label') === '0°') {
+            positions.push(feature.getGeometry().getCoordinates());
+          }
+          return lonLabelStyle(feature);
+        };
+        graticule.drawLabels_({
+          context: document.createElement('canvas').getContext('2d'),
+          inversePixelTransform: [1, 0, 0, 1, 0, 0],
+          frameState: {
+            coordinateToPixelTransform: [1, 0, 0, 1, 0, 0],
+            extent: extent,
+            pixelRatio: 1,
+            viewState: {
+              projection: projection,
+              resolution: resolution,
+              rotation: 0,
+            },
+          },
+        });
+
+        assert.lengthOf(positions, 3);
+        const lat = toLonLat([0, extent[1]], projection)[1];
+        [-360, 0, 360].forEach((lon, i) => {
+          assert.approximately(positions[i][0], lon, 1e-9);
+          assert.approximately(positions[i][1], lat, 1e-9);
+        });
+      });
     });
 
     it('has a default stroke style', function () {
