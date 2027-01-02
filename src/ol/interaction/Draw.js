@@ -539,6 +539,7 @@ class Draw extends PointerInteraction {
         wrapX: options.wrapX ? options.wrapX : false,
       }),
       style: options.style ? options.style : getDefaultStyleFunction(),
+      updateWhileAnimating: true,
       updateWhileInteracting: true,
     });
 

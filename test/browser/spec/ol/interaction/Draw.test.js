@@ -126,6 +126,11 @@ describe('ol/interaction/Draw', function () {
   }
 
   describe('constructor', function () {
+    it('updates the sketch overlay during animations', function () {
+      const draw = new Draw({type: 'Point'});
+      assert.strictEqual(draw.getOverlay().getUpdateWhileAnimating(), true);
+    });
+
     it('creates a new interaction', function () {
       const draw = new Draw({
         source: source,
