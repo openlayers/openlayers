@@ -21,6 +21,26 @@ import {createFromTemplate} from '../../../../../src/ol/tileurlfunction.js';
 import {getUid} from '../../../../../src/ol/util.js';
 
 describe('ol/source/TileImage', function () {
+  describe('tile URL option precedence', function () {
+    const tileUrlFunction = () => 'custom';
+    const url = 'tiles/{z}/{x}/{y}';
+
+    it('uses the function without URL templates', function () {
+      const source = new TileImage({tileUrlFunction});
+      assert.strictEqual(source.getTileUrlFunction()([1, 0, 1]), 'custom');
+    });
+
+    for (const options of [{url}, {urls: [url]}]) {
+      it(`prefers ${Object.keys(options)[0]} over tileUrlFunction`, function () {
+        const source = new TileImage({tileUrlFunction, ...options});
+        assert.strictEqual(
+          source.getTileUrlFunction()([1, 0, 1]),
+          'tiles/1/0/1',
+        );
+      });
+    }
+  });
+
   function createSource(opt_proj, opt_tileGrid, opt_transition) {
     const proj = opt_proj || 'EPSG:3857';
     return new TileImage({
