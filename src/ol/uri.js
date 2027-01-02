@@ -23,11 +23,20 @@ export function appendParams(uri, params) {
     }
   });
   const qs = keyParams.join('&');
+  if (!qs) {
+    return uri;
+  }
+  // query parameters belong before any fragment, which is not sent to the server
+  const fragmentIndex = uri.indexOf('#');
+  const fragment = fragmentIndex === -1 ? '' : uri.slice(fragmentIndex);
+  if (fragmentIndex !== -1) {
+    uri = uri.slice(0, fragmentIndex);
+  }
   // remove any trailing ? or &
   uri = uri.replace(/[?&]$/, '');
   // append ? or & depending on whether uri has existing parameters
   uri += uri.includes('?') ? '&' : '?';
-  return uri + qs;
+  return uri + qs + fragment;
 }
 
 const zRegEx = /\{z\}/g;

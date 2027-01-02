@@ -101,6 +101,28 @@ describe('ol/uri.js', () => {
       assert.equal(url, 'http://example.com/foo?bar=bam&baz=bat&bop=&k=v');
     });
 
+    it('should append parameters before a fragment', function () {
+      assert.equal(
+        appendParams('http://example.com/foo?bar=bam#frag', {k: 'v'}),
+        'http://example.com/foo?bar=bam&k=v#frag',
+      );
+      assert.equal(
+        appendParams('http://example.com/foo#frag', {k: 'v'}),
+        'http://example.com/foo?k=v#frag',
+      );
+    });
+
+    it('should leave the url unchanged when all parameters are null or undefined', function () {
+      assert.equal(
+        appendParams('http://example.com/foo', {a: null, b: undefined}),
+        'http://example.com/foo',
+      );
+      assert.equal(
+        appendParams('http://example.com/foo?bar=bam', {a: undefined}),
+        'http://example.com/foo?bar=bam',
+      );
+    });
+
     it('should not append null or undefined parameters to the url', function () {
       const url = appendParams('http://example.com/foo', {
         a: '1',
